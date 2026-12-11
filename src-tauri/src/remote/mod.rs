@@ -207,7 +207,7 @@ pub fn start_embedded_stage_server(preferred_port: u16) -> u16 {
     };
 
     let snapshot = Arc::new(Mutex::new(EmbeddedStageSnapshot::default()));
-    let handle = EmbeddedStageHandle {
+    let handle = EmbeddedServerHandle {
         port: bound_port,
         snapshot: Arc::clone(&snapshot),
     };
