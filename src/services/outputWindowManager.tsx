@@ -7,13 +7,16 @@ import { ProjectorOutputContent } from '@/src/pages/ProjectorOutputView';
 import { StageDisplayContent } from '@/src/pages/StageDisplayView';
 import {
   closeTauriOutputWindow,
+  getAvailableMonitors,
   getCachedBrowserScreens,
   getDisplayEnvironmentInfo,
   isTauriDesktop,
   isTauriOutputWindowOpen,
+  openStageInExternalBrowser,
   openTauriOutputWindow,
   requestBrowserScreenDetails,
   syncTauriLiveState,
+  syncTauriPlaylistState,
   syncTauriStageState,
   type BrowserScreenLike,
   type CustomOutputRect,
@@ -536,6 +539,29 @@ export async function openOutputWindow(
   virtualOutputActive[kind] = true;
 
   if (isTauriDesktop()) {
+    void syncTauriLiveState(latestSnapshot.liveState);
+    if (kind === 'stage') {
+      void syncTauriStageState(latestSnapshot.stageState);
+      void syncTauriPlaylistState(latestSnapshot.playlist ?? []);
+
+      const monitors = await getAvailableMonitors(false).catch(() => []);
+      const hasDedicatedStageMonitor =
+        monitorId === 'custom' ||
+        Boolean(outputPosition?.useCustomPosition) ||
+        monitors.length >= 3 ||
+        (monitors.length === 2 && latestSnapshot.projectorMonitorId !== monitorId);
+
+      if (!hasDedicatedStageMonitor) {
+        const browserRes = await openStageInExternalBrowser();
+        emitStatusSnapshot();
+        return {
+          ok: browserRes.ok,
+          isOpen: browserRes.ok,
+          message: browserRes.message,
+        };
+      }
+    }
+
     const customRect: CustomOutputRect | null =
       monitorId === 'custom' || outputPosition?.useCustomPosition
         ? {
@@ -552,6 +578,7 @@ export async function openOutputWindow(
           void syncTauriLiveState(latestSnapshot.liveState);
           if (kind === 'stage') {
             void syncTauriStageState(latestSnapshot.stageState);
+            void syncTauriPlaylistState(latestSnapshot.playlist ?? []);
           }
         }, delayMs);
       });

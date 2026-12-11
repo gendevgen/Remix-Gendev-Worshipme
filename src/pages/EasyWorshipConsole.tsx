@@ -74,6 +74,7 @@ import {
   getDisplayEnvironmentInfo,
   isTauriDesktop,
   isTauriOutputFullscreen,
+  openStageInExternalBrowser,
   setTauriOutputFullscreen,
   type DisplayEnvironmentInfo,
   type DisplayMonitorInfo,
@@ -921,14 +922,12 @@ export function EasyWorshipConsole() {
     notify('Tata letak panel dikembalikan ke default.');
   };
 
-  // Stage & Remote LAN State
+  // Stage Display LAN State
   const [stageMsgDraft, setStageMsgDraft] = useState(stageState.stageMessage || '');
-  const [remoteInfo, setRemoteInfo] = useState<{ pairingCode: string; lanIps: string[]; port: number }>({
-    pairingCode: '------',
+  const [stageLanInfo, setStageLanInfo] = useState<{ lanIps: string[]; port: number }>({
     lanIps: ['127.0.0.1'],
     port: 3000,
   });
-  const [remoteDevices, setRemoteDevices] = useState<RemoteDevice[]>([]);
 
   const totalSongCountRef = useRef<number>(0);
 
@@ -1328,13 +1327,12 @@ export function EasyWorshipConsole() {
 
   const loadInitialData = useCallback(async () => {
     try {
-      const [srvs, vers, bms, hists, rInfo, rDevs] = await Promise.all([
+      const [srvs, vers, bms, hists, rInfo] = await Promise.all([
         api.getServices(),
         api.getBibleVersions(),
         api.getBibleBookmarks(),
         api.getBibleHistory().catch(() => []),
         api.getRemoteInfo(),
-        api.getRemoteDevices(),
       ]);
       setServices(srvs);
       if (srvs.length > 0) setSelectedServiceId((prev) => prev || srvs[0].id);
@@ -1343,8 +1341,7 @@ export function EasyWorshipConsole() {
       if (defVer) setSelectedVersionId(defVer.id);
       setBookmarks(bms);
       setBibleHistory(hists);
-      setRemoteInfo({ pairingCode: rInfo.pairingCode, lanIps: rInfo.lanIps, port: rInfo.port });
-      setRemoteDevices(rDevs);
+      setStageLanInfo({ lanIps: rInfo.lanIps, port: rInfo.port });
     } catch {
       // ignore
     }
@@ -2891,7 +2888,8 @@ export function EasyWorshipConsole() {
     }
     return baseChapterOrFilteredVerses.filter((v) => v.verse <= verseEndNum);
   }, [baseChapterOrFilteredVerses, hasVerseRangeFilter, verseStartNum, verseEndNum]);
-  const primaryLanUrl = `http://${remoteInfo.lanIps[0] || '127.0.0.1'}:${remoteInfo.port}/?view=remote`;
+  const primaryStageLanUrl = `http://${stageLanInfo.lanIps[0] || '127.0.0.1'}:${stageLanInfo.port}/?view=stage`;
+  const localStageBrowserUrl = `http://127.0.0.1:${stageLanInfo.port}/?view=stage`;
   const effectiveFontPx = previewState.typography.manualFontSize || previewState.typography.maxFontSize;
   const desktopMode = isTauriDesktop();
 
@@ -6843,28 +6841,46 @@ export function EasyWorshipConsole() {
 
             <div className="md:col-span-6 rounded-xl border border-cyan-400/20 bg-[#140E2C]/75 p-3 flex items-center gap-4">
               <div className="bg-white p-2 rounded-xl border border-cyan-300/40 shrink-0">
-                <QRCodeSVG value={`http://${remoteInfo.lanIps[0] || '127.0.0.1'}:${remoteInfo.port}/?view=stage`} size={92} />
+                <QRCodeSVG value={primaryStageLanUrl} size={92} />
               </div>
               <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-white flex items-center gap-1">
-                    <Smartphone className="h-3.5 w-3.5 text-cyan-300" /> Stage Display HP (LAN)
+                    <Smartphone className="h-3.5 w-3.5 text-cyan-300" /> Stage Display HP &amp; Browser PC (LAN)
                   </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const info = await api.getRemoteInfo();
+                      setStageLanInfo({ lanIps: info.lanIps, port: info.port });
+                      notify('Alamat IP Wi-Fi / LAN diperbarui.');
+                    }}
+                    className="text-cyan-300 hover:text-white inline-flex items-center gap-1 text-[10px] cursor-pointer"
+                    title="Segarkan IP Wi-Fi LAN"
+                  >
+                    <RefreshCw className="h-3 w-3" /> Cek IP
+                  </button>
                 </div>
-                <p className="text-[10px] font-mono text-cyan-200 truncate">
-                  {`http://${remoteInfo.lanIps[0] || '127.0.0.1'}:${remoteInfo.port}/?view=stage`}
+                <p className="text-[10px] font-mono text-cyan-200 truncate" title={primaryStageLanUrl}>
+                  HP (Wi-Fi): {primaryStageLanUrl}
                 </p>
                 <p className="text-[10px] text-violet-200/75 leading-relaxed">
-                  Scan dengan HP/Tablet di panggung untuk melihat lirik live, rundown playlist (judul saja), dan lirik lengkap.
+                  Scan QR dengan HP di panggung (Wi-Fi sama) untuk melihat rundown judul playlist, lirik live &amp; lirik lengkap tanpa server terpisah.
                 </p>
-                <a
-                  href="/?view=stage"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-cyan-300 hover:text-white hover:underline inline-flex items-center gap-0.5 text-[11px] pt-0.5 font-semibold"
-                >
-                  Buka Tampilan Stage <ExternalLink className="h-2.5 w-2.5" />
-                </a>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await openStageInExternalBrowser(
+                        desktopMode ? localStageBrowserUrl : `${window.location.origin}/?view=stage`
+                      );
+                      notify(res.message);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600/30 border border-cyan-400/45 text-cyan-200 hover:bg-cyan-600/50 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <ExternalLink className="h-3 w-3" /> Buka Stage di Browser PC
+                  </button>
+                </div>
               </div>
             </div>
           </div>

@@ -2557,11 +2557,11 @@ export function SettingsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           <Card>
             <CardHeader>
-              <CardTitle>Network &amp; Remote Controller</CardTitle>
+              <CardTitle>Network &amp; Stage Display LAN Server</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
               <label className="flex items-center justify-between">
-                <span className="text-violet-100">Aktifkan Remote Controller LAN Server</span>
+                <span className="text-violet-100">Aktifkan Stage Display LAN Server (Wi-Fi)</span>
                 <Switch
                   checked={draft.network.remoteServerEnabled}
                   onCheckedChange={(v) =>

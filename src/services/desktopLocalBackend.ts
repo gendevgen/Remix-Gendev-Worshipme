@@ -68,6 +68,7 @@ import {
   ensureTauriStorageDirs,
   fetchInternetText,
   getTauriDefaultStoragePaths,
+  getTauriLanStageServerInfo,
   getTauriPersonalGeminiStatus,
   httpPostJsonDesktop,
   inspectTauriStorageDirs,
@@ -178,7 +179,7 @@ const DEFAULT_DESKTOP_SETTINGS: AppSettings = {
     backupLocation: 'data/backups',
   },
   network: {
-    remoteServerEnabled: false,
+    remoteServerEnabled: true,
     remotePort: 3000,
     bindLocalOnly: true,
     requirePairingCode: true,
@@ -2627,10 +2628,17 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
     }
   }
 
-  // Remote
+  // Stage Display LAN info (powered by embedded Rust HTTP server)
   if (pathname === '/api/remote/info') {
     const code = loadJson<string>('pairing_code', '248910');
-    return { pairingCode: code, lanIps: ['127.0.0.1'], port: 3000, bindLocalOnly: true, enabled: false } as T;
+    const srv = await getTauriLanStageServerInfo();
+    return {
+      pairingCode: code,
+      lanIps: srv && srv.lanIps.length > 0 ? srv.lanIps : ['127.0.0.1'],
+      port: srv?.port || 3000,
+      bindLocalOnly: true,
+      enabled: srv ? srv.enabled : true,
+    } as T;
   }
   if (pathname === '/api/remote/pairing/regenerate') {
     const code = String(Math.floor(100000 + Math.random() * 900000));

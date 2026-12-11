@@ -43,6 +43,10 @@ pub fn run() {
                 eprintln!("Warning: could not initialize default storage folders: {err}");
             }
 
+            // Start embedded HTTP Stage Display server (port 3000 or fallback) for PC browser & LAN phones
+            let stage_port = remote::start_embedded_stage_server(3000);
+            println!("Embedded Stage Display HTTP server running on port {}", stage_port);
+
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(220));
@@ -89,6 +93,9 @@ pub fn run() {
             commands::is_output_window_open,
             commands::sync_live_state,
             commands::sync_stage_state,
+            commands::sync_playlist_state,
+            commands::get_lan_stage_server_info,
+            commands::open_external_url,
             commands::get_app_data_dir,
             commands::store_secret,
             commands::read_secret,

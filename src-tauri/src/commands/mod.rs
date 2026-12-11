@@ -47,13 +47,71 @@ pub async fn is_output_window_open(app: AppHandle, kind: String) -> bool {
 
 #[tauri::command]
 pub async fn sync_live_state(app: AppHandle, payload: serde_json::Value) {
+    crate::remote::update_live_state(&payload);
     presentation::sync_output_state(&app, "projector", "worshipme:live-sync", &payload);
     presentation::sync_output_state(&app, "stage", "worshipme:live-sync", &payload);
 }
 
 #[tauri::command]
 pub async fn sync_stage_state(app: AppHandle, payload: serde_json::Value) {
+    crate::remote::update_stage_state(&payload);
     presentation::sync_output_state(&app, "stage", "worshipme:stage-sync", &payload);
+}
+
+#[tauri::command]
+pub async fn sync_playlist_state(payload: serde_json::Value) {
+    crate::remote::update_playlist_state(&payload);
+}
+
+#[tauri::command]
+pub async fn get_lan_stage_server_info() -> Result<crate::remote::LanStageServerInfo, String> {
+    Ok(crate::remote::get_server_info())
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<bool, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err("URL harus diawali http:// atau https://".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '|')) {
+        return Err("URL mengandung karakter tidak valid.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut rd = std::process::Command::new("rundll32");
+        rd.args(["url.dll,FileProtocolHandler", trimmed]);
+        rd.creation_flags(0x08000000);
+        if rd.spawn().is_ok() {
+            return Ok(true);
+        }
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", trimmed]);
+        cmd.creation_flags(0x08000000);
+        cmd.spawn()
+            .map_err(|e| format!("Gagal membuka browser PC: {}", e))?;
+        return Ok(true);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Gagal membuka browser: {}", e))?;
+        return Ok(true);
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Gagal membuka browser: {}", e))?;
+        Ok(true)
+    }
 }
 
 #[tauri::command]

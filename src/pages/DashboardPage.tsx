@@ -256,10 +256,10 @@ export function DashboardPage() {
               onClick={() => setActivePage('remote-controller')}
               className="flex items-center gap-3 p-3.5 rounded-xl border border-violet-400/20 bg-[#0D0822]/80 hover:bg-violet-500/15 hover:border-violet-400/50 text-left transition-all cursor-pointer"
             >
-              <Smartphone className="h-5 w-5 text-violet-300 shrink-0" />
+              <Smartphone className="h-5 w-5 text-cyan-300 shrink-0" />
               <div>
-                <p className="text-sm font-semibold text-white">Remote Controller Wi-Fi</p>
-                <p className="text-xs text-violet-200/70">Kendalikan slide dari HP/Tablet di jaringan lokal</p>
+                <p className="text-sm font-semibold text-white">Stage Display HP (LAN Wi-Fi)</p>
+                <p className="text-xs text-violet-200/70">Tampilkan lirik &amp; rundown panggung di HP/Tablet &amp; Browser PC</p>
               </div>
             </button>
           </CardContent>

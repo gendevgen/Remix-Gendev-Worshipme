@@ -3,6 +3,7 @@ import { ExternalLink, Pause, Play, RotateCcw, Send, Tv2 } from 'lucide-react';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import { StageDisplayCanvas } from '@/src/pages/StageDisplayView';
 import { openOutputWindow } from '@/src/services/outputWindowManager';
+import { openStageInExternalBrowser } from '@/src/services/platform';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Switch } from '@/src/components/ui/controls';
@@ -21,24 +22,36 @@ export function StageDisplayPage() {
             Stage Display Control
           </h1>
           <p className="text-xs text-violet-200/75 mt-0.5">
-            Layar khusus Worship Leader &amp; Tim Pelayanan: Lirik saat ini, lirik berikutnya, countdown, timer, dan catatan
+            Layar khusus Worship Leader &amp; Tim Pelayanan: Daftar playlist, lirik saat ini, lirik lengkap, timer &amp; catatan
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={async () => {
-            const res = await openOutputWindow('stage', {
-              monitorId: settings.display.stageMonitorId || 'display-3',
-              fullscreen: false,
-            });
-            notify(res.message);
-          }}
-          className="inline-flex items-center gap-2 h-9 px-4 rounded-full gw-btn-live text-white text-sm font-medium whitespace-nowrap cursor-pointer transition-all"
-        >
-          <Tv2 className="h-4 w-4" /> Buka Stage Display di Monitor Kedua
-          <ExternalLink className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await openStageInExternalBrowser();
+              notify(res.message);
+            }}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium whitespace-nowrap cursor-pointer transition-all"
+          >
+            <ExternalLink className="h-4 w-4" /> Buka di Browser PC
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await openOutputWindow('stage', {
+                monitorId: settings.display.stageMonitorId || 'display-3',
+                fullscreen: false,
+              });
+              notify(res.message);
+            }}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-full gw-btn-live text-white text-sm font-medium whitespace-nowrap cursor-pointer transition-all"
+          >
+            <Tv2 className="h-4 w-4" /> Buka Stage Display Monitor
+            <ExternalLink className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Controls */}

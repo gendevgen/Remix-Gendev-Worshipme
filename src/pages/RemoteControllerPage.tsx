@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, Smartphone, Wifi, Tv2, Send, Play, Pause, RotateCcw } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '@/src/services/api';
+import { isTauriDesktop, openStageInExternalBrowser } from '@/src/services/platform';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -15,6 +16,7 @@ export function RemoteControllerPage() {
     enabled: boolean;
   } | null>(null);
   const [msgDraft, setMsgDraft] = useState(stageState.stageMessage || '');
+  const desktopMode = isTauriDesktop();
 
   const loadInfo = useCallback(async () => {
     const rInfo = await api.getRemoteInfo();
@@ -25,68 +27,93 @@ export function RemoteControllerPage() {
     void loadInfo();
   }, [loadInfo]);
 
-  const primaryStageLanUrl =
-    info && info.lanIps.length > 0
-      ? `http://${info.lanIps[0]}:${info.port}/?view=stage`
-      : `${window.location.origin}/?view=stage`;
+  const port = info?.port || 3000;
+  const primaryLanIp = info && info.lanIps.length > 0 ? info.lanIps[0] : '127.0.0.1';
+  const primaryStageLanUrl = desktopMode
+    ? `http://${primaryLanIp}:${port}/?view=stage`
+    : info && info.lanIps.length > 0
+    ? `http://${info.lanIps[0]}:${port}/?view=stage`
+    : `${window.location.origin}/?view=stage`;
+
+  const localStageBrowserUrl = desktopMode
+    ? `http://127.0.0.1:${port}/?view=stage`
+    : `${window.location.origin}/?view=stage`;
+
+  const handleOpenBrowserStage = async () => {
+    const res = await openStageInExternalBrowser(localStageBrowserUrl);
+    notify(res.message);
+  };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 gw-glass-panel rounded-2xl px-5 py-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-white">
-            Stage Display HP (LAN Wi-Fi Panggung)
+            Stage Display HP &amp; Browser PC (LAN Wi-Fi)
           </h1>
           <p className="text-xs text-violet-200/75 mt-0.5">
-            Tampilkan lirik live, rundown playlist (judul saja), dan lirik lengkap di HP/Tablet Worship Leader &amp; Pemusik via Wi-Fi lokal
+            Tampilkan lirik live, rundown playlist (judul saja), dan lirik lengkap di browser PC atau HP/Tablet panggung tanpa instal server terpisah
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <a
-            href="/?view=stage"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium whitespace-nowrap transition-all"
+          <button
+            type="button"
+            onClick={() => void handleOpenBrowserStage()}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium whitespace-nowrap transition-all cursor-pointer"
           >
-            <Tv2 className="h-4 w-4" /> Buka Stage Display Tab Ini
+            <Tv2 className="h-4 w-4" /> Buka Stage di Browser PC
             <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* QR Code & LAN URL for Stage */}
         <Card className="lg:col-span-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Smartphone className="h-5 w-5 text-cyan-300" /> QR Code Stage Display HP
-            </CardTitle>
-            <CardDescription>
-              Scan dengan kamera HP/Tablet di panggung untuk melihat lirik live &amp; rundown secara nirkabel
-            </CardDescription>
+          <CardHeader className="flex flex-row items-start justify-between space-y-0 gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Smartphone className="h-5 w-5 text-cyan-300" /> QR Code Stage Display HP
+              </CardTitle>
+              <CardDescription className="mt-1">
+                Scan dengan kamera HP/Tablet di panggung untuk melihat lirik live &amp; rundown secara nirkabel
+              </CardDescription>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                await loadInfo();
+                notify('Alamat IP Wi-Fi / LAN diperbarui.');
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Cek IP
+            </Button>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl bg-[#0D0822]/85 border border-cyan-400/25 p-4 justify-center">
               <div className="bg-white p-2 rounded-xl shrink-0">
-                <QRCodeSVG value={`${window.location.origin}/?view=stage`} size={130} />
+                <QRCodeSVG value={primaryStageLanUrl} size={130} />
               </div>
               <div className="space-y-2 min-w-0">
                 <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <Wifi className="h-3.5 w-3.5 text-cyan-400" /> URL Stage Display LAN
+                  <Wifi className="h-3.5 w-3.5 text-cyan-400" /> URL Stage Display LAN (HP/Tablet)
                 </p>
                 <p className="text-xs font-mono text-cyan-200 break-all">{primaryStageLanUrl}</p>
-                <p className="text-[11px] text-violet-200/75 leading-relaxed">
-                  Buka tautan ini di browser HP/Tablet mana saja yang terhubung ke Wi-Fi yang sama dengan komputer operator.
+                <p className="text-[11px] font-mono text-violet-300/80 break-all">
+                  Browser PC: {localStageBrowserUrl}
                 </p>
-                <a
-                  href="/?view=stage"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/30 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-600/50 text-xs font-semibold transition-colors mt-2"
+                <p className="text-[11px] text-violet-200/75 leading-relaxed">
+                  Server Stage sudah tertanam langsung di aplikasi. Pastikan HP dan laptop terhubung ke Wi-Fi yang sama.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenBrowserStage()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/30 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-600/50 text-xs font-semibold transition-colors mt-2 cursor-pointer"
                 >
-                  Buka Tampilan Stage <ExternalLink className="h-3 w-3" />
-                </a>
+                  Buka Stage di Browser PC <ExternalLink className="h-3 w-3" />
+                </button>
               </div>
             </div>
           </CardContent>

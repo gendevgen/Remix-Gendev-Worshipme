@@ -32,6 +32,7 @@ import {
   isTauriDesktop,
   requestBrowserScreenDetails,
   syncTauriLiveState,
+  syncTauriPlaylistState,
   syncTauriStageState,
 } from '@/src/services/platform';
 import { syncPopupOutputState } from '@/src/services/outputWindowManager';
@@ -668,10 +669,38 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     }
   }, [youtubeQueue]);
 
-  // Keep zero-redirect browser HDMI popups synced instantaneously (<1ms)
+  // Keep zero-redirect browser HDMI popups & embedded Tauri HTTP Stage server synced instantaneously
   useEffect(() => {
     syncPopupOutputState(liveState, stageState, settings, playlist);
+    if (isTauriDesktop() && getCurrentViewMode() === 'operator') {
+      void syncTauriLiveState(liveState);
+      void syncTauriStageState(stageState);
+      void syncTauriPlaylistState(playlist);
+    }
   }, [liveState, stageState, settings, playlist]);
+
+  // Tick stage countdown & service timer in Tauri desktop mode (where Node realtime hub is not running)
+  useEffect(() => {
+    if (!isTauriDesktop() || getCurrentViewMode() !== 'operator') return;
+    if (!stageState.countdownRunning && !stageState.serviceTimerRunning) return;
+    const timer = window.setInterval(() => {
+      setStageState((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        if (prev.countdownRunning && prev.countdownSeconds > 0) {
+          next.countdownSeconds = prev.countdownSeconds - 1;
+          if (next.countdownSeconds === 0) next.countdownRunning = false;
+          changed = true;
+        }
+        if (prev.serviceTimerRunning) {
+          next.serviceTimerSeconds = prev.serviceTimerSeconds + 1;
+          changed = true;
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [stageState.countdownRunning, stageState.serviceTimerRunning]);
 
   // Apply theme & low-spec mode classes to document root
   useEffect(() => {

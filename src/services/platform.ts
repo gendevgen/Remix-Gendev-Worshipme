@@ -658,3 +658,97 @@ export async function clearTauriStorageCache(
   }
 }
 
+let playlistSyncInFlight = false;
+let pendingPlaylistPayload: unknown | null = null;
+
+export async function syncTauriPlaylistState(payload: unknown): Promise<void> {
+  if (!isTauriDesktop()) return;
+  if (playlistSyncInFlight) {
+    pendingPlaylistPayload = payload;
+    return;
+  }
+  playlistSyncInFlight = true;
+  try {
+    await getTauriInternals()?.invoke?.('sync_playlist_state', { payload });
+  } catch {
+    // Ignore transient sync error
+  } finally {
+    playlistSyncInFlight = false;
+    if (pendingPlaylistPayload !== null) {
+      const nextPayload = pendingPlaylistPayload;
+      pendingPlaylistPayload = null;
+      void syncTauriPlaylistState(nextPayload);
+    }
+  }
+}
+
+export interface LanStageServerInfo {
+  port: number;
+  lanIps: string[];
+  enabled: boolean;
+  localUrl: string;
+  lanUrl: string;
+}
+
+export async function getTauriLanStageServerInfo(): Promise<LanStageServerInfo | null> {
+  if (!isTauriDesktop()) return null;
+  try {
+    const res = await getTauriInternals()?.invoke?.('get_lan_stage_server_info');
+    return (res as LanStageServerInfo) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function openExternalBrowserUrl(url: string): Promise<boolean> {
+  if (!url) return false;
+  if (isTauriDesktop()) {
+    try {
+      const res = await getTauriInternals()?.invoke?.('open_external_url', { url });
+      return Boolean(res);
+    } catch {
+      return false;
+    }
+  }
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  return Boolean(win);
+}
+
+export async function openStageInExternalBrowser(
+  preferredUrl?: string
+): Promise<{ ok: boolean; url: string; message: string }> {
+  if (isTauriDesktop()) {
+    const info = await getTauriLanStageServerInfo();
+    const targetUrl = preferredUrl || info?.localUrl || 'http://127.0.0.1:3000/?view=stage';
+    const opened = await openExternalBrowserUrl(targetUrl);
+    if (opened) {
+      return {
+        ok: true,
+        url: targetUrl,
+        message: `Stage Display dibuka di browser PC (${targetUrl}).`,
+      };
+    }
+    return {
+      ok: false,
+      url: targetUrl,
+      message: `Gagal membuka browser PC otomatis. Buka manual di browser: ${targetUrl}`,
+    };
+  }
+
+  const targetUrl = preferredUrl || `${window.location.origin}/?view=stage`;
+  const win = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    return {
+      ok: false,
+      url: targetUrl,
+      message: 'Browser memblokir pop-up Stage Display. Izinkan pop-up pada browser Anda.',
+    };
+  }
+  return {
+    ok: true,
+    url: targetUrl,
+    message: 'Stage Display dibuka di tab browser baru.',
+  };
+}
+
+
