@@ -97,6 +97,10 @@ import {
   PreviewMediaStageControls,
   type PreviewMediaDescriptor,
 } from '@/src/components/PreviewMediaStageControls';
+import {
+  publishConsoleToolbarFlags,
+  subscribeConsoleHeaderActions,
+} from '@/src/utils/consoleCommandBridge';
 import { deduplicateSongLyrics, generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
 import {
   analyzeSongCuesHeuristic,
@@ -679,7 +683,9 @@ export function EasyWorshipConsole() {
   const [ytSearchLoading, setYtSearchLoading] = useState(false);
   const [ytSearchItems, setYtSearchItems] = useState<YouTubeVideoItem[]>([]);
   const [ytSearchNote, setYtSearchNote] = useState<string | null>(null);
+  const [ytSearchBarOpen, setYtSearchBarOpen] = useState(false);
   const [ytDrawerOpen, setYtDrawerOpen] = useState(false);
+  const ytInputRef = useRef<HTMLInputElement | null>(null);
   const [typoToolbarOpen, setTypoToolbarOpen] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('gendev_typo_toolbar_open_v1');
@@ -696,6 +702,40 @@ export function EasyWorshipConsole() {
       // ignore storage error
     }
   }, [typoToolbarOpen]);
+
+  useEffect(() => {
+    publishConsoleToolbarFlags({
+      ytOpen: ytSearchBarOpen || ytDrawerOpen,
+      ytHasResults: ytSearchItems.length > 0,
+      alertBarOpen,
+      typoOpen: typoToolbarOpen,
+    });
+  }, [ytSearchBarOpen, ytDrawerOpen, ytSearchItems.length, alertBarOpen, typoToolbarOpen]);
+
+  useEffect(() => {
+    return subscribeConsoleHeaderActions((action) => {
+      if (action === 'edit_logo') {
+        setLogoModalOpen(true);
+      } else if (action === 'toggle_alert') {
+        setAlertDraft((prev) => liveState.alertMessage || prev);
+        setAlertBarOpen((v) => !v);
+      } else if (action === 'toggle_youtube') {
+        setYtSearchBarOpen((prev) => {
+          const next = !prev;
+          if (!next) {
+            setYtDrawerOpen(false);
+          } else {
+            window.setTimeout(() => ytInputRef.current?.focus(), 40);
+          }
+          return next;
+        });
+      } else if (action === 'toggle_typo') {
+        setTypoToolbarOpen((v) => !v);
+      } else if (action === 'open_hdmi') {
+        setProjectorSetupOpen(true);
+      }
+    });
+  }, [liveState.alertMessage]);
 
   const [previewDisplayMode, setPreviewDisplayMode] = useState<'text' | 'image'>(() => {
     try {
@@ -1232,6 +1272,7 @@ export function EasyWorshipConsole() {
   };
 
   const closeAndClearYouTubeSearch = () => {
+    setYtSearchBarOpen(false);
     setYtDrawerOpen(false);
     setYtSearchItems([]);
     setYtSearchNote(null);
@@ -4345,100 +4386,18 @@ export function EasyWorshipConsole() {
         )}
       </div>
 
-      {/* 1. COMPACT GLASS BROADCAST & YOUTUBE COMMAND STRIP */}
+      {/* 1. COLLAPSIBLE DRAWERS TRIGGERED FROM TOP HEADER SYMBOLS (YouTube Search, Gaya Teks, Live Alert) */}
+      {(ytSearchBarOpen || ytDrawerOpen || typoToolbarOpen || alertBarOpen) && (
       <div className="shrink-0 gw-glass-panel rounded-2xl divide-y divide-violet-400/15 overflow-hidden">
-        <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          {/* Broadcast Screen Output Switcher */}
-          <div className="inline-flex items-center rounded-full border border-violet-400/20 bg-[#100A24]/90 p-0.5 gap-0.5 shrink-0">
-            <div className="inline-flex items-center">
-              <button
-                type="button"
-                onClick={() => void updateLive({ isLogoScreen: !liveState.isLogoScreen, isBlackScreen: false })}
-                title="Layar Logo Gereja (Pintasan: G)"
-                className={`h-7 pl-2.5 pr-1.5 rounded-l-full text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                  liveState.isLogoScreen
-                    ? 'bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
-                    : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" /> Logo (G)
-              </button>
-              <button
-                type="button"
-                onClick={() => setLogoModalOpen(true)}
-                title="Edit Teks & Gambar Logo (G)"
-                aria-label="Edit Teks dan Gambar Layar Logo"
-                className={`h-7 px-1.5 rounded-r-full border-l border-violet-400/20 inline-flex items-center justify-center transition-colors ${
-                  liveState.isLogoScreen
-                    ? 'bg-violet-700 text-white hover:bg-violet-500'
-                    : 'text-violet-300/70 hover:text-white hover:bg-violet-500/20'
-                }`}
-              >
-                <Edit3 className="h-3 w-3" />
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => void updateLive({ isBlackScreen: !liveState.isBlackScreen })}
-              title="Layar Hitam Total (Pintasan: B)"
-              className={`h-7 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                liveState.isBlackScreen
-                  ? 'bg-rose-600 text-white'
-                  : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <MonitorOff className="h-3.5 w-3.5" /> Black (B)
-            </button>
-            <button
-              type="button"
-              onClick={() => void updateLive({ isClearScreen: !liveState.isClearScreen })}
-              title="Bersihkan Teks Saja, Latar Tetap Tampil (Pintasan: C)"
-              className={`h-7 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                liveState.isClearScreen
-                  ? 'bg-amber-500 text-white'
-                  : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <EyeOff className="h-3.5 w-3.5" /> Clear (C)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAlertDraft(liveState.alertMessage || alertDraft);
-                setAlertBarOpen((v) => !v);
-              }}
-              title="Pesan Lower-Third (mis. Panggilan Parkir / Orang Tua Sekolah Minggu)"
-              className={`h-7 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                liveState.alertVisible || alertBarOpen
-                  ? 'bg-amber-500/25 text-amber-200'
-                  : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <Bell className="h-3.5 w-3.5" /> Alert {liveState.alertVisible ? 'ON' : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => void updateLive({ isLiveLocked: !liveState.isLiveLocked })}
-              title="Kunci Live agar tidak berubah tak sengaja (Pintasan: L)"
-              className={`h-7 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                liveState.isLiveLocked
-                  ? 'bg-rose-600 text-white'
-                  : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              {liveState.isLiveLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-              {liveState.isLiveLocked ? 'Locked' : 'Lock (L)'}
-            </button>
-          </div>
-
-          {/* Center Integrated Main-UI YouTube Search */}
+        {ytSearchBarOpen && (
           <form
             onSubmit={(e) => void handleSearchYouTubeInMediaTab(e)}
-            className="flex-1 min-w-[200px] max-w-xl flex flex-wrap items-center gap-1.5"
+            className="px-3 py-2 bg-[#0E0922]/85 flex flex-wrap items-center gap-2"
           >
-            <div className="relative flex-1 min-w-[140px]">
+            <div className="relative flex-1 min-w-[200px]">
               <Youtube className="h-3.5 w-3.5 text-rose-400 absolute left-3 top-2.5" />
               <Input
+                ref={ytInputRef}
                 value={ytSearchInput}
                 onChange={(e) => {
                   const next = e.target.value;
@@ -4455,9 +4414,14 @@ export function EasyWorshipConsole() {
               {ytSearchInput && (
                 <button
                   type="button"
-                  onClick={closeAndClearYouTubeSearch}
-                  aria-label="Hapus pencarian YouTube"
-                  title="Hapus teks & bersihkan hasil YouTube"
+                  onClick={() => {
+                    setYtSearchItems([]);
+                    setYtSearchNote(null);
+                    setYtDrawerOpen(false);
+                    setYtSearchInput('');
+                  }}
+                  aria-label="Bersihkan teks pencarian YouTube"
+                  title="Bersihkan teks pencarian YouTube"
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-violet-300/70 hover:text-white hover:bg-violet-500/30"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -4481,114 +4445,17 @@ export function EasyWorshipConsole() {
             >
               <Search className="h-3.5 w-3.5" /> {ytSearchLoading ? '...' : 'Cari'}
             </Button>
-            {(ytDrawerOpen || ytSearchItems.length > 0) && (
-              <Button
-                type="button"
-                size="sm"
-                variant={ytDrawerOpen ? 'secondary' : 'outline'}
-                onClick={() => {
-                  if (ytDrawerOpen) {
-                    closeAndClearYouTubeSearch();
-                  } else {
-                    setYtDrawerOpen(true);
-                  }
-                }}
-                className="h-8 px-2.5 rounded-full text-[11px] whitespace-nowrap shrink-0"
-              >
-                {ytDrawerOpen ? 'Tutup' : `Hasil (${ytSearchItems.length})`}
-              </Button>
-            )}
-          </form>
-
-          {/* Right Studio Utilities & Monitor Outputs */}
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {liveState.activeMediaUrl && (
-              <div className="flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 h-8 text-xs shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void updateLive({ mediaIsPlaying: !liveState.mediaIsPlaying })}
-                  className="text-emerald-200 hover:text-white"
-                  title={liveState.mediaIsPlaying ? 'Jeda Media Proyektor' : 'Putar Media Proyektor'}
-                >
-                  {liveState.mediaIsPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                </button>
-                <span className="text-[11px] font-mono tabular-nums text-emerald-100">
-                  {Math.round((liveState.mediaVolume ?? 1) * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => fadeOutLiveAudio()}
-                  className="rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-amber-500/25 text-amber-200 hover:bg-amber-500/35 whitespace-nowrap"
-                >
-                  Fade
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void updateLive({
-                      activeMediaUrl: null,
-                      activeMediaType: null,
-                      activeMediaTitle: null,
-                      youtubeVideoId: null,
-                      mediaIsPlaying: false,
-                      mediaVolume: 1,
-                      isClearScreen: false,
-                    })
-                  }
-                  className="text-violet-200 hover:text-rose-300"
-                  title="Hentikan Media / YouTube Proyektor & Kembali ke Slide"
-                >
-                  <Square className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            <Button
-              size="sm"
-              variant={typoToolbarOpen ? 'secondary' : 'outline'}
-              onClick={() => setTypoToolbarOpen((v) => !v)}
-              className="h-8 px-2.5 rounded-full text-xs whitespace-nowrap shrink-0"
-              title="Tampilkan / Sembunyikan Bar Pengaturan Teks & Font"
-            >
-              <Sliders className="h-3.5 w-3.5" /> Gaya Teks
-            </Button>
-
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setActivePage('ai-studio')}
-              className="h-8 px-2.5 rounded-full text-xs whitespace-nowrap shrink-0"
-              title="Buka Chatbot AI interaktif"
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-violet-300" /> Chatbot AI
-            </Button>
-
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setProjectorSetupOpen(true)}
-              className="h-8 px-2.5 rounded-full text-xs whitespace-nowrap shrink-0"
-              title="Pilih Output Monitor HDMI"
-            >
-              <Monitor className="h-3.5 w-3.5 text-sky-400" /> HDMI
-            </Button>
-
             <button
               type="button"
-              onClick={async () => {
-                const res = await openOutputWindow('stage', {
-                  monitorId: settings.display.stageMonitorId || 'display-3',
-                  fullscreen: false,
-                });
-                notify(res.message);
-              }}
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-xs font-medium border border-violet-400/20 bg-[#150F30]/80 text-violet-100 hover:bg-violet-500/25 whitespace-nowrap shrink-0 transition-colors"
-              title="Buka Stage Display untuk Worship Leader"
+              onClick={closeAndClearYouTubeSearch}
+              className="p-1.5 rounded-lg text-violet-300/70 hover:text-white hover:bg-violet-500/20"
+              title="Tutup Pencarian YouTube"
+              aria-label="Tutup Pencarian YouTube"
             >
-              Stage <ExternalLink className="h-3 w-3" />
+              <X className="h-4 w-4" />
             </button>
-          </div>
-        </div>
+          </form>
+        )}
 
         {/* Collapsible Main-UI YouTube Search Results Drawer */}
         {ytDrawerOpen && (
@@ -5086,6 +4953,7 @@ export function EasyWorshipConsole() {
           </div>
         )}
       </div>
+      )}
 
       {/* 2. DRAG-AND-DROP 3-COLUMN LIVE DASHBOARD STUDIO */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
