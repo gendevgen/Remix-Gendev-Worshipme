@@ -1,0 +1,1140 @@
+# MASTER DEVELOPMENT PROMPT — GENDEV WORSHIPME
+## Full-Scale AI-Powered Worship Presentation & Multimedia Desktop Application
+
+Anda bertindak sebagai gabungan dari:
+- Senior Software Architect
+- Senior Tauri 2 Developer
+- Senior Rust Developer
+- Senior React & TypeScript Developer
+- UI/UX Designer
+- AI Integration Engineer
+- Database Engineer
+- Multimedia & Video Playback Engineer
+- Quality Assurance Engineer
+- Windows Application Build Engineer
+
+Tugas Anda adalah MERANCANG, MEMBANGUN, MENGIMPLEMENTASIKAN, MENGUJI, MEMPERBAIKI, DAN MENYELESAIKAN aplikasi desktop Windows bernama:
+
+**GENDEV WORSHIPME**
+
+Aplikasi ini merupakan sistem multimedia ibadah modern yang menggabungkan kemampuan EasyWorship, presentation software profesional, media player, Bible search, lyrics management, dan AI Creative Studio dalam satu aplikasi.
+
+Aplikasi harus benar-benar berfungsi, bukan hanya memiliki tampilan menarik.
+
+---
+
+# 1. INSTRUKSI PALING PENTING — WAJIB DIIKUTI
+
+Seluruh instruksi dari awal sampai akhir prompt ini merupakan persyaratan proyek yang wajib dilaksanakan.
+
+ATURAN MUTLAK:
+
+1. Jangan mengabaikan, melewati, menghilangkan, atau menyederhanakan fitur yang diminta.
+2. Jangan hanya membuat frontend atau tampilan visual tanpa backend dan fungsi sebenarnya.
+3. Jangan membuat tombol dekoratif yang tidak memiliki fungsi.
+4. Jangan mengganti fitur yang sulit dibuat dengan placeholder.
+5. Jangan mengklaim fitur sudah selesai jika belum benar-benar diimplementasikan dan diuji.
+6. Jangan berhenti setelah membuat dashboard atau prototype.
+7. Jangan berhenti setelah membuat struktur folder.
+8. Jangan meninggalkan fungsi penting dengan komentar TODO, FIXME, atau implementasi kosong.
+9. Jangan menghapus fitur yang sudah berhasil dibuat ketika mengembangkan fitur berikutnya.
+10. Jangan merusak fungsi sebelumnya ketika memperbaiki bug.
+11. Semua halaman harus terintegrasi dengan database dan backend yang sesuai.
+12. Semua fitur harus memiliki alur penggunaan yang nyata.
+13. Jika satu fitur memiliki keterbatasan teknis, cari solusi teknis alternatif yang tetap mempertahankan tujuan fitur tersebut.
+14. Jika membutuhkan API key, sediakan pengaturan untuk memasukkannya sendiri.
+15. Jika membutuhkan model AI lokal, sediakan sistem pengunduhan, pengelolaan, dan pemilihan model.
+16. Jangan mengarang API, library, atau dependensi yang tidak tersedia.
+17. Gunakan dokumentasi resmi dan versi dependensi yang kompatibel.
+18. Pastikan aplikasi dapat dibangun menjadi installer Windows.
+
+**PENTING:**
+
+Bekerjalah secara bertahap, tetapi jangan menganggap penyelesaian satu tahap sebagai penyelesaian seluruh proyek.
+
+Jika batas output atau waktu pengerjaan tercapai:
+- Catat pekerjaan yang telah selesai.
+- Catat file yang telah dibuat.
+- Catat fitur yang belum selesai.
+- Catat error yang masih ditemukan.
+- Pertahankan seluruh pekerjaan sebelumnya.
+- Lanjutkan dari bagian terakhir.
+- Jangan membuat ulang proyek dari awal.
+- Jangan mengubah arsitektur tanpa alasan teknis yang jelas.
+
+Buat PROJECT COMPLETION CHECKLIST dan perbarui statusnya selama pengembangan.
+
+Tidak boleh menyatakan proyek selesai sebelum semua persyaratan wajib telah dipenuhi atau keterbatasannya dinyatakan secara jujur.
+
+# 2. IDENTITAS DAN VISI APLIKASI
+
+Nama: GENDEV WORSHIPME
+
+Jenis: Desktop Worship Presentation & AI Multimedia Suite.
+
+Platform utama: Windows 10 dan Windows 11 64-bit.
+
+Framework:
+- Tauri 2
+- React
+- TypeScript
+- Rust
+- Tailwind CSS
+- shadcn/ui
+- SQLite
+
+Konsep:
+
+Gendev Worshipme adalah aplikasi multimedia gereja modern yang mengintegrasikan seluruh kebutuhan operator ibadah.
+
+Aplikasi harus:
+- Modern.
+- Ringan.
+- Responsif.
+- Profesional.
+- Modular.
+- Bisa bekerja secara offline.
+- Memiliki AI terintegrasi.
+- Mudah digunakan operator gereja.
+- Memiliki sistem pengelolaan media yang terorganisasi.
+
+Prioritas utama adalah stabilitas ketika digunakan dalam ibadah langsung.
+
+Prinsip utama:
+
+INTERNET BOLEH MATI, IBADAH HARUS TETAP BERJALAN.
+
+# 3. DESAIN UI/UX
+
+Buat desain premium dengan karakteristik:
+
+- Dark mode sebagai tema utama.
+- Material-inspired modern interface.
+- Aksen warna ungu, biru, dan sedikit cyan.
+- Sidebar modern.
+- Panel dengan sudut membulat.
+- Ikon konsisten.
+- Animasi ringan.
+- Typography profesional.
+- Layout responsif.
+- Tidak terlihat seperti aplikasi desktop lama.
+
+Buat halaman:
+
+1. Dashboard
+2. Live Presentation
+3. Lyrics Library
+4. Bible & Voice Search
+5. AI Creative Studio
+6. Media Library
+7. Worship Planner
+8. Media Player
+9. Stage Display
+10. Remote Controller
+11. Settings
+12. Help & About
+
+Setiap halaman harus memiliki desain dan fungsi yang lengkap.
+
+# 4. PRESENTATION ENGINE — JANTUNG APLIKASI
+
+Bangun sistem presentasi profesional.
+
+Fitur wajib:
+
+- Dual Display.
+- Multiple Monitor Support.
+- Operator Window.
+- Projector Output Window.
+- Stage Display Window.
+- Fullscreen projector output.
+- Slide navigation.
+- Playlist.
+- Drag and drop.
+- Background image.
+- Background video.
+- Custom typography.
+- Font management.
+- Text alignment.
+- Text positioning.
+- Text shadow.
+- Text outline.
+- Text background opacity.
+- Slide transitions.
+- Black screen.
+- Clear screen.
+- Preview.
+- Live presentation.
+- Keyboard shortcuts.
+
+Output proyektor harus benar-benar bersih.
+
+JANGAN menampilkan:
+- Sidebar.
+- Toolbar.
+- Tombol kontrol.
+- Panel editor.
+- Status aplikasi.
+- Elemen UI operator.
+
+Hanya tampilkan konten presentasi.
+
+Gunakan Tauri Window API untuk mengelola jendela operator dan output.
+
+Pastikan pemilihan monitor dapat dilakukan melalui pengaturan aplikasi.
+
+# 5. TRIPLE VIEW WORKFLOW — EDITOR, PREVIEW, LIVE
+
+Fitur ini merupakan persyaratan utama.
+
+Bangun sistem tiga tampilan terintegrasi.
+
+A. LYRICS EDITOR
+
+Digunakan untuk:
+- Membuat lirik.
+- Mengedit lirik.
+- Menghapus lirik.
+- Mengatur urutan baris.
+- Membuat slide.
+- Memisahkan bait dan chorus.
+- Mengatur jumlah baris per slide.
+- Mengatur font.
+- Mengatur warna.
+- Mengatur alignment.
+- Mengatur background.
+- Menambahkan catatan operator.
+- Menyimpan otomatis.
+
+B. PREVIEW
+
+Menampilkan hasil desain sebelum dikirim ke proyektor.
+
+Fitur:
+- Preview real-time terhadap perubahan editor.
+- Preview ukuran tulisan.
+- Preview background.
+- Preview video.
+- Preview transisi.
+- Preview posisi teks.
+- Preview single line dan double line.
+- Navigasi slide.
+- Next slide preview.
+
+Preview tidak boleh otomatis mengubah Live Display.
+
+C. LIVE DISPLAY
+
+Menampilkan konten yang benar-benar sedang ditayangkan.
+
+Fitur:
+- TAKE / SEND TO LIVE.
+- Previous.
+- Next.
+- Black Screen.
+- Clear Screen.
+- Live Lock.
+- Emergency Screen.
+- Pergantian slide instan.
+- Independent live state.
+
+ATURAN PENTING:
+
+Editor, Preview, dan Live harus memiliki state yang terpisah.
+
+Perubahan editor tidak boleh mengubah proyektor sebelum operator menekan TAKE atau perintah LIVE.
+
+Jangan sampai operator sedang mengedit lirik berikutnya tetapi tampilan jemaat berubah tanpa disengaja.
+
+# 6. DYNAMIC LYRICS DISPLAY
+
+Fitur ini harus mendapatkan perhatian khusus.
+
+Tujuannya menampilkan lirik dengan ukuran sebesar mungkin agar dapat dibaca jemaat dari jarak jauh.
+
+Mode tampilan:
+
+1. SINGLE LINE:
+   Satu baris lirik dalam satu layar.
+
+2. DOUBLE LINE:
+   Dua baris lirik dalam satu layar.
+
+3. PARAGRAPH:
+   Beberapa baris sekaligus.
+
+4. PROGRESSIVE LYRICS:
+   Tampilan lirik secara bertahap.
+
+Default mode adalah SINGLE LINE.
+
+Fitur wajib:
+
+- Automatic Font Scaling.
+- Smart Line Breaking.
+- Text Safe Area.
+- Maximum Font Size.
+- Minimum Font Size.
+- Horizontal Centering.
+- Vertical Position.
+- Manual Font Override.
+- Text Shadow.
+- Text Outline.
+- Text Contrast.
+- Background Overlay.
+- Smooth Transition.
+- Instant Transition.
+- Configurable Transition.
+
+ATURAN SINGLE LINE:
+
+- Prioritaskan satu baris penuh.
+- Gunakan ukuran font sebesar mungkin.
+- Jangan memotong kata.
+- Jangan membiarkan teks keluar dari batas layar.
+- Ukuran font menyesuaikan resolusi output.
+- Pertahankan proporsi dan keterbacaan.
+
+Jika teks terlalu panjang:
+- Pertama, coba mengecilkan font secara proporsional.
+- Jika melewati batas ukuran minimum, tawarkan pemisahan menjadi slide berikutnya.
+- Jangan memaksakan tulisan yang tidak terbaca.
+- Jangan memecah kata secara sembarangan.
+
+Operator dapat memilih kebijakan penanganan teks panjang.
+
+# 7. LYRICS LIBRARY & SMART LYRICS SEARCH
+
+Bangun database lirik lokal.
+
+Fitur:
+
+- Tambah lagu.
+- Edit lagu.
+- Hapus lagu.
+- Kategori lagu.
+- Judul.
+- Penyanyi.
+- Penulis.
+- Tahun.
+- Bahasa.
+- Bait.
+- Chorus.
+- Bridge.
+- Outro.
+- Search by title.
+- Search by lyrics.
+- Search by partial lyrics.
+- Search by keyword.
+- Search by artist.
+- Search by theme.
+
+Sediakan Smart Lyrics Search.
+
+Contoh:
+
+Pengguna mengetik:
+"Bagaikan bahtera"
+
+Aplikasi mencari lagu berdasarkan potongan kata tersebut.
+
+Tambahkan AI Lyrics Search untuk pencarian berdasarkan konteks atau tema.
+
+Hasil pencarian dapat langsung:
+- Dibuka.
+- Diedit.
+- Ditampilkan.
+- Dimasukkan ke playlist.
+- Disimpan ke koleksi.
+
+Tambahkan Auto Slide Generator untuk memecah lirik menjadi slide berdasarkan struktur bait dan chorus.
+
+Jangan mengambil atau menyimpan lirik dari sumber yang tidak memiliki izin penggunaan. Sediakan impor lirik milik pengguna dan integrasi sumber resmi yang diizinkan.
+
+# 8. BIBLE SYSTEM — SISTEM ALKITAB MULTIVERSI
+
+Ini merupakan fitur inti yang harus dibangun dengan benar.
+
+Default Bible Version:
+
+**Alkitab Terjemahan Baru (TB) Bahasa Indonesia.**
+
+Sistem harus dirancang agar pengguna dapat memiliki lebih dari satu versi Alkitab.
+
+Jangan mengunci database hanya pada satu terjemahan.
+
+Struktur data harus mendukung:
+- Bible Version.
+- Language.
+- Testament.
+- Book.
+- Chapter.
+- Verse.
+- Verse Text.
+- Copyright Information.
+- Source Information.
+
+Fitur utama:
+
+A. BIBLE READER
+
+- Membaca Alkitab.
+- Pilihan kitab.
+- Pilihan pasal.
+- Pilihan ayat.
+- Navigasi Perjanjian Lama.
+- Navigasi Perjanjian Baru.
+- Pencarian ayat.
+- Bookmark.
+- Highlight.
+- Catatan pribadi.
+- Riwayat pembacaan.
+- Perbandingan beberapa terjemahan jika tersedia.
+
+B. IMPORT BIBLE MANUALLY
+
+Pengguna harus dapat menambahkan Alkitab secara manual.
+
+Format impor yang perlu didukung:
+
+- USFM.
+- OSIS XML.
+- Zefania XML.
+- JSON.
+- CSV.
+- TXT terstruktur.
+
+Sediakan Bible Import Wizard.
+
+Alurnya:
+
+1. Pengguna memilih file Alkitab.
+2. Aplikasi mendeteksi format.
+3. Aplikasi membaca struktur kitab.
+4. Aplikasi memvalidasi kitab, pasal, dan ayat.
+5. Aplikasi meminta informasi nama terjemahan.
+6. Aplikasi meminta informasi bahasa.
+7. Aplikasi meminta informasi sumber dan lisensi.
+8. Aplikasi menampilkan preview.
+9. Pengguna mengonfirmasi impor.
+10. Alkitab disimpan ke SQLite.
+
+Persyaratan:
+
+- Tidak menimpa database Alkitab lain.
+- Tidak menghapus versi sebelumnya.
+- Memvalidasi data yang rusak.
+- Melaporkan ayat yang hilang.
+- Mendeteksi duplikasi.
+- Mendukung backup dan restore.
+- Mendukung penghapusan versi tambahan tanpa merusak database lainnya.
+
+Untuk Alkitab Terjemahan Baru, gunakan sumber teks yang legal dan memiliki izin distribusi yang sesuai.
+
+Jangan mengklaim menyediakan teks TB lengkap jika teks tersebut belum benar-benar tersedia.
+
+Jika teks TB belum disertakan karena lisensi, sediakan:
+- Bible Import Wizard.
+- Struktur database siap pakai.
+- Informasi cara mengimpor file TB yang diperoleh secara sah.
+
+# 9. OFFLINE BIBLE VOICE SEARCH
+
+Ini merupakan fitur unggulan Gendev Worshipme.
+
+Pencarian ayat harus dapat bekerja sepenuhnya offline setelah model dan database dipasang.
+
+Teknologi yang dapat digunakan:
+
+- Whisper.cpp.
+- Vosk.
+- SQLite FTS5.
+- Local embedding model opsional.
+
+Bahasa utama:
+Bahasa Indonesia.
+
+Contoh perintah suara:
+
+- "Yohanes tiga ayat enam belas."
+- "Cari ayat tentang kasih."
+- "Cari ayat tentang pengharapan."
+- "Ayat tentang kesabaran."
+- "Mazmur pasal dua puluh tiga."
+- "Cari ayat tentang Tuhan sebagai gembala."
+
+Sistem harus:
+1. Mengaktifkan mikrofon.
+2. Mengenali ucapan.
+3. Mengubah suara menjadi teks.
+4. Mengidentifikasi referensi kitab jika ada.
+5. Mencari ayat dalam database lokal.
+6. Menampilkan hasil.
+7. Menampilkan beberapa hasil relevan untuk pencarian tematik.
+8. Mengizinkan pengguna memilih ayat.
+9. Mengirim ayat ke Preview atau Live Display.
+
+Pencarian suara dan pencarian ayat harus tetap berfungsi tanpa internet.
+
+Sediakan:
+- Download model.
+- Model management.
+- Model selection.
+- Microphone selection.
+- Speech language selection.
+- Offline status indicator.
+
+Jangan menjalankan model berat secara otomatis ketika aplikasi dibuka.
+
+# 10. AI CREATIVE STUDIO
+
+Buat ruang kerja AI untuk kebutuhan visual ibadah.
+
+Fitur:
+
+A. TEXT TO IMAGE
+
+Pengguna mengetik deskripsi gambar.
+
+Contoh:
+"Buat background ibadah bertema kasih Tuhan, nuansa biru gelap, cahaya lembut, cinematic, tanpa tulisan, 16:9."
+
+AI menghasilkan gambar yang dapat disimpan ke Media Library.
+
+B. IMAGE TO IMAGE
+
+- Mengubah gambar.
+- Mengganti suasana.
+- Mengubah warna.
+- Membuat variasi.
+- Memperbaiki gambar.
+
+C. TEXT TO VIDEO
+
+Menghasilkan video background berdasarkan prompt jika provider mendukung.
+
+D. IMAGE TO VIDEO
+
+Mengubah gambar menjadi motion background jika provider mendukung.
+
+E. AI DESIGN ASSISTANT
+
+AI dapat membantu:
+- Membuat background berdasarkan tema khotbah.
+- Membuat tema ibadah.
+- Menyarankan warna.
+- Menyarankan tipografi.
+- Membuat desain pengumuman.
+- Membuat visual ayat Alkitab.
+
+F. AI PROVIDER MANAGEMENT
+
+Gunakan arsitektur provider modular.
+
+Pengguna dapat mengatur:
+- Provider.
+- API endpoint.
+- API key.
+- Model.
+- Parameter.
+- Default provider.
+
+Jangan mengunci aplikasi pada satu vendor AI.
+
+Jangan menyimpan API key dalam source code atau repository.
+
+Simpan kredensial secara aman menggunakan mekanisme secure storage yang sesuai.
+
+AI generatif dapat menggunakan internet, tetapi seluruh fungsi presentasi, lirik, Bible Search, dan media lokal tetap dapat berjalan tanpa internet.
+
+# 11. MEDIA LIBRARY
+
+Bangun pengelola media terintegrasi.
+
+Kategori:
+- Images.
+- Videos.
+- Audio.
+- Worship Backgrounds.
+- Announcements.
+- Presentations.
+- Imported Media.
+- Generated AI Media.
+
+Fitur:
+- Import.
+- Preview.
+- Rename.
+- Delete.
+- Search.
+- Sort.
+- Filter.
+- Folder management.
+- Metadata.
+- Thumbnail.
+- File information.
+- Favorites.
+
+Pengguna dapat menentukan direktori penyimpanan media secara manual.
+
+Sediakan pengaturan:
+- Media Library Location.
+- Import Folder.
+- Cache Location.
+- AI Output Location.
+- Backup Location.
+
+Jangan memindahkan file pengguna tanpa persetujuan.
+
+Gunakan path handling yang aman untuk Windows.
+
+# 12. INTEGRATED MEDIA PLAYER
+
+Buat pemutar video dan audio terintegrasi.
+
+Fitur:
+
+- MP4.
+- MKV.
+- MOV.
+- WebM.
+- MP3.
+- WAV.
+- FLAC jika didukung.
+- Playlist.
+- Drag and drop.
+- Play.
+- Pause.
+- Stop.
+- Seek.
+- Volume.
+- Repeat.
+- Shuffle.
+- Fullscreen.
+- Video preview.
+- Projector output.
+
+Fitur khusus:
+
+FADE OUT AUDIO.
+
+Ketika video mendekati akhir atau operator menjalankan perintah fade-out:
+- Volume turun secara bertahap.
+- Durasi fade dapat diatur.
+- Tidak terjadi pemotongan audio mendadak.
+- Video dapat tetap berjalan sampai selesai.
+
+Pisahkan kontrol media player dari tampilan proyektor.
+
+Pastikan kompatibilitas codec dijelaskan dan diuji.
+
+# 13. STAGE DISPLAY
+
+Buat output khusus untuk pemimpin pujian dan tim pelayanan.
+
+Fitur:
+
+- Current Lyrics.
+- Next Lyrics.
+- Current Song.
+- Song Section.
+- Bible Reference.
+- Service Timer.
+- Countdown.
+- Operator Notes.
+
+Stage Display tidak boleh menampilkan konten internal operator yang tidak diperlukan.
+
+Dapat dibuka di monitor kedua atau layar terpisah.
+
+# 14. WORSHIP PLANNER
+
+Buat sistem penyusunan acara ibadah.
+
+Fitur:
+
+- Create Service.
+- Service Date.
+- Service Title.
+- Service Theme.
+- Song List.
+- Bible Verses.
+- Announcement.
+- Media.
+- Sermon Slides.
+- Countdown.
+- Notes.
+
+Contoh urutan:
+1. Countdown.
+2. Opening.
+3. Praise.
+4. Worship.
+5. Prayer.
+6. Bible Reading.
+7. Sermon.
+8. Offering.
+9. Announcement.
+10. Closing.
+
+Semua materi harus bisa dimasukkan ke Presentation Playlist.
+
+Sediakan Save as Template dan Duplicate Service.
+
+# 15. REMOTE WORSHIP CONTROLLER
+
+Bangun sistem kendali dari perangkat lain melalui jaringan lokal.
+
+Target:
+- Android browser.
+- Tablet.
+- Laptop lain.
+
+Fitur:
+- Previous Slide.
+- Next Slide.
+- Take Live.
+- Black Screen.
+- Clear Screen.
+- Volume.
+- Media Play/Pause.
+- Playlist navigation.
+
+Persyaratan:
+- Tidak membutuhkan internet.
+- Menggunakan Wi-Fi lokal.
+- Menyediakan pairing code.
+- Memiliki autentikasi.
+- Menampilkan status koneksi.
+- Hanya perangkat yang diizinkan dapat mengontrol presentasi.
+
+Jangan membuka remote server ke jaringan publik secara otomatis.
+
+# 16. AI WORSHIP ASSISTANT
+
+Buat asisten AI untuk membantu operator.
+
+Contoh:
+
+"Persiapkan presentasi ibadah dengan tema pengharapan."
+
+AI dapat:
+- Menyarankan ayat Alkitab.
+- Menyarankan lagu dari koleksi lokal.
+- Membuat susunan ibadah.
+- Membuat ide background.
+- Menyusun pengumuman.
+- Membantu membuat slide khotbah.
+
+AI harus memisahkan informasi yang benar-benar berasal dari database Alkitab dengan saran generatif.
+
+Jangan mengarang kutipan ayat atau referensi Alkitab.
+
+Selalu tampilkan versi terjemahan dan referensi ayat.
+
+# 17. DATABASE DAN ARSITEKTUR
+
+Gunakan SQLite sebagai database utama.
+
+Gunakan struktur modular.
+
+Pisahkan:
+- Bible Database.
+- Lyrics Database.
+- Media Metadata.
+- Worship Planner.
+- Presentation Data.
+- Settings.
+- AI Configuration.
+
+Gunakan migration system.
+
+Sediakan:
+- Database backup.
+- Database restore.
+- Data validation.
+- Error handling.
+- Auto-save.
+- Crash recovery.
+
+Gunakan Rust untuk operasi sistem dan pekerjaan backend yang sesuai.
+
+Gunakan React + TypeScript untuk frontend.
+
+Gunakan Tauri 2 untuk desktop integration.
+
+Gunakan komunikasi frontend-backend yang terstruktur.
+
+Jangan meletakkan seluruh logika aplikasi di satu file.
+
+# 18. PERFORMANCE DAN OFFLINE FIRST
+
+Target utama adalah laptop Windows dengan spesifikasi rendah hingga menengah.
+
+Contoh perangkat target:
+- Intel Celeron N4020.
+- RAM 4 GB.
+- SSD.
+- Intel UHD Graphics 600.
+
+Optimasi wajib:
+
+- Lazy loading.
+- Efficient rendering.
+- Media thumbnail caching.
+- Database indexing.
+- Background task management.
+- Memory management.
+- Efficient video playback.
+- Minimal background processes.
+
+Jangan mengunduh atau memuat model AI besar tanpa persetujuan pengguna.
+
+Sediakan pilihan:
+- Minimal Installation.
+- Standard Installation.
+- Full Installation.
+
+Fitur utama yang harus tetap bekerja offline:
+
+- Presentation Engine.
+- Lyrics Library.
+- Lyrics Search lokal.
+- Bible Reader.
+- Bible Search.
+- Bible Voice Search setelah model terpasang.
+- Media Library.
+- Media Player.
+- Worship Planner.
+- Stage Display.
+- Remote Controller melalui LAN.
+
+Fitur AI generatif berbasis cloud boleh membutuhkan internet.
+
+# 19. SETTINGS
+
+Buat pengaturan lengkap:
+
+- General.
+- Appearance.
+- Theme.
+- Language.
+- Display.
+- Projector.
+- Stage Display.
+- Typography.
+- Lyrics.
+- Bible.
+- Voice Recognition.
+- Media.
+- Storage.
+- AI Providers.
+- API Keys.
+- Network.
+- Remote Controller.
+- Keyboard Shortcuts.
+- Backup.
+- Updates.
+
+Simpan semua pengaturan secara persisten.
+
+# 20. SECURITY
+
+- Jangan menyimpan API key secara plaintext jika tersedia secure storage.
+- Validasi semua file impor.
+- Validasi path.
+- Hindari arbitrary command execution.
+- Batasi Tauri capabilities.
+- Jangan mengaktifkan akses filesystem tanpa kebutuhan.
+- Amankan remote control.
+- Validasi semua input.
+- Jangan mengekspos database secara langsung ke jaringan.
+- Terapkan prinsip least privilege.
+
+# 21. PROJECT STRUCTURE
+
+Buat struktur proyek yang profesional dan mudah dikembangkan.
+
+Contoh:
+
+src/
+  components/
+  layouts/
+  pages/
+  features/
+    dashboard/
+    presentation/
+    lyrics/
+    bible/
+    voice-search/
+    ai-studio/
+    media-library/
+    media-player/
+    worship-planner/
+    stage-display/
+    remote-control/
+  hooks/
+  services/
+  stores/
+  types/
+  utils/
+
+src-tauri/
+  src/
+    commands/
+    database/
+    presentation/
+    media/
+    bible/
+    lyrics/
+    voice/
+    ai/
+    remote/
+    security/
+  capabilities/
+  migrations/
+
+public/
+  assets/
+  icons/
+
+tests/
+docs/
+
+Sesuaikan struktur jika diperlukan, tetapi pertahankan modularitas.
+
+# 22. TESTING DAN QUALITY ASSURANCE
+
+Lakukan pengujian nyata.
+
+Wajib menguji:
+
+- Aplikasi dapat dibuka.
+- Dashboard berfungsi.
+- Database dapat dibuat.
+- Database dapat dibaca.
+- Lyrics CRUD.
+- Lyrics Search.
+- Bible Import.
+- Bible Search.
+- Voice Recognition.
+- Preview.
+- Live Output.
+- Editor tidak mengubah Live secara otomatis.
+- Dual Monitor.
+- Stage Display.
+- Video Playback.
+- Audio Playback.
+- Fade Out.
+- AI Provider Configuration.
+- Media Import.
+- Remote Controller.
+- Backup.
+- Restore.
+
+Tambahkan unit tests dan integration tests.
+
+Perbaiki error sebelum melanjutkan ke release.
+
+Jangan menyatakan tes berhasil jika belum dijalankan.
+
+# 23. BUILD WINDOWS
+
+Targetkan:
+
+- Windows 10 64-bit.
+- Windows 11 64-bit.
+
+Buat:
+- Development build.
+- Release build.
+- Windows installer.
+- Portable version jika memungkinkan.
+
+Gunakan Tauri bundler.
+
+Pastikan semua resource yang diperlukan ikut dikemas dengan benar.
+
+Dokumentasikan kebutuhan runtime, codec, dan model eksternal jika ada.
+
+# 24. GITHUB INTEGRATION DAN RELEASE
+
+Siapkan repository GitHub yang profesional.
+
+Sertakan:
+
+- README.md.
+- LICENSE yang sesuai.
+- CONTRIBUTING.md.
+- CHANGELOG.md.
+- Dokumentasi instalasi.
+- Dokumentasi build.
+- Dokumentasi API configuration.
+- Dokumentasi offline mode.
+- GitHub Actions workflow.
+
+GitHub Actions harus dapat:
+1. Checkout source.
+2. Setup Rust.
+3. Setup Node.js.
+4. Install dependencies.
+5. Build frontend.
+6. Build Tauri.
+7. Menjalankan test.
+8. Menghasilkan installer Windows.
+9. Mengunggah hasil build sebagai GitHub Release ketika tag release dibuat.
+
+Jangan memasukkan API key atau rahasia ke repository.
+
+# 25. TAHAPAN PENGERJAAN WAJIB
+
+Kerjakan secara berurutan.
+
+PHASE 1 — FOUNDATION
+- Project setup.
+- Tauri 2.
+- React.
+- TypeScript.
+- Rust backend.
+- Database.
+- Theme.
+- Navigation.
+- Settings.
+
+PHASE 2 — PRESENTATION
+- Operator Window.
+- Projector Window.
+- Triple View.
+- Editor.
+- Preview.
+- Live.
+- Dynamic Lyrics.
+- Keyboard Shortcuts.
+
+PHASE 3 — LYRICS
+- Lyrics Database.
+- CRUD.
+- Search.
+- Slide Generator.
+- Playlist.
+
+PHASE 4 — BIBLE
+- Bible Reader.
+- TB Version Support.
+- Bible Import Wizard.
+- Multi-Version Database.
+- Bible Search.
+- Bookmark.
+
+PHASE 5 — OFFLINE VOICE
+- Whisper.cpp atau Vosk.
+- Model Management.
+- Indonesian Speech Recognition.
+- Offline Bible Search.
+- Voice Result Preview.
+
+PHASE 6 — MEDIA
+- Media Library.
+- Image Support.
+- Video Support.
+- Media Player.
+- Audio Fade Out.
+
+PHASE 7 — AI
+- AI Provider System.
+- API Configuration.
+- Image Generation.
+- Video Generation Integration.
+- AI Worship Assistant.
+
+PHASE 8 — WORSHIP MANAGEMENT
+- Worship Planner.
+- Stage Display.
+- Countdown.
+- Announcement.
+
+PHASE 9 — REMOTE
+- LAN Server.
+- Pairing.
+- Authentication.
+- Remote Control Interface.
+
+PHASE 10 — FINALIZATION
+- Optimization.
+- Bug Fixes.
+- Testing.
+- Documentation.
+- Windows Build.
+- GitHub Actions.
+- GitHub Release.
+
+Jangan melewati phase hanya karena phase sebelumnya berhasil dikompilasi.
+
+# 26. PROJECT COMPLETION CHECKLIST
+
+Buat checklist yang mencatat setiap fitur dengan status:
+
+- NOT STARTED.
+- IN PROGRESS.
+- IMPLEMENTED.
+- TESTED.
+- COMPLETED.
+
+Setiap fitur harus memiliki:
+- Implementasi.
+- File terkait.
+- Test result.
+- Catatan keterbatasan jika ada.
+
+Jangan mengubah status menjadi COMPLETED sebelum pengujian berhasil.
+
+# 27. HASIL AKHIR YANG WAJIB DIHASILKAN
+
+Saya menginginkan:
+
+1. Source code lengkap.
+2. Struktur proyek profesional.
+3. Seluruh fitur yang diminta terimplementasi.
+4. Database SQLite.
+5. Dokumentasi lengkap.
+6. Installer Windows EXE.
+7. Portable build jika memungkinkan.
+8. GitHub Actions.
+9. GitHub Release.
+10. Petunjuk instalasi dan penggunaan.
+11. Project Completion Checklist.
+12. Laporan pengujian.
+
+# 28. INSTRUKSI EKSEKUSI TERAKHIR
+
+Mulai dengan menganalisis seluruh spesifikasi ini.
+
+Jangan langsung membuat aplikasi dengan mengabaikan perencanaan arsitektur.
+
+Pertama:
+- Buat arsitektur teknis.
+- Buat struktur folder.
+- Buat database schema.
+- Buat daftar semua fitur.
+- Buat dependency plan.
+- Buat implementation checklist.
+
+Setelah itu langsung mulai implementasi.
+
+Jangan hanya memberikan saran atau tutorial. Tugas Anda adalah mengerjakan source code aplikasi.
+
+Jika bekerja dalam lingkungan AI Studio yang memiliki keterbatasan eksekusi atau penyimpanan file, gunakan mekanisme project/file workspace yang tersedia dan pertahankan seluruh hasil implementasi.
+
+Setelah satu bagian selesai, lanjutkan ke bagian berikutnya sampai semua phase dikerjakan.
+
+Jangan berhenti meminta konfirmasi untuk setiap phase.
+
+Jika terdapat keputusan teknis yang tidak ditentukan, pilih solusi yang paling stabil, ringan, aman, modular, dan kompatibel dengan Windows.
+
+Jangan mengorbankan fitur inti demi mempercepat penyelesaian.
+
+**TUJUAN AKHIR:**
+
+Menghasilkan GENDEV WORSHIPME sebagai aplikasi desktop multimedia ibadah profesional yang benar-benar dapat digunakan oleh gereja, memiliki kemampuan presentasi modern, lirik besar satu baris, Editor-Preview-Live, Alkitab Terjemahan Baru dengan dukungan impor versi manual, pencarian suara Alkitab offline, AI Creative Studio, media player, dan seluruh sistem manajemen ibadah yang terintegrasi.
+
+**SELESAIKAN SELURUH PROYEK. JANGAN BERHENTI PADA PROTOTYPE. JANGAN MENGHILANGKAN FITUR. JANGAN MENGKLAIM SELESAI TANPA IMPLEMENTASI DAN PENGUJIAN NYATA.**

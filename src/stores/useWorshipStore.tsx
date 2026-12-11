@@ -1,0 +1,2844 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AppPage,
+  AppSettings,
+  BibleThemePreset,
+  BibleTypographyConfig,
+  EditorState,
+  LiveState,
+  LogoScreenConfig,
+  PlaylistItem,
+  PreviewState,
+  Song,
+  StageState,
+  TypographyConfig,
+  WorshipTheme,
+  YouTubeVideoItem,
+} from '@/src/types';
+import { DEFAULT_TYPOGRAPHY, generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
+import {
+  buildBibleThemePreviewGradient,
+  DEFAULT_BIBLE_TYPOGRAPHY,
+  DEFAULT_LOGO_CONFIG,
+  getBibleThemeById,
+  getThemeById,
+  mergeWithBuiltInBibleThemes,
+  mergeWithBuiltInThemes,
+} from '@/src/utils/worshipThemes';
+import { extractYouTubeVideoId } from '@/src/utils/youtube';
+import { api } from '@/src/services/api';
+import {
+  getCurrentViewMode,
+  isTauriDesktop,
+  requestBrowserScreenDetails,
+  syncTauriLiveState,
+  syncTauriStageState,
+} from '@/src/services/platform';
+import { syncPopupOutputState } from '@/src/services/outputWindowManager';
+import {
+  checkHandlePermission,
+  createMediaEntryFromFile,
+  deleteStoredFolderHandle,
+  groupFileListByFolder,
+  loadStoredFolderHandles,
+  pickMediaFolderNative,
+  probeLocalMediaMetadata,
+  saveStoredFolderHandle,
+  scanDirectoryHandleFiles,
+  startLocalMediaBlobResponder,
+  type FolderMediaSource,
+  type LocalFolderMediaEntry,
+} from '@/src/utils/localFolderMedia';
+
+const SAVED_TYPOGRAPHY_KEY = 'gendev_saved_typography_v1';
+const SAVED_FULL_SETTINGS_KEY = 'gendev_full_settings_v2';
+
+export function clampFontSizePx(value: unknown, fallback = 84): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.min(200, Math.max(36, Math.round(num)));
+}
+
+export function normalizeStableTypography(typ: TypographyConfig): TypographyConfig {
+  const clampedMax = clampFontSizePx(typ.maxFontSize, 84);
+  const clampedManual =
+    typ.manualFontSize !== undefined && typ.manualFontSize !== null && typ.manualFontSize > 0
+      ? clampFontSizePx(typ.manualFontSize, clampedMax)
+      : null;
+
+  if (typ.autoFitFullScreen) {
+    return {
+      ...typ,
+      autoFitFullScreen: true,
+      autoFitScope:
+        typ.autoFitScope === 'song' || typ.autoFitScope === 'slide' ? typ.autoFitScope : 'stanza',
+      maxFontSize: clampedMax,
+      manualFontSize: null,
+      lockFontSize: false,
+    };
+  }
+
+  if (typ.lockFontSize === undefined) {
+    return {
+      ...typ,
+      autoFitFullScreen: false,
+      maxFontSize: clampedMax,
+      manualFontSize: clampedManual ?? clampedMax,
+      lockFontSize: true,
+    };
+  }
+  return {
+    ...typ,
+    autoFitFullScreen: false,
+    maxFontSize: clampedMax,
+    manualFontSize: typ.lockFontSize ? clampedManual ?? clampedMax : clampedManual,
+  };
+}
+
+export function loadPersistedTypography(): TypographyConfig {
+  try {
+    if (typeof window !== 'undefined') {
+      const fullRaw = window.localStorage.getItem(SAVED_FULL_SETTINGS_KEY);
+      if (fullRaw) {
+        const parsed = JSON.parse(fullRaw) as Partial<AppSettings>;
+        if (parsed?.typography) {
+          return normalizeStableTypography({ ...DEFAULT_TYPOGRAPHY, ...parsed.typography });
+        }
+      }
+      const raw = window.localStorage.getItem(SAVED_TYPOGRAPHY_KEY);
+      if (raw) {
+        return normalizeStableTypography({
+          ...DEFAULT_TYPOGRAPHY,
+          ...(JSON.parse(raw) as Partial<TypographyConfig>),
+        });
+      }
+      const rawSettings = window.localStorage.getItem('gendev_settings_sync');
+      if (rawSettings) {
+        const parsed = JSON.parse(rawSettings) as { typography?: Partial<TypographyConfig> };
+        if (parsed?.typography) {
+          return normalizeStableTypography({ ...DEFAULT_TYPOGRAPHY, ...parsed.typography });
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed localStorage
+  }
+  return { ...DEFAULT_TYPOGRAPHY, maxFontSize: 84, manualFontSize: 84, lockFontSize: true };
+}
+
+export function persistTypographyLocally(typ: TypographyConfig): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SAVED_TYPOGRAPHY_KEY, JSON.stringify(typ));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function deepMergeSettings(base: AppSettings, patch?: Partial<AppSettings> | null): AppSettings {
+  if (!patch || typeof patch !== 'object') return base;
+  return {
+    general: { ...base.general, ...(patch.general || {}) },
+    appearance: { ...base.appearance, ...(patch.appearance || {}) },
+    display: {
+      ...base.display,
+      ...(patch.display || {}),
+      outputPosition: {
+        ...(base.display.outputPosition || {
+          useCustomPosition: false,
+          left: 1920,
+          top: 0,
+          width: 1920,
+          height: 1080,
+        }),
+        ...(patch.display?.outputPosition || {}),
+      },
+    },
+    typography: normalizeStableTypography({ ...base.typography, ...(patch.typography || {}) }),
+    bibleTypography: {
+      ...DEFAULT_BIBLE_TYPOGRAPHY,
+      ...(base.bibleTypography || {}),
+      ...(patch.bibleTypography || {}),
+    },
+    logo: {
+      ...DEFAULT_LOGO_CONFIG,
+      ...(base.logo || {}),
+      ...(patch.logo || {}),
+    },
+    defaultThemeId: patch.defaultThemeId ?? base.defaultThemeId ?? 'theme-motion-fire-rays',
+    customThemes: Array.isArray(patch.customThemes) ? patch.customThemes : base.customThemes || [],
+    customBibleThemes: Array.isArray(patch.customBibleThemes)
+      ? patch.customBibleThemes
+      : base.customBibleThemes || [],
+    songThemeMap:
+      patch.songThemeMap && typeof patch.songThemeMap === 'object'
+        ? { ...(base.songThemeMap || {}), ...patch.songThemeMap }
+        : base.songThemeMap || {},
+    bible: { ...base.bible, ...(patch.bible || {}) },
+    voice: { ...base.voice, ...(patch.voice || {}) },
+    media: { ...base.media, ...(patch.media || {}) },
+    storage: { ...base.storage, ...(patch.storage || {}) },
+    network: { ...base.network, ...(patch.network || {}) },
+    shortcuts: { ...base.shortcuts, ...(patch.shortcuts || {}) },
+    updates: { ...base.updates, ...(patch.updates || {}) },
+  };
+}
+
+function persistFullSettingsLocally(next: AppSettings): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SAVED_FULL_SETTINGS_KEY, JSON.stringify(next));
+      window.localStorage.setItem('gendev_settings_sync', JSON.stringify(next));
+      window.localStorage.setItem(SAVED_TYPOGRAPHY_KEY, JSON.stringify(next.typography));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const INITIAL_TYPOGRAPHY = loadPersistedTypography();
+
+const DEFAULT_SETTINGS_CLIENT: AppSettings = {
+  general: {
+    churchName: 'Gereja Kristen Modern',
+    autoSaveEnabled: true,
+    autoSaveIntervalSec: 15,
+    crashRecoveryEnabled: true,
+    installationProfile: 'standard',
+    lowSpecMode: false,
+  },
+  appearance: {
+    theme: 'dark',
+    accentColor: 'violet',
+    language: 'id',
+    compactSidebar: false,
+  },
+  display: {
+    projectorMonitorId: 'display-2',
+    stageMonitorId: 'display-3',
+    projectorResolution: '1920x1080',
+    fullscreenOnLaunch: true,
+    outputPosition: {
+      useCustomPosition: false,
+      left: 1920,
+      top: 0,
+      width: 1920,
+      height: 1080,
+    },
+  },
+  typography: INITIAL_TYPOGRAPHY,
+  bibleTypography: { ...DEFAULT_BIBLE_TYPOGRAPHY },
+  logo: { ...DEFAULT_LOGO_CONFIG },
+  defaultThemeId: 'theme-motion-fire-rays',
+  customThemes: [],
+  customBibleThemes: [],
+  songThemeMap: {},
+  bible: {
+    defaultVersionId: 'tb-id',
+    showVerseNumbers: true,
+    showVersionOnProjector: true,
+    versesPerSlide: 1,
+  },
+  voice: {
+    activeModelId: 'vosk-model-small-id',
+    microphoneDeviceId: 'default',
+    speechLanguage: 'id-ID',
+    autoLoadModelOnStartup: false,
+    offlineOnlyMode: true,
+  },
+  media: {
+    fadeDurationSec: 3,
+    autoFadeNearEndSec: 4,
+    hardwareAcceleration: true,
+    thumbnailCaching: true,
+  },
+  storage: {
+    mediaLibraryLocation: 'data/media',
+    importFolder: 'data/imports',
+    cacheLocation: 'data/cache',
+    aiOutputLocation: 'data/ai-outputs',
+    backupLocation: 'data/backups',
+  },
+  network: {
+    remoteServerEnabled: true,
+    remotePort: 3000,
+    bindLocalOnly: true,
+    requirePairingCode: true,
+  },
+  shortcuts: {
+    nextSlide: 'ArrowRight',
+    prevSlide: 'ArrowLeft',
+    takeLive: 'Enter',
+    blackScreen: 'b',
+    clearScreen: 'c',
+    toggleLock: 'l',
+  },
+  updates: {
+    channel: 'stable',
+    autoCheckUpdates: false,
+    currentVersion: '1.0.0',
+  },
+};
+
+function loadInitialSettingsClient(): AppSettings {
+  try {
+    if (typeof window !== 'undefined') {
+      const raw =
+        window.localStorage.getItem(SAVED_FULL_SETTINGS_KEY) ||
+        window.localStorage.getItem('gendev_settings_sync');
+      if (raw) {
+        return deepMergeSettings(DEFAULT_SETTINGS_CLIENT, JSON.parse(raw) as Partial<AppSettings>);
+      }
+    }
+  } catch {
+    // Ignore malformed localStorage
+  }
+  return DEFAULT_SETTINGS_CLIENT;
+}
+
+const INITIAL_SETTINGS_CLIENT = loadInitialSettingsClient();
+const INITIAL_THEMES_CLIENT = mergeWithBuiltInThemes(INITIAL_SETTINGS_CLIENT.customThemes);
+const INITIAL_DEFAULT_THEME =
+  getThemeById(INITIAL_THEMES_CLIENT, INITIAL_SETTINGS_CLIENT.defaultThemeId) || INITIAL_THEMES_CLIENT[0];
+
+const INITIAL_EDITOR: EditorState = {
+  songId: null,
+  title: 'Lagu Baru Ibadah',
+  artist: 'Tim Pujian Jemaat',
+  author: '',
+  category: 'Pujian & Penyembahan',
+  language: 'Indonesia',
+  rawLyrics: `Bagaikan bahtera berlayar di samudra luas\nNamun tangan-Mu selalu menopang langkahku\nKasih setia-Mu takkan pernah beranjak\nPengharapanku hanya di dalam-Mu Yesus`,
+  slides: generateSlidesFromLyrics(
+    `Bagaikan bahtera berlayar di samudra luas\nNamun tangan-Mu selalu menopang langkahku\nKasih setia-Mu takkan pernah beranjak\nPengharapanku hanya di dalam-Mu Yesus`,
+    INITIAL_SETTINGS_CLIENT.typography.displayMode,
+    INITIAL_SETTINGS_CLIENT.typography.longTextPolicy,
+    INITIAL_DEFAULT_THEME?.backgroundType === 'image' || INITIAL_DEFAULT_THEME?.backgroundType === 'video'
+      ? INITIAL_DEFAULT_THEME.backgroundUrl
+      : undefined,
+    INITIAL_DEFAULT_THEME?.backgroundType === 'video'
+      ? 'video'
+      : INITIAL_DEFAULT_THEME?.backgroundType === 'color'
+      ? 'color'
+      : 'image'
+  ),
+  selectedSlideIndex: 0,
+  typography: { ...INITIAL_SETTINGS_CLIENT.typography },
+  backgroundUrl:
+    INITIAL_DEFAULT_THEME?.backgroundUrl || '/src/assets/images/bg_worship_light_rays_1795844114752.jpg',
+  backgroundType:
+    INITIAL_DEFAULT_THEME?.backgroundType === 'video'
+      ? 'video'
+      : INITIAL_DEFAULT_THEME?.backgroundType === 'color'
+      ? 'color'
+      : 'image',
+  operatorNotes: 'Fokus ke lirik Single Line besar agar terbaca dari balkon belakang.',
+  isDirty: false,
+  lastSavedAt: null,
+};
+
+interface ApplyThemeItemOptions {
+  inheritGlobalTypography?: boolean;
+  overrideDisplayMode?: TypographyConfig['displayMode'];
+  overrideLongTextPolicy?: TypographyConfig['longTextPolicy'];
+}
+
+interface WorshipContextValue {
+  activePage: AppPage;
+  setActivePage: (page: AppPage) => void;
+  editorState: EditorState;
+  setEditorState: React.Dispatch<React.SetStateAction<EditorState>>;
+  loadSongIntoEditor: (song: Song) => void;
+  previewState: PreviewState;
+  setPreviewState: React.Dispatch<React.SetStateAction<PreviewState>>;
+  sendEditorToPreview: () => void;
+  sendPlaylistItemToPreview: (item: PlaylistItem, slideIndex?: number) => void;
+  nextPreviewSlide: () => void;
+  prevPreviewSlide: () => void;
+  focusedDeck: 'preview' | 'live';
+  setFocusedDeck: React.Dispatch<React.SetStateAction<'preview' | 'live'>>;
+  liveState: LiveState;
+  takePreviewToLive: () => Promise<void>;
+  sendItemDirectlyToLive: (item: PlaylistItem, slideIndex?: number) => Promise<void>;
+  nextScheduleItemToLive: () => Promise<void>;
+  prevScheduleItemToLive: () => Promise<void>;
+  updateLive: (patch: Partial<LiveState>) => Promise<void>;
+  nextLiveSlide: () => Promise<void>;
+  prevLiveSlide: () => Promise<void>;
+  stageState: StageState;
+  updateStage: (patch: Partial<StageState>) => Promise<void>;
+  playlist: PlaylistItem[];
+  setPlaylistAndSync: (items: PlaylistItem[]) => Promise<void>;
+  addToPlaylist: (item: PlaylistItem) => Promise<void>;
+  settings: AppSettings;
+  updateSettings: (next: AppSettings, options?: { silent?: boolean }) => Promise<void>;
+  updateGlobalTypography: (
+    patch: Partial<TypographyConfig>,
+    options?: { syncLive?: boolean; syncDefaultTheme?: boolean }
+  ) => Promise<void>;
+  themes: WorshipTheme[];
+  defaultTheme: WorshipTheme;
+  resolveThemeForSong: (songId?: string) => WorshipTheme;
+  saveTheme: (theme: WorshipTheme, setAsDefaultAll?: boolean) => Promise<void>;
+  saveImportedThemes: (importedThemes: WorshipTheme[]) => Promise<void>;
+  deleteTheme: (themeId: string) => Promise<void>;
+  resetBuiltInTheme: (themeId: string) => Promise<void>;
+  applyThemeToAllSongs: (themeId: string) => Promise<void>;
+  applyThemeToSong: (songId: string, themeId: string | null) => Promise<void>;
+  applyThemeToPlaylistItem: (
+    it: PlaylistItem,
+    theme: WorshipTheme,
+    options?: ApplyThemeItemOptions
+  ) => PlaylistItem;
+  buildSongPlaylistItem: (song: Song, options?: { idPrefix?: string }) => PlaylistItem;
+  updateLogoConfig: (patch: Partial<LogoScreenConfig>) => Promise<void>;
+  updateBibleTypography: (patch: Partial<BibleTypographyConfig>) => Promise<void>;
+  bibleThemes: BibleThemePreset[];
+  saveBibleTheme: (theme: BibleThemePreset, applyNow?: boolean) => Promise<void>;
+  deleteBibleTheme: (themeId: string) => Promise<void>;
+  resetBuiltInBibleTheme: (themeId: string) => Promise<void>;
+  requestedSettingsSection: string | null;
+  openSettingsSection: (section: string) => void;
+  clearRequestedSettingsSection: () => void;
+  autoSaveEnabled: boolean;
+  setAutoSaveEnabled: (enabled: boolean) => Promise<void>;
+  saveAllState: (silent?: boolean) => Promise<void>;
+  refreshAllState: () => Promise<void>;
+  lastSavedAt: string | null;
+  refreshNonce: number;
+  wsConnected: boolean;
+  toastMessage: string | null;
+  notify: (msg: string) => void;
+  fadeOutLiveAudio: (durationSec?: number) => void;
+  fadeInLiveAudio: (durationSec?: number, targetVol?: number) => void;
+  folderSources: FolderMediaSource[];
+  folderMediaEntries: LocalFolderMediaEntry[];
+  selectMediaFolder: () => Promise<'ok' | 'unsupported' | 'cancelled' | 'error'>;
+  importFolderFileList: (files: FileList | File[]) => Promise<LocalFolderMediaEntry[]>;
+  grantFolderPermission: (folderId: string) => Promise<void>;
+  refreshFolderSources: () => Promise<void>;
+  removeFolderSource: (folderId: string) => Promise<void>;
+  youtubeQueue: YouTubeVideoItem[];
+  addToYouTubeQueue: (video: YouTubeVideoItem) => void;
+  removeFromYouTubeQueue: (videoId: string) => void;
+}
+
+const WorshipContext = createContext<WorshipContextValue | null>(null);
+
+// Isolated lightweight toast store so notify() never re-renders the whole application tree
+let currentToastMsg: string | null = null;
+let currentToastTimer: number | null = null;
+const toastListeners = new Set<() => void>();
+
+function emitToastMessage(msg: string | null) {
+  currentToastMsg = msg;
+  toastListeners.forEach((fn) => fn());
+  if (typeof window !== 'undefined') {
+    if (currentToastTimer) {
+      window.clearTimeout(currentToastTimer);
+      currentToastTimer = null;
+    }
+    if (msg) {
+      currentToastTimer = window.setTimeout(() => {
+        currentToastMsg = null;
+        currentToastTimer = null;
+        toastListeners.forEach((fn) => fn());
+      }, 3600);
+    }
+  }
+}
+
+function subscribeToastStore(listener: () => void): () => void {
+  toastListeners.add(listener);
+  return () => {
+    toastListeners.delete(listener);
+  };
+}
+
+function getToastSnapshot(): string | null {
+  return currentToastMsg;
+}
+
+export function useToastMessage(): string | null {
+  return React.useSyncExternalStore(subscribeToastStore, getToastSnapshot, getToastSnapshot);
+}
+
+export function WorshipProvider({ children }: { children: React.ReactNode }) {
+  const [activePage, setActivePage] = useState<AppPage>('easyworship');
+  const [requestedSettingsSection, setRequestedSettingsSection] = useState<string | null>(null);
+  const [focusedDeck, setFocusedDeck] = useState<'preview' | 'live'>('preview');
+  const [editorState, setEditorState] = useState<EditorState>(INITIAL_EDITOR);
+  const [previewState, setPreviewState] = useState<PreviewState>({
+    item: {
+      id: 'preview-init',
+      type: 'song',
+      title: INITIAL_EDITOR.title,
+      subtitle: INITIAL_EDITOR.artist,
+      rawLyrics: INITIAL_EDITOR.rawLyrics,
+      slides: INITIAL_EDITOR.slides,
+      themeId: INITIAL_DEFAULT_THEME?.id,
+      backgroundType: INITIAL_DEFAULT_THEME?.backgroundType || INITIAL_EDITOR.backgroundType,
+      backgroundUrl:
+        INITIAL_DEFAULT_THEME?.backgroundType === 'image' || INITIAL_DEFAULT_THEME?.backgroundType === 'video'
+          ? INITIAL_DEFAULT_THEME.backgroundUrl
+          : undefined,
+      motionPreset:
+        INITIAL_DEFAULT_THEME?.backgroundType === 'motion'
+          ? INITIAL_DEFAULT_THEME.motionPreset || 'fire_rays'
+          : undefined,
+      backgroundColor:
+        INITIAL_DEFAULT_THEME?.backgroundType === 'color'
+          ? INITIAL_DEFAULT_THEME.backgroundColor || '#090D1F'
+          : undefined,
+      operatorNotes: INITIAL_EDITOR.operatorNotes,
+    },
+    slideIndex: 0,
+    progressiveStep: 0,
+    typography: { ...INITIAL_TYPOGRAPHY },
+  });
+
+  const [liveState, setLiveState] = useState<LiveState>({
+    item: null,
+    slideIndex: 0,
+    progressiveStep: 0,
+    typography: { ...INITIAL_TYPOGRAPHY },
+    isBlackScreen: false,
+    isClearScreen: false,
+    isLogoScreen: false,
+    isLiveLocked: false,
+    isEmergencyScreen: false,
+    emergencyMessage: 'Selamat Datang — Ibadah Segera Dimulai',
+    alertMessage: '',
+    alertVisible: false,
+    activeMediaUrl: null,
+    activeMediaType: null,
+    activeMediaTitle: null,
+    youtubeVideoId: null,
+    activeMediaSeekSec: null,
+    activeMediaSeekNonce: 0,
+    activeMediaRate: 1,
+    activeMediaLoop: false,
+    mediaIsPlaying: false,
+    mediaVolume: 1,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const [stageState, setStageState] = useState<StageState>({
+    countdownSeconds: 300,
+    countdownRunning: false,
+    countdownLabel: 'Ibadah Segera Dimulai',
+    serviceTimerSeconds: 0,
+    serviceTimerRunning: false,
+    stageMessage: '',
+    showClock: true,
+    showNextSlide: true,
+    showNotes: true,
+  });
+
+  const [playlist, setPlaylist] = useState<PlaylistItem[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS_CLIENT);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState<number>(0);
+  const [wsConnected, setWsConnected] = useState(false);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const folderHandlesRef = useRef<Map<string, unknown>>(new Map());
+  const [folderSources, setFolderSources] = useState<FolderMediaSource[]>([]);
+  const [folderMediaEntries, setFolderMediaEntries] = useState<LocalFolderMediaEntry[]>([]);
+  const [youtubeQueue, setYoutubeQueue] = useState<YouTubeVideoItem[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('gendev_youtube_karaoke_queue_v1');
+      return raw ? (JSON.parse(raw) as YouTubeVideoItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const notify = useCallback((msg: string) => {
+    emitToastMessage(msg);
+  }, []);
+
+  const hydrateEntryMetadataAsync = useCallback((entries: LocalFolderMediaEntry[]) => {
+    const queue = entries.slice(0, 80);
+    if (queue.length === 0) return;
+    void (async () => {
+      const batch = new Map<string, { durationSec: number; thumbnailUrl?: string }>();
+      const flushBatch = () => {
+        if (batch.size === 0) return;
+        const snapshot = new Map(batch);
+        batch.clear();
+        setFolderMediaEntries((prev) =>
+          prev.map((p) => {
+            const meta = snapshot.get(p.id);
+            return meta
+              ? {
+                  ...p,
+                  durationSec: meta.durationSec || p.durationSec,
+                  thumbnailUrl: meta.thumbnailUrl || p.thumbnailUrl,
+                }
+              : p;
+          })
+        );
+      };
+
+      for (let i = 0; i < queue.length; i++) {
+        const item = queue[i];
+        const meta = await probeLocalMediaMetadata(
+          item.url,
+          item.mediaType === 'audio' ? 'audio' : 'video'
+        );
+        if (meta.durationSec > 0 || meta.thumbnailUrl) {
+          batch.set(item.id, meta);
+          if (batch.size >= 10) {
+            flushBatch();
+          }
+        }
+      }
+      flushBatch();
+    })();
+  }, []);
+
+  // Restore saved folder handles from IndexedDB & start cross-window local video Blob relay
+  useEffect(() => {
+    const viewMode = getCurrentViewMode();
+    if (viewMode === 'projector' || viewMode === 'stage' || viewMode === 'remote') return;
+    let active = true;
+    const stopBlobResponder = startLocalMediaBlobResponder();
+    void (async () => {
+      const records = await loadStoredFolderHandles();
+      if (!active || records.length === 0) return;
+      const restoredSources: FolderMediaSource[] = [];
+      const restoredEntries: LocalFolderMediaEntry[] = [];
+
+      for (const rec of records) {
+        folderHandlesRef.current.set(rec.id, rec.handle);
+        const perm = await checkHandlePermission(rec.handle, false);
+        if (perm === 'granted') {
+          try {
+            const scanned = await scanDirectoryHandleFiles(rec.handle, rec.name);
+            const entries = scanned.map((s) =>
+              createMediaEntryFromFile(s.file, rec.id, rec.name, s.subfolder)
+            );
+            restoredEntries.push(...entries);
+            restoredSources.push({
+              id: rec.id,
+              name: rec.name,
+              count: entries.length,
+              addedAt: rec.addedAt,
+              permissionState: 'granted',
+            });
+          } catch {
+            restoredSources.push({
+              id: rec.id,
+              name: rec.name,
+              count: 0,
+              addedAt: rec.addedAt,
+              permissionState: 'prompt',
+            });
+          }
+        } else {
+          restoredSources.push({
+            id: rec.id,
+            name: rec.name,
+            count: 0,
+            addedAt: rec.addedAt,
+            permissionState: 'prompt',
+          });
+        }
+      }
+
+      if (!active) return;
+      if (restoredSources.length > 0) setFolderSources(restoredSources);
+      if (restoredEntries.length > 0) {
+        setFolderMediaEntries(restoredEntries);
+        hydrateEntryMetadataAsync(restoredEntries);
+      }
+    })();
+    return () => {
+      active = false;
+      stopBlobResponder();
+    };
+  }, [hydrateEntryMetadataAsync]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('gendev_youtube_karaoke_queue_v1', JSON.stringify(youtubeQueue));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [youtubeQueue]);
+
+  // Keep zero-redirect browser HDMI popups synced instantaneously (<1ms)
+  useEffect(() => {
+    syncPopupOutputState(liveState, stageState, settings);
+  }, [liveState, stageState, settings]);
+
+  // Apply theme & low-spec mode classes to document root
+  useEffect(() => {
+    const html = document.documentElement;
+    if (settings.appearance.theme === 'dark') {
+      html.classList.add('dark');
+    } else {
+      html.classList.remove('dark');
+    }
+  }, [settings.appearance.theme]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('gw-low-spec', Boolean(settings.general?.lowSpecMode));
+  }, [settings.general?.lowSpecMode]);
+
+  // Initial fetch + WebSocket + BroadcastChannel synchronization
+  useEffect(() => {
+    if (getCurrentViewMode() === 'operator') {
+      void requestBrowserScreenDetails(window, false);
+    }
+    const hasLocalTypography =
+      typeof window !== 'undefined' && Boolean(window.localStorage.getItem(SAVED_TYPOGRAPHY_KEY));
+
+    const hydrateItemWithThemeIfUnbound = (
+      it: PlaylistItem,
+      targetSettings: AppSettings,
+      themesList: WorshipTheme[]
+    ): PlaylistItem => {
+      if (it.type !== 'song') return it;
+      const mappedId = it.sourceId ? targetSettings.songThemeMap?.[it.sourceId] : undefined;
+      const effectiveTheme = getThemeById(themesList, mappedId || targetSettings.defaultThemeId) || themesList[0];
+      const activeTyp = targetSettings.typography;
+      const isSeededUnthemed = !it.themeId;
+
+      if (isSeededUnthemed && effectiveTheme) {
+        const bgType = effectiveTheme.backgroundType;
+        const bgUrl = bgType === 'image' || bgType === 'video' ? effectiveTheme.backgroundUrl : undefined;
+        const motion = bgType === 'motion' ? effectiveTheme.motionPreset || 'fire_rays' : undefined;
+        const bgColor = bgType === 'color' ? effectiveTheme.backgroundColor || '#090D1F' : undefined;
+        const slides = it.rawLyrics?.trim()
+          ? generateSlidesFromLyrics(it.rawLyrics, activeTyp.displayMode, activeTyp.longTextPolicy).map((sl) => ({
+              ...sl,
+              backgroundType: bgType,
+              backgroundUrl: bgUrl,
+              motionPreset: motion,
+              backgroundColor: bgColor,
+            }))
+          : it.slides;
+        return {
+          ...it,
+          themeId: effectiveTheme.id,
+          backgroundType: bgType,
+          backgroundUrl: bgUrl,
+          motionPreset: motion,
+          backgroundColor: bgColor,
+          customTypography: mappedId ? effectiveTheme.typography : undefined,
+          slides,
+        };
+      }
+
+      if (!it.rawLyrics?.trim()) return it;
+      const songTyp = it.customTypography ? { ...activeTyp, ...it.customTypography } : activeTyp;
+      return {
+        ...it,
+        slides: generateSlidesFromLyrics(it.rawLyrics, songTyp.displayMode, songTyp.longTextPolicy).map((sl) => ({
+          ...sl,
+          backgroundType: it.backgroundType,
+          backgroundUrl: it.backgroundUrl,
+          motionPreset: it.motionPreset,
+          backgroundColor: it.backgroundColor,
+        })),
+      };
+    };
+
+    api.getPresentationState().then((data) => {
+      const initSettings = loadInitialSettingsClient();
+      const initThemes = mergeWithBuiltInThemes(initSettings.customThemes);
+      const activeTyp = loadPersistedTypography();
+      if (data && data.liveState && typeof data.liveState === 'object') {
+        const hydratedLiveItem = data.liveState.item
+          ? hydrateItemWithThemeIfUnbound(data.liveState.item, initSettings, initThemes)
+          : null;
+        setLiveState((prev) => ({
+          ...prev,
+          ...data.liveState,
+          item: hydratedLiveItem,
+          typography: hydratedLiveItem?.customTypography
+            ? normalizeStableTypography({ ...activeTyp, ...hydratedLiveItem.customTypography })
+            : hasLocalTypography
+            ? activeTyp
+            : normalizeStableTypography({ ...DEFAULT_TYPOGRAPHY, ...(data.liveState.typography || {}) }),
+        }));
+      }
+      if (data && data.stageState && typeof data.stageState === 'object') {
+        setStageState((prev) => ({ ...prev, ...data.stageState }));
+      }
+      if (data && Array.isArray(data.playlist)) {
+        const reflowedPlaylist = data.playlist.map((it) =>
+          hydrateItemWithThemeIfUnbound(it, initSettings, initThemes)
+        );
+        setPlaylist(reflowedPlaylist);
+        if (reflowedPlaylist.length > 0) {
+          const firstItem = reflowedPlaylist[0];
+          setPreviewState((prev) => ({
+            ...prev,
+            item: firstItem,
+            slideIndex: 0,
+            typography: firstItem.customTypography
+              ? normalizeStableTypography({ ...activeTyp, ...firstItem.customTypography })
+              : activeTyp,
+          }));
+        }
+      }
+    }).catch(() => {});
+
+    api.getSettings().then((s) => {
+      if (s && typeof s === 'object' && s.appearance && s.general) {
+        const hasFullLocal =
+          typeof window !== 'undefined' && Boolean(window.localStorage.getItem(SAVED_FULL_SETTINGS_KEY));
+        const localSaved = loadInitialSettingsClient();
+        // If local full settings already exist, preserve user's local persisted themes/logo/bibleTypography/typography while filling missing keys from backend
+        const mergedSettings: AppSettings = hasFullLocal
+          ? deepMergeSettings(deepMergeSettings(DEFAULT_SETTINGS_CLIENT, s), localSaved)
+          : deepMergeSettings(DEFAULT_SETTINGS_CLIENT, s);
+
+        if (hasLocalTypography && !hasFullLocal) {
+          mergedSettings.typography = loadPersistedTypography();
+        }
+        if (isTauriDesktop()) {
+          void api
+            .getStorageStatus()
+            .then((st) => {
+              if (!st?.defaults) return;
+              const isLegacyRelative =
+                !mergedSettings.storage.mediaLibraryLocation ||
+                mergedSettings.storage.mediaLibraryLocation === 'data/media' ||
+                mergedSettings.storage.mediaLibraryLocation === './data/media';
+              if (isLegacyRelative) {
+                const upgraded: AppSettings = {
+                  ...mergedSettings,
+                  storage: {
+                    ...mergedSettings.storage,
+                    mediaLibraryLocation: st.defaults.mediaLibraryLocation,
+                    importFolder: st.defaults.importFolder,
+                    cacheLocation: st.defaults.cacheLocation,
+                    aiOutputLocation: st.defaults.aiOutputLocation,
+                    backupLocation: st.defaults.backupLocation,
+                  },
+                };
+                persistFullSettingsLocally(upgraded);
+                setSettings(upgraded);
+                void api.saveSettings(upgraded).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
+        persistFullSettingsLocally(mergedSettings);
+        setSettings(mergedSettings);
+        const resolvedThemes = mergeWithBuiltInThemes(mergedSettings.customThemes);
+        setPlaylist((prevPl) =>
+          prevPl.map((it) => hydrateItemWithThemeIfUnbound(it, mergedSettings, resolvedThemes))
+        );
+        setPreviewState((prev) => {
+          const nextItem = prev.item
+            ? hydrateItemWithThemeIfUnbound(prev.item, mergedSettings, resolvedThemes)
+            : null;
+          return {
+            ...prev,
+            typography: nextItem?.customTypography
+              ? normalizeStableTypography({ ...mergedSettings.typography, ...nextItem.customTypography })
+              : mergedSettings.typography,
+            item: nextItem,
+          };
+        });
+        setLiveState((prev) => {
+          const nextItem = prev.item
+            ? hydrateItemWithThemeIfUnbound(prev.item, mergedSettings, resolvedThemes)
+            : null;
+          return {
+            ...prev,
+            item: nextItem,
+            typography: nextItem?.customTypography
+              ? normalizeStableTypography({ ...mergedSettings.typography, ...nextItem.customTypography })
+              : mergedSettings.typography,
+          };
+        });
+      }
+    }).catch(() => {});
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('gendev_worshipme_sync');
+      channelRef.current = bc;
+      bc.onmessage = (ev) => {
+        if (ev.data?.type === 'live:update' && ev.data.payload) setLiveState(ev.data.payload);
+        if (ev.data?.type === 'stage:update' && ev.data.payload) setStageState(ev.data.payload);
+        if (ev.data?.type === 'playlist:update' && Array.isArray(ev.data.payload)) setPlaylist(ev.data.payload);
+        if (ev.data?.type === 'settings:update' && ev.data.payload) setSettings(ev.data.payload);
+      };
+    }
+
+    const onStorageSync = (ev: StorageEvent) => {
+      if (ev.key === 'gendev_live_sync' && ev.newValue) {
+        try {
+          setLiveState(JSON.parse(ev.newValue));
+        } catch {
+          // Ignore malformed storage sync
+        }
+      } else if (ev.key === 'gendev_stage_sync' && ev.newValue) {
+        try {
+          setStageState(JSON.parse(ev.newValue));
+        } catch {
+          // Ignore malformed storage sync
+        }
+      } else if (ev.key === 'gendev_settings_sync' && ev.newValue) {
+        try {
+          setSettings(JSON.parse(ev.newValue));
+        } catch {
+          // Ignore malformed storage sync
+        }
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
+
+    const onTauriLiveSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<LiveState>).detail;
+      if (detail && typeof detail === 'object') {
+        setLiveState((prev) => ({ ...prev, ...detail }));
+      }
+    };
+    const onTauriStageSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<StageState>).detail;
+      if (detail && typeof detail === 'object') {
+        setStageState((prev) => ({ ...prev, ...detail }));
+      }
+    };
+    window.addEventListener('worshipme:live-sync', onTauriLiveSync);
+    window.addEventListener('worshipme:stage-sync', onTauriStageSync);
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let fallbackPollTimer: number | null = null;
+    let stopped = false;
+
+    const currentView = getCurrentViewMode();
+    const isStandaloneDisplay = currentView === 'projector' || currentView === 'stage';
+    const isTauriStandaloneOrigin =
+      window.location.protocol === 'tauri:' ||
+      window.location.protocol === 'file:' ||
+      window.location.hostname === 'tauri.localhost' ||
+      window.location.hostname.endsWith('.tauri.localhost');
+
+    const connectWs = () => {
+      if (stopped || isTauriStandaloneOrigin) return;
+      try {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+        ws.onopen = () => setWsConnected(true);
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (!stopped) {
+            reconnectTimer = window.setTimeout(connectWs, 2500);
+          }
+        };
+        ws.onmessage = (msg) => {
+          try {
+            const data = JSON.parse(msg.data);
+            if (data.event === 'state:init' && data.payload) {
+              if (data.payload.liveState) setLiveState(data.payload.liveState);
+              if (data.payload.stageState) setStageState(data.payload.stageState);
+              if (Array.isArray(data.payload.playlist)) setPlaylist(data.payload.playlist);
+            } else if (data.event === 'live:update' && data.payload) {
+              setLiveState(data.payload);
+            } else if (data.event === 'stage:update' && data.payload) {
+              setStageState(data.payload);
+            } else if (data.event === 'playlist:update' && Array.isArray(data.payload)) {
+              setPlaylist(data.payload);
+            }
+          } catch {
+            // Ignore malformed WS packet
+          }
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+    connectWs();
+
+    if (isStandaloneDisplay) {
+      const pollIntervalMs = isTauriStandaloneOrigin ? 500 : 1200;
+      let lastLiveStamp = '';
+      let lastStageJson = '';
+      let pollInFlight = false;
+      fallbackPollTimer = window.setInterval(() => {
+        if (pollInFlight) return;
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          pollInFlight = true;
+          api
+            .getPresentationState()
+            .then((data) => {
+              if (data?.liveState) {
+                const nextStamp = `${data.liveState.updatedAt || ''}|${data.liveState.slideIndex}|${data.liveState.mediaVolume}`;
+                if (nextStamp !== lastLiveStamp) {
+                  lastLiveStamp = nextStamp;
+                  setLiveState((prev) => ({ ...prev, ...data.liveState }));
+                }
+              }
+              if (data?.stageState) {
+                const nextStage = JSON.stringify(data.stageState);
+                if (nextStage !== lastStageJson) {
+                  lastStageJson = nextStage;
+                  setStageState((prev) => ({ ...prev, ...data.stageState }));
+                }
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              pollInFlight = false;
+            });
+        }
+      }, pollIntervalMs);
+    }
+
+    return () => {
+      stopped = true;
+      window.removeEventListener('storage', onStorageSync);
+      window.removeEventListener('worshipme:live-sync', onTauriLiveSync);
+      window.removeEventListener('worshipme:stage-sync', onTauriStageSync);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (fallbackPollTimer) window.clearInterval(fallbackPollTimer);
+      ws?.close();
+      channelRef.current?.close();
+    };
+  }, []);
+
+  // IMPORTANT RULE: Editor changes NEVER automatically alter Live Display!
+  // They only update previewState when synced or previewed.
+  const sendEditorToPreview = useCallback(() => {
+    setPreviewState({
+      item: {
+        id: editorState.songId ? `ed-${editorState.songId}` : `ed-draft`,
+        type: 'song',
+        sourceId: editorState.songId ?? undefined,
+        title: editorState.title,
+        subtitle: editorState.artist,
+        rawLyrics: editorState.rawLyrics,
+        slides: editorState.slides,
+        backgroundUrl: editorState.backgroundUrl,
+        backgroundType: editorState.backgroundType,
+        operatorNotes: editorState.operatorNotes,
+      },
+      slideIndex: Math.min(editorState.selectedSlideIndex, Math.max(0, editorState.slides.length - 1)),
+      progressiveStep: 0,
+      typography: { ...editorState.typography },
+    });
+  }, [editorState]);
+
+  const loadSongIntoEditor = useCallback(
+    (song: Song) => {
+      const mergedThemes = mergeWithBuiltInThemes(settings.customThemes);
+      const mappedId = settings.songThemeMap?.[song.id];
+      const assignedTheme = getThemeById(mergedThemes, mappedId || settings.defaultThemeId) || mergedThemes[0];
+      const activeTyp = mappedId
+        ? normalizeStableTypography({ ...settings.typography, ...assignedTheme.typography })
+        : normalizeStableTypography(settings.typography);
+      const bgType: EditorState['backgroundType'] =
+        assignedTheme?.backgroundType === 'video'
+          ? 'video'
+          : assignedTheme?.backgroundType === 'color'
+          ? 'color'
+          : 'image';
+      const bgUrl =
+        assignedTheme?.backgroundUrl || editorState.backgroundUrl || '/src/assets/images/bg_worship_light_rays_1795844114752.jpg';
+      const slides = song.rawLyrics?.trim()
+        ? generateSlidesFromLyrics(
+            song.rawLyrics,
+            activeTyp.displayMode,
+            activeTyp.longTextPolicy,
+            assignedTheme?.backgroundType === 'image' || assignedTheme?.backgroundType === 'video' ? bgUrl : undefined,
+            bgType
+          )
+        : song.slides || [];
+      setEditorState((prev) => ({
+        ...prev,
+        songId: song.id,
+        title: song.title,
+        artist: song.artist,
+        author: song.author,
+        category: song.category,
+        language: song.language,
+        rawLyrics: song.rawLyrics,
+        slides,
+        selectedSlideIndex: 0,
+        typography: activeTyp,
+        backgroundUrl: bgUrl,
+        backgroundType: bgType,
+        operatorNotes: song.notes,
+        isDirty: false,
+        lastSavedAt: song.updatedAt,
+      }));
+    },
+    [editorState.backgroundUrl, settings.customThemes, settings.defaultThemeId, settings.songThemeMap, settings.typography]
+  );
+
+  const sendPlaylistItemToPreview = useCallback(
+    (item: PlaylistItem, slideIndex = 0) => {
+      const effectiveTyp: TypographyConfig = item.customTypography
+        ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
+        : normalizeStableTypography({ ...settings.typography });
+      setPreviewState((prev) => ({
+        ...prev,
+        item,
+        slideIndex,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+      }));
+      setFocusedDeck('preview');
+    },
+    [settings.typography]
+  );
+
+  const nextPreviewSlide = useCallback(() => {
+    setPreviewState((prev) => {
+      const len = prev.item?.slides?.length ?? 0;
+      if (len === 0) return prev;
+      return { ...prev, slideIndex: Math.min(len - 1, prev.slideIndex + 1) };
+    });
+  }, []);
+
+  const prevPreviewSlide = useCallback(() => {
+    setPreviewState((prev) => {
+      if (!prev.item) return prev;
+      return { ...prev, slideIndex: Math.max(0, prev.slideIndex - 1) };
+    });
+  }, []);
+
+  const liveSyncStorageTimerRef = useRef<number | null>(null);
+  const liveStateRef = useRef(liveState);
+  liveStateRef.current = liveState;
+
+  const scheduleLiveStorageSync = useCallback((snapshot: LiveState) => {
+    if (typeof window === 'undefined') return;
+    if (liveSyncStorageTimerRef.current) {
+      window.clearTimeout(liveSyncStorageTimerRef.current);
+    }
+    liveSyncStorageTimerRef.current = window.setTimeout(() => {
+      liveSyncStorageTimerRef.current = null;
+      try {
+        localStorage.setItem('gendev_live_sync', JSON.stringify(snapshot));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 0);
+  }, []);
+
+  const updateLive = useCallback(
+    async (patch: Partial<LiveState>) => {
+      const prevSnapshot = liveStateRef.current;
+      const isUnlockOnly =
+        prevSnapshot.isLiveLocked &&
+        patch.isLiveLocked === false &&
+        Object.keys(patch).length === 1;
+
+      if (prevSnapshot.isLiveLocked && !isUnlockOnly) {
+        notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+        return;
+      }
+
+      const optimistic: LiveState = {
+        ...prevSnapshot,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      setLiveState(optimistic);
+      channelRef.current?.postMessage({ type: 'live:update', payload: optimistic });
+      void syncTauriLiveState(optimistic);
+
+      try {
+        const updated = await api.updateLiveState(patch);
+        setLiveState(updated);
+        channelRef.current?.postMessage({ type: 'live:update', payload: updated });
+        void syncTauriLiveState(updated);
+        scheduleLiveStorageSync(updated);
+      } catch (err) {
+        setLiveState(prevSnapshot);
+        notify(err instanceof Error ? err.message : 'Gagal memperbarui Live Display');
+      }
+    },
+    [notify, scheduleLiveStorageSync]
+  );
+
+  const buildMediaLivePatch = (item: PlaylistItem): Partial<LiveState> => {
+    if (item.type === 'media') {
+      const candidateUrl = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+      const ytId = extractYouTubeVideoId(candidateUrl || item.sourceId || '');
+      if (ytId) {
+        return {
+          activeMediaUrl: candidateUrl || `https://www.youtube.com/watch?v=${ytId}`,
+          activeMediaType: 'youtube',
+          activeMediaTitle: item.title,
+          youtubeVideoId: ytId,
+          activeMediaSeekSec: 0,
+          activeMediaSeekNonce: Date.now(),
+          activeMediaRate: 1,
+          activeMediaLoop: false,
+          mediaIsPlaying: true,
+          mediaVolume: 1,
+          isBlackScreen: false,
+          isClearScreen: true,
+          isLogoScreen: false,
+          isEmergencyScreen: false,
+        };
+      }
+      if (candidateUrl) {
+        const isAudioTrack =
+          item.operatorNotes === 'audio' ||
+          /\.(mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(candidateUrl);
+        if (item.backgroundType === 'video' || item.slides?.[0]?.backgroundType === 'video' || isAudioTrack) {
+          return {
+            activeMediaUrl: candidateUrl,
+            activeMediaType: isAudioTrack ? 'audio' : 'video',
+            activeMediaTitle: item.title,
+            youtubeVideoId: null,
+            activeMediaSeekSec: 0,
+            activeMediaSeekNonce: Date.now(),
+            activeMediaRate: 1,
+            activeMediaLoop: false,
+            mediaIsPlaying: true,
+            mediaVolume: 1,
+            isBlackScreen: false,
+            isClearScreen: !isAudioTrack,
+            isLogoScreen: false,
+            isEmergencyScreen: false,
+          };
+        }
+      }
+    }
+    return {
+      activeMediaUrl: null,
+      activeMediaType: null,
+      activeMediaTitle: null,
+      youtubeVideoId: null,
+      mediaIsPlaying: false,
+      isBlackScreen: false,
+      isClearScreen: false,
+      isLogoScreen: false,
+      isEmergencyScreen: false,
+    };
+  };
+
+  const takePreviewToLive = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+      return;
+    }
+    if (!previewState.item) {
+      notify('Pilih slide atau item di Preview terlebih dahulu.');
+      return;
+    }
+    const effectiveTyp: TypographyConfig = normalizeStableTypography(
+      previewState.item.customTypography
+        ? {
+            ...settings.typography,
+            ...previewState.item.customTypography,
+            ...previewState.typography,
+          }
+        : {
+            ...settings.typography,
+            ...previewState.typography,
+          }
+    );
+    const syncedItem: PlaylistItem = previewState.item.customTypography
+      ? {
+          ...previewState.item,
+          customTypography: effectiveTyp,
+        }
+      : {
+          ...previewState.item,
+          customTypography: undefined,
+        };
+    await updateLive({
+      item: syncedItem,
+      slideIndex: previewState.slideIndex,
+      progressiveStep: previewState.progressiveStep,
+      typography: effectiveTyp,
+      ...buildMediaLivePatch(previewState.item),
+    });
+    setFocusedDeck('preview');
+    notify(`Ditayangkan ke Live: ${previewState.item.title}`);
+  }, [notify, previewState, settings.typography, updateLive]);
+
+  const sendItemDirectlyToLive = useCallback(
+    async (item: PlaylistItem, slideIndex = 0) => {
+      if (liveStateRef.current.isLiveLocked) {
+        notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+        return;
+      }
+      const effectiveTyp: TypographyConfig = item.customTypography
+        ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
+        : normalizeStableTypography({ ...settings.typography });
+      setPreviewState((prev) => ({
+        ...prev,
+        item,
+        slideIndex,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+      }));
+      await updateLive({
+        item,
+        slideIndex,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+        ...buildMediaLivePatch(item),
+      });
+      setFocusedDeck('preview');
+      notify(`Live: ${item.title}`);
+    },
+    [notify, settings.typography, updateLive]
+  );
+
+  const nextScheduleItemToLive = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+      return;
+    }
+    if (playlist.length === 0) {
+      notify('Schedule kosong.');
+      return;
+    }
+    const currentIdx = previewState.item
+      ? playlist.findIndex((p) => p.id === previewState.item?.id)
+      : liveState.item
+      ? playlist.findIndex((p) => p.id === liveState.item?.id)
+      : -1;
+    const nextIdx = currentIdx >= 0 ? Math.min(playlist.length - 1, currentIdx + 1) : 0;
+    const targetItem = playlist[nextIdx];
+    if (!targetItem) return;
+    await sendItemDirectlyToLive(targetItem, 0);
+  }, [liveState.item, notify, playlist, previewState.item, sendItemDirectlyToLive]);
+
+  const prevScheduleItemToLive = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+      return;
+    }
+    if (playlist.length === 0) {
+      notify('Schedule kosong.');
+      return;
+    }
+    const currentIdx = previewState.item
+      ? playlist.findIndex((p) => p.id === previewState.item?.id)
+      : liveState.item
+      ? playlist.findIndex((p) => p.id === liveState.item?.id)
+      : 0;
+    const prevIdx = Math.max(0, currentIdx - 1);
+    const targetItem = playlist[prevIdx];
+    if (!targetItem) return;
+    await sendItemDirectlyToLive(targetItem, 0);
+  }, [liveState.item, notify, playlist, previewState.item, sendItemDirectlyToLive]);
+
+  const nextLiveSlide = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+      return;
+    }
+    const slides = liveState.item?.slides ?? [];
+    if (slides.length === 0) return;
+    const nextIdx = Math.min(slides.length - 1, liveState.slideIndex + 1);
+    if (previewState.item?.id === liveState.item?.id) {
+      setPreviewState((prev) => ({ ...prev, slideIndex: nextIdx }));
+    }
+    await updateLive({
+      slideIndex: nextIdx,
+      isBlackScreen: false,
+      isClearScreen: false,
+      isLogoScreen: false,
+    });
+  }, [liveState.item, liveState.slideIndex, notify, previewState.item?.id, updateLive]);
+
+  const prevLiveSlide = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+      return;
+    }
+    if (!liveState.item) return;
+    const prevIdx = Math.max(0, liveState.slideIndex - 1);
+    if (previewState.item?.id === liveState.item?.id) {
+      setPreviewState((prev) => ({ ...prev, slideIndex: prevIdx }));
+    }
+    await updateLive({
+      slideIndex: prevIdx,
+      isBlackScreen: false,
+      isClearScreen: false,
+      isLogoScreen: false,
+    });
+  }, [liveState.item, liveState.slideIndex, notify, previewState.item?.id, updateLive]);
+
+  const updateStage = useCallback(async (patch: Partial<StageState>) => {
+    const updated = await api.updateStageState(patch);
+    setStageState(updated);
+    channelRef.current?.postMessage({ type: 'stage:update', payload: updated });
+    void syncTauriStageState(updated);
+  }, []);
+
+  const setPlaylistAndSync = useCallback(async (items: PlaylistItem[]) => {
+    setPlaylist(items);
+    await api.updatePlaylist(items);
+    channelRef.current?.postMessage({ type: 'playlist:update', payload: items });
+  }, []);
+
+  const addToPlaylist = useCallback(
+    async (item: PlaylistItem) => {
+      const next = [...playlist, item];
+      await setPlaylistAndSync(next);
+      notify(`Ditambahkan ke Schedule: ${item.title}`);
+    },
+    [notify, playlist, setPlaylistAndSync]
+  );
+
+  const updateSettings = useCallback(
+    async (next: AppSettings, options?: { silent?: boolean }) => {
+      const normalized = deepMergeSettings(DEFAULT_SETTINGS_CLIENT, next);
+      setSettings(normalized);
+      persistFullSettingsLocally(normalized);
+      setLastSavedAt(new Date().toISOString());
+      await api.saveSettings(normalized);
+      channelRef.current?.postMessage({ type: 'settings:update', payload: normalized });
+
+      const nextTyp = normalized.typography;
+      const reflowSongItem = (it: PlaylistItem): PlaylistItem => {
+        if (it.type !== 'song' || !it.rawLyrics?.trim()) return it;
+        const songTyp = it.customTypography
+          ? normalizeStableTypography({ ...nextTyp, ...it.customTypography })
+          : nextTyp;
+        const reflowed = generateSlidesFromLyrics(
+          it.rawLyrics,
+          songTyp.displayMode,
+          songTyp.longTextPolicy
+        ).map((sl) => ({
+          ...sl,
+          backgroundType: it.backgroundType,
+          backgroundUrl: it.backgroundUrl,
+          motionPreset: it.motionPreset,
+          backgroundColor: it.backgroundColor,
+        }));
+        return {
+          ...it,
+          customTypography: it.customTypography ? songTyp : undefined,
+          slides: reflowed,
+        };
+      };
+
+      setPreviewState((prev) => ({
+        ...prev,
+        typography: prev.item?.customTypography
+          ? normalizeStableTypography({ ...nextTyp, ...prev.item.customTypography })
+          : nextTyp,
+        item: prev.item ? reflowSongItem(prev.item) : null,
+      }));
+
+      if (playlist.length > 0) {
+        const nextPlaylist = playlist.map(reflowSongItem);
+        await setPlaylistAndSync(nextPlaylist);
+      }
+
+      if (!liveStateRef.current.isLiveLocked) {
+        await updateLive({
+          typography: liveStateRef.current.item?.customTypography
+            ? normalizeStableTypography({ ...nextTyp, ...liveStateRef.current.item.customTypography })
+            : nextTyp,
+          item: liveStateRef.current.item ? reflowSongItem(liveStateRef.current.item) : liveStateRef.current.item,
+        });
+      }
+
+      if (!options?.silent) {
+        notify('Semua pengaturan tersimpan permanen.');
+      }
+    },
+    [notify, playlist, setPlaylistAndSync, updateLive]
+  );
+
+  // Themes & Logo & Bible Typography management
+  const themes = useMemo(
+    () => mergeWithBuiltInThemes(settings.customThemes),
+    [settings.customThemes]
+  );
+
+  const bibleThemes = useMemo(
+    () => mergeWithBuiltInBibleThemes(settings.customBibleThemes),
+    [settings.customBibleThemes]
+  );
+
+  const defaultTheme = useMemo(
+    () => getThemeById(themes, settings.defaultThemeId) || themes[0],
+    [settings.defaultThemeId, themes]
+  );
+
+  const resolveThemeForSong = useCallback(
+    (songId?: string): WorshipTheme => {
+      const mappedId = songId ? settings.songThemeMap?.[songId] : undefined;
+      return getThemeById(themes, mappedId || settings.defaultThemeId) || themes[0];
+    },
+    [settings.defaultThemeId, settings.songThemeMap, themes]
+  );
+
+  const applyThemeToPlaylistItem = useCallback(
+    (
+      it: PlaylistItem,
+      theme: WorshipTheme,
+      options?: ApplyThemeItemOptions
+    ): PlaylistItem => {
+      const nextBgType = theme.backgroundType;
+      const nextBgUrl =
+        theme.backgroundType === 'image' || theme.backgroundType === 'video'
+          ? theme.backgroundUrl
+          : undefined;
+      const nextMotion =
+        theme.backgroundType === 'motion' ? theme.motionPreset || 'fire_rays' : undefined;
+      const nextCustomPalette =
+        theme.backgroundType === 'motion' ? theme.customMotionPalette : undefined;
+      const nextBgColor =
+        theme.backgroundType === 'color' ? theme.backgroundColor || '#090D1F' : undefined;
+
+      const baseGlobalTyp = normalizeStableTypography(settingsRef.current.typography);
+      const chosenTyp = options?.inheritGlobalTypography
+        ? baseGlobalTyp
+        : normalizeStableTypography({
+            ...baseGlobalTyp,
+            ...theme.typography,
+            autoFitFullScreen: Boolean(theme.typography.autoFitFullScreen),
+          });
+
+      const finalTyp = normalizeStableTypography({
+        ...chosenTyp,
+        ...(options?.overrideDisplayMode ? { displayMode: options.overrideDisplayMode } : {}),
+        ...(options?.overrideLongTextPolicy
+          ? { longTextPolicy: options.overrideLongTextPolicy }
+          : {}),
+      });
+
+      const sourceLyrics =
+        it.type === 'song'
+          ? it.rawLyrics?.trim() || it.slides.map((s) => s.text).join('\n\n')
+          : '';
+      const baseSlides =
+        it.type === 'song' && sourceLyrics
+          ? generateSlidesFromLyrics(
+              sourceLyrics,
+              finalTyp.displayMode,
+              finalTyp.longTextPolicy
+            )
+          : it.slides || [];
+
+      return {
+        ...it,
+        rawLyrics: it.type === 'song' ? sourceLyrics || it.rawLyrics : it.rawLyrics,
+        themeId: theme.id,
+        backgroundType: nextBgType,
+        backgroundUrl: nextBgUrl,
+        motionPreset: nextMotion,
+        customMotionPalette: nextCustomPalette,
+        backgroundColor: nextBgColor,
+        customTypography: options?.inheritGlobalTypography ? undefined : finalTyp,
+        slides: baseSlides.map((sl) => ({
+          ...sl,
+          backgroundType: nextBgType,
+          backgroundUrl: nextBgUrl,
+          motionPreset: nextMotion,
+          customMotionPalette: nextCustomPalette,
+          backgroundColor: nextBgColor,
+        })),
+      };
+    },
+    []
+  );
+
+  const buildSongPlaylistItem = useCallback(
+    (song: Song, options?: { idPrefix?: string }): PlaylistItem => {
+      const currentSettings = settingsRef.current;
+      const mergedThemes = mergeWithBuiltInThemes(currentSettings.customThemes);
+      const mappedThemeId = currentSettings.songThemeMap?.[song.id];
+      const assignedTheme =
+        getThemeById(mergedThemes, mappedThemeId || currentSettings.defaultThemeId) ||
+        mergedThemes[0];
+
+      const effectiveTyp = mappedThemeId
+        ? normalizeStableTypography({
+            ...currentSettings.typography,
+            ...assignedTheme.typography,
+            autoFitFullScreen: Boolean(assignedTheme.typography.autoFitFullScreen),
+          })
+        : normalizeStableTypography(currentSettings.typography);
+
+      const bgType = assignedTheme?.backgroundType || 'motion';
+      const bgUrl =
+        bgType === 'image' || bgType === 'video' ? assignedTheme?.backgroundUrl : undefined;
+      const motion = bgType === 'motion' ? assignedTheme?.motionPreset || 'fire_rays' : undefined;
+      const customPalette = bgType === 'motion' ? assignedTheme?.customMotionPalette : undefined;
+      const bgColor = bgType === 'color' ? assignedTheme?.backgroundColor || '#090D1F' : undefined;
+
+      const baseSlides = song.rawLyrics?.trim()
+        ? generateSlidesFromLyrics(
+            song.rawLyrics,
+            effectiveTyp.displayMode,
+            effectiveTyp.longTextPolicy
+          )
+        : song.slides || [];
+
+      const idPrefix = options?.idPrefix ?? 'song-';
+      return {
+        id: `${idPrefix}${song.id}`,
+        type: 'song',
+        sourceId: song.id,
+        title: song.title,
+        subtitle: song.artist,
+        rawLyrics: song.rawLyrics,
+        themeId: assignedTheme?.id,
+        backgroundType: bgType,
+        backgroundUrl: bgUrl,
+        motionPreset: motion,
+        customMotionPalette: customPalette,
+        backgroundColor: bgColor,
+        customTypography: mappedThemeId ? effectiveTyp : undefined,
+        operatorNotes: song.notes,
+        cues: song.cues ?? null,
+        slides: baseSlides.map((sl) => ({
+          ...sl,
+          backgroundType: bgType,
+          backgroundUrl: bgUrl,
+          motionPreset: motion,
+          customMotionPalette: customPalette,
+          backgroundColor: bgColor,
+        })),
+      };
+    },
+    []
+  );
+
+  const typoPersistTimerRef = useRef<number | null>(null);
+  const pendingTypoPersistRef = useRef<{
+    settings?: AppSettings;
+    playlist?: PlaylistItem[];
+    livePatch?: Partial<LiveState>;
+  }>({});
+
+  useEffect(() => {
+    return () => {
+      if (typoPersistTimerRef.current !== null) {
+        window.clearTimeout(typoPersistTimerRef.current);
+      }
+    };
+  }, []);
+
+  const updateGlobalTypography = useCallback(
+    async (
+      patch: Partial<TypographyConfig>,
+      options?: { syncLive?: boolean; syncDefaultTheme?: boolean }
+    ) => {
+      const currentSettings = settingsRef.current;
+      const nextTyp = normalizeStableTypography({
+        ...currentSettings.typography,
+        ...patch,
+      });
+
+      const nextSettings: AppSettings = {
+        ...currentSettings,
+        typography: nextTyp,
+      };
+      settingsRef.current = nextSettings;
+      setSettings(nextSettings);
+      setLastSavedAt(new Date().toISOString());
+      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+      pendingTypoPersistRef.current.settings = nextSettings;
+
+      const reflowWithPatch = (it: PlaylistItem, applyPatchIfCustom: boolean): PlaylistItem => {
+        if (it.type !== 'song' || !it.rawLyrics?.trim()) return it;
+        const itemTyp = it.customTypography
+          ? normalizeStableTypography(
+              applyPatchIfCustom
+                ? { ...nextTyp, ...it.customTypography, ...patch }
+                : { ...nextTyp, ...it.customTypography }
+            )
+          : nextTyp;
+        const reflowed = generateSlidesFromLyrics(
+          it.rawLyrics,
+          itemTyp.displayMode,
+          itemTyp.longTextPolicy
+        ).map((sl) => ({
+          ...sl,
+          backgroundType: it.backgroundType,
+          backgroundUrl: it.backgroundUrl,
+          motionPreset: it.motionPreset,
+          customMotionPalette: it.customMotionPalette,
+          backgroundColor: it.backgroundColor,
+        }));
+        return {
+          ...it,
+          customTypography: it.customTypography ? itemTyp : undefined,
+          slides: reflowed,
+        };
+      };
+
+      const activePreviewId = previewState.item?.id;
+      const nextPreviewItem = previewState.item
+        ? reflowWithPatch(previewState.item, true)
+        : null;
+      const nextPreviewTyp: TypographyConfig = nextPreviewItem?.customTypography
+        ? normalizeStableTypography({ ...nextTyp, ...nextPreviewItem.customTypography })
+        : nextTyp;
+
+      setPreviewState((prev) => {
+        const updatedItem = prev.item ? reflowWithPatch(prev.item, true) : null;
+        return {
+          ...prev,
+          typography: updatedItem?.customTypography
+            ? normalizeStableTypography({ ...nextTyp, ...updatedItem.customTypography })
+            : nextTyp,
+          item: updatedItem,
+          slideIndex: updatedItem
+            ? Math.min(prev.slideIndex, Math.max(0, updatedItem.slides.length - 1))
+            : prev.slideIndex,
+        };
+      });
+
+      setEditorState((prev) => {
+        const nextEdTyp = normalizeStableTypography({ ...prev.typography, ...patch });
+        const nextSlides = prev.rawLyrics?.trim()
+          ? generateSlidesFromLyrics(
+              prev.rawLyrics,
+              nextEdTyp.displayMode,
+              nextEdTyp.longTextPolicy,
+              prev.backgroundType === 'image' || prev.backgroundType === 'video'
+                ? prev.backgroundUrl
+                : undefined,
+              prev.backgroundType
+            )
+          : prev.slides;
+        return {
+          ...prev,
+          typography: nextEdTyp,
+          slides: nextSlides,
+          selectedSlideIndex: Math.min(
+            prev.selectedSlideIndex,
+            Math.max(0, nextSlides.length - 1)
+          ),
+        };
+      });
+
+      if (playlist.length > 0) {
+        const nextPlaylist = playlist.map((it) => {
+          const isMatchedPreview = activePreviewId && it.id === activePreviewId;
+          return reflowWithPatch(it, Boolean(isMatchedPreview));
+        });
+        setPlaylist(nextPlaylist);
+        channelRef.current?.postMessage({ type: 'playlist:update', payload: nextPlaylist });
+        pendingTypoPersistRef.current.playlist = nextPlaylist;
+      }
+
+      if (options?.syncLive !== false && !liveStateRef.current.isLiveLocked) {
+        const currentLiveItem = liveStateRef.current.item;
+        const nextLiveItem = currentLiveItem
+          ? reflowWithPatch(
+              currentLiveItem,
+              Boolean(
+                activePreviewId && currentLiveItem.id === activePreviewId
+              ) || !currentLiveItem.customTypography
+            )
+          : null;
+        const nextLiveTyp: TypographyConfig = nextLiveItem?.customTypography
+          ? normalizeStableTypography({ ...nextTyp, ...nextLiveItem.customTypography })
+          : currentLiveItem?.id === activePreviewId
+          ? nextPreviewTyp
+          : nextTyp;
+        const livePatch: Partial<LiveState> = {
+          typography: nextLiveTyp,
+          item: nextLiveItem,
+          slideIndex: nextLiveItem
+            ? Math.min(
+                liveStateRef.current.slideIndex,
+                Math.max(0, nextLiveItem.slides.length - 1)
+              )
+            : liveStateRef.current.slideIndex,
+        };
+        const optimisticLive: LiveState = {
+          ...liveStateRef.current,
+          ...livePatch,
+          updatedAt: new Date().toISOString(),
+        };
+        liveStateRef.current = optimisticLive;
+        setLiveState(optimisticLive);
+        channelRef.current?.postMessage({ type: 'live:update', payload: optimisticLive });
+        void syncTauriLiveState(optimisticLive);
+        pendingTypoPersistRef.current.livePatch = livePatch;
+      }
+
+      if (typeof window !== 'undefined') {
+        if (typoPersistTimerRef.current !== null) {
+          window.clearTimeout(typoPersistTimerRef.current);
+        }
+        typoPersistTimerRef.current = window.setTimeout(() => {
+          typoPersistTimerRef.current = null;
+          const pending = pendingTypoPersistRef.current;
+          pendingTypoPersistRef.current = {};
+          if (pending.settings) {
+            persistFullSettingsLocally(pending.settings);
+            void api.saveSettings(pending.settings).catch(() => {});
+          }
+          if (pending.playlist) {
+            void api.updatePlaylist(pending.playlist).catch(() => {});
+          }
+          if (pending.livePatch && !liveStateRef.current.isLiveLocked) {
+            void api
+              .updateLiveState(pending.livePatch)
+              .then((updated) => {
+                scheduleLiveStorageSync(updated);
+              })
+              .catch(() => {});
+          }
+        }, 180);
+      }
+    },
+    [playlist, previewState.item, scheduleLiveStorageSync]
+  );
+
+  const deleteTheme = useCallback(
+    async (themeId: string) => {
+      const nextCustom = (settings.customThemes || []).filter((t) => t.id !== themeId);
+      const nextMap: Record<string, string> = {};
+      for (const [songId, tId] of Object.entries(settings.songThemeMap || {})) {
+        if (tId !== themeId) nextMap[songId] = tId;
+      }
+      const nextDefault =
+        settings.defaultThemeId === themeId ? 'theme-motion-fire-rays' : settings.defaultThemeId;
+      await updateSettings(
+        {
+          ...settings,
+          customThemes: nextCustom,
+          songThemeMap: nextMap,
+          defaultThemeId: nextDefault,
+        },
+        { silent: true }
+      );
+      notify('Tema kustom dihapus.');
+    },
+    [notify, settings, updateSettings]
+  );
+
+  const resetBuiltInTheme = useCallback(
+    async (themeId: string) => {
+      const nextCustom = (settings.customThemes || []).filter((t) => t.id !== themeId);
+      const nextThemes = mergeWithBuiltInThemes(nextCustom);
+      const originalBuiltIn = getThemeById(nextThemes, themeId);
+      if (!originalBuiltIn) return;
+      const isDefault = settings.defaultThemeId === themeId;
+      const nextTyp = isDefault
+        ? normalizeStableTypography({ ...settings.typography, ...originalBuiltIn.typography })
+        : settings.typography;
+      await updateSettings(
+        {
+          ...settings,
+          customThemes: nextCustom,
+          typography: nextTyp,
+        },
+        { silent: true }
+      );
+      if (isDefault) {
+        await updateGlobalTypography(nextTyp, { syncLive: true });
+      }
+      notify(`Tema "${originalBuiltIn.name}" dikembalikan ke setelan bawaan.`);
+    },
+    [notify, settings, updateGlobalTypography, updateSettings]
+  );
+
+  const saveTheme = useCallback(
+    async (theme: WorshipTheme, setAsDefaultAll = false) => {
+      const now = new Date().toISOString();
+      const updatedTheme: WorshipTheme = {
+        ...theme,
+        typography: normalizeStableTypography(theme.typography),
+        updatedAt: now,
+      };
+      const existingCustom = settings.customThemes || [];
+      const existsIdx = existingCustom.findIndex((t) => t.id === updatedTheme.id);
+      const nextCustom =
+        existsIdx >= 0
+          ? existingCustom.map((t) => (t.id === updatedTheme.id ? updatedTheme : t))
+          : [updatedTheme, ...existingCustom];
+      const shouldBeDefault = setAsDefaultAll || settings.defaultThemeId === updatedTheme.id;
+      const nextTyp: TypographyConfig = shouldBeDefault
+        ? normalizeStableTypography({
+            ...settings.typography,
+            ...updatedTheme.typography,
+            autoFitFullScreen: Boolean(updatedTheme.typography.autoFitFullScreen),
+          })
+        : settings.typography;
+      const nextSettings: AppSettings = {
+        ...settings,
+        customThemes: nextCustom,
+        defaultThemeId: setAsDefaultAll ? updatedTheme.id : settings.defaultThemeId,
+        typography: nextTyp,
+        songThemeMap: setAsDefaultAll ? {} : settings.songThemeMap,
+      };
+      setSettings(nextSettings);
+      persistFullSettingsLocally(nextSettings);
+      setLastSavedAt(now);
+      await api.saveSettings(nextSettings);
+      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+
+      const songOverrides = nextSettings.songThemeMap || {};
+      const shouldRefreshItem = (it: PlaylistItem | null | undefined) => {
+        if (!it || it.type !== 'song') return false;
+        if (setAsDefaultAll) return true;
+        const explicitId = it.sourceId ? songOverrides[it.sourceId] : undefined;
+        if (explicitId === updatedTheme.id || it.themeId === updatedTheme.id) return true;
+        return shouldBeDefault && !explicitId;
+      };
+
+      const isBoundToGlobal = (it: PlaylistItem) => {
+        if (setAsDefaultAll) return true;
+        const explicitId = it.sourceId ? songOverrides[it.sourceId] : undefined;
+        return shouldBeDefault && !explicitId;
+      };
+
+      setPreviewState((prev) => {
+        if (!shouldRefreshItem(prev.item)) {
+          return shouldBeDefault ? { ...prev, typography: nextTyp } : prev;
+        }
+        const updatedItem = applyThemeToPlaylistItem(prev.item!, updatedTheme, {
+          inheritGlobalTypography: isBoundToGlobal(prev.item!),
+        });
+        return {
+          ...prev,
+          item: updatedItem,
+          slideIndex: Math.min(prev.slideIndex, Math.max(0, updatedItem.slides.length - 1)),
+          typography: isBoundToGlobal(prev.item!) ? nextTyp : updatedTheme.typography,
+        };
+      });
+
+      if (playlist.some((it) => shouldRefreshItem(it))) {
+        const nextPl = playlist.map((it) =>
+          shouldRefreshItem(it)
+            ? applyThemeToPlaylistItem(it, updatedTheme, {
+                inheritGlobalTypography: isBoundToGlobal(it),
+              })
+            : it
+        );
+        await setPlaylistAndSync(nextPl);
+      }
+
+      if (!liveStateRef.current.isLiveLocked) {
+        if (shouldRefreshItem(liveStateRef.current.item)) {
+          const currentLive = liveStateRef.current.item!;
+          const updatedLive = applyThemeToPlaylistItem(currentLive, updatedTheme, {
+            inheritGlobalTypography: isBoundToGlobal(currentLive),
+          });
+          await updateLive({
+            item: updatedLive,
+            slideIndex: Math.min(
+              liveStateRef.current.slideIndex,
+              Math.max(0, updatedLive.slides.length - 1)
+            ),
+            typography: isBoundToGlobal(currentLive) ? nextTyp : updatedTheme.typography,
+          });
+        } else if (shouldBeDefault) {
+          await updateLive({ typography: nextTyp });
+        }
+      }
+
+      notify(
+        setAsDefaultAll
+          ? `Tema "${updatedTheme.name}" tersimpan & diterapkan sebagai Default Semua Lagu.`
+          : `Tema "${updatedTheme.name}" tersimpan.`
+      );
+    },
+    [
+      applyThemeToPlaylistItem,
+      notify,
+      playlist,
+      setPlaylistAndSync,
+      settings,
+      updateLive,
+    ]
+  );
+
+  const saveImportedThemes = useCallback(
+    async (importedThemes: WorshipTheme[]) => {
+      if (importedThemes.length === 0) return;
+      const now = new Date().toISOString();
+      const normalized = importedThemes.map((t) => ({
+        ...t,
+        isBuiltIn: false,
+        typography: normalizeStableTypography(t.typography),
+        updatedAt: now,
+      }));
+      const currentCustom = settingsRef.current.customThemes || [];
+      const incomingIds = new Set(normalized.map((t) => t.id));
+      const nextCustom = [...normalized, ...currentCustom.filter((t) => !incomingIds.has(t.id))];
+      const nextSettings: AppSettings = {
+        ...settingsRef.current,
+        customThemes: nextCustom,
+      };
+      setSettings(nextSettings);
+      persistFullSettingsLocally(nextSettings);
+      setLastSavedAt(now);
+      await api.saveSettings(nextSettings);
+      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+      notify(
+        normalized.length === 1
+          ? `Tema "${normalized[0].name}" berhasil diimpor & disimpan.`
+          : `${normalized.length} tema & gaya Motion Lyric berhasil diimpor.`
+      );
+    },
+    [notify]
+  );
+
+  const applyThemeToAllSongs = useCallback(
+    async (themeId: string) => {
+      const theme = getThemeById(themes, themeId) || themes[0];
+      const nextTyp: TypographyConfig = normalizeStableTypography({
+        ...settings.typography,
+        ...theme.typography,
+        autoFitFullScreen: Boolean(theme.typography.autoFitFullScreen),
+      });
+      const nextSettings: AppSettings = {
+        ...settings,
+        defaultThemeId: theme.id,
+        typography: nextTyp,
+        songThemeMap: {},
+      };
+      setSettings(nextSettings);
+      persistFullSettingsLocally(nextSettings);
+      setLastSavedAt(new Date().toISOString());
+      await api.saveSettings(nextSettings);
+      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+
+      const applyDefault = (it: PlaylistItem) =>
+        applyThemeToPlaylistItem(it, theme, { inheritGlobalTypography: true });
+
+      setPreviewState((prev) => {
+        if (!prev.item || prev.item.type !== 'song') {
+          return { ...prev, typography: nextTyp };
+        }
+        const updated = applyDefault(prev.item);
+        return {
+          ...prev,
+          item: updated,
+          slideIndex: Math.min(prev.slideIndex, Math.max(0, updated.slides.length - 1)),
+          typography: nextTyp,
+        };
+      });
+
+      setEditorState((prev) => {
+        const bgType: EditorState['backgroundType'] =
+          theme.backgroundType === 'video'
+            ? 'video'
+            : theme.backgroundType === 'color'
+            ? 'color'
+            : 'image';
+        const bgUrl =
+          theme.backgroundType === 'image' || theme.backgroundType === 'video'
+            ? theme.backgroundUrl || prev.backgroundUrl
+            : prev.backgroundUrl;
+        const slides = prev.rawLyrics?.trim()
+          ? generateSlidesFromLyrics(
+              prev.rawLyrics,
+              nextTyp.displayMode,
+              nextTyp.longTextPolicy,
+              theme.backgroundType === 'image' || theme.backgroundType === 'video'
+                ? theme.backgroundUrl
+                : undefined,
+              bgType
+            ).map((sl) => ({
+              ...sl,
+              backgroundType: theme.backgroundType,
+              backgroundUrl:
+                theme.backgroundType === 'image' || theme.backgroundType === 'video'
+                  ? theme.backgroundUrl
+                  : undefined,
+              motionPreset:
+                theme.backgroundType === 'motion' ? theme.motionPreset || 'fire_rays' : undefined,
+              customMotionPalette:
+                theme.backgroundType === 'motion' ? theme.customMotionPalette : undefined,
+              backgroundColor:
+                theme.backgroundType === 'color' ? theme.backgroundColor || '#090D1F' : undefined,
+            }))
+          : prev.slides;
+        return {
+          ...prev,
+          typography: nextTyp,
+          backgroundType: bgType,
+          backgroundUrl: bgUrl,
+          slides,
+          selectedSlideIndex: Math.min(prev.selectedSlideIndex, Math.max(0, slides.length - 1)),
+        };
+      });
+
+      if (playlist.length > 0) {
+        const nextPl = playlist.map((it) => (it.type === 'song' ? applyDefault(it) : it));
+        await setPlaylistAndSync(nextPl);
+      }
+
+      if (!liveStateRef.current.isLiveLocked) {
+        if (liveStateRef.current.item?.type === 'song') {
+          const updatedLive = applyDefault(liveStateRef.current.item);
+          await updateLive({
+            item: updatedLive,
+            slideIndex: Math.min(
+              liveStateRef.current.slideIndex,
+              Math.max(0, updatedLive.slides.length - 1)
+            ),
+            typography: nextTyp,
+          });
+        } else {
+          await updateLive({ typography: nextTyp });
+        }
+      }
+
+      notify(`Tema "${theme.name}" diterapkan sebagai Default Semua Lagu.`);
+    },
+    [applyThemeToPlaylistItem, notify, playlist, setPlaylistAndSync, settings, themes, updateLive]
+  );
+
+  const applyThemeToSong = useCallback(
+    async (songId: string, themeId: string | null) => {
+      const nextMap = { ...(settings.songThemeMap || {}) };
+      if (themeId) {
+        nextMap[songId] = themeId;
+      } else {
+        delete nextMap[songId];
+      }
+      const nextSettings: AppSettings = {
+        ...settings,
+        songThemeMap: nextMap,
+      };
+      await updateSettings(nextSettings, { silent: true });
+
+      const nextThemes = mergeWithBuiltInThemes(nextSettings.customThemes);
+      const resolvedTheme =
+        getThemeById(nextThemes, themeId || nextSettings.defaultThemeId) || nextThemes[0];
+      const inheritGlobal = !themeId;
+      const effectiveTyp = inheritGlobal
+        ? normalizeStableTypography(nextSettings.typography)
+        : normalizeStableTypography({ ...nextSettings.typography, ...resolvedTheme.typography });
+
+      const matchesSong = (it: PlaylistItem | null | undefined) =>
+        Boolean(it && (it.sourceId === songId || it.id === songId || it.id === `song-${songId}`));
+
+      setPreviewState((prev) => {
+        if (matchesSong(prev.item)) {
+          return {
+            ...prev,
+            item: applyThemeToPlaylistItem(prev.item!, resolvedTheme, {
+              inheritGlobalTypography: inheritGlobal,
+            }),
+            typography: effectiveTyp,
+          };
+        }
+        return prev;
+      });
+
+      if (playlist.some((it) => matchesSong(it))) {
+        const nextPl = playlist.map((it) =>
+          matchesSong(it)
+            ? applyThemeToPlaylistItem(it, resolvedTheme, {
+                inheritGlobalTypography: inheritGlobal,
+              })
+            : it
+        );
+        await setPlaylistAndSync(nextPl);
+      }
+
+      if (!liveStateRef.current.isLiveLocked && matchesSong(liveStateRef.current.item)) {
+        await updateLive({
+          item: applyThemeToPlaylistItem(liveStateRef.current.item!, resolvedTheme, {
+            inheritGlobalTypography: inheritGlobal,
+          }),
+          typography: effectiveTyp,
+        });
+      }
+
+      notify(
+        themeId
+          ? `Tema "${resolvedTheme.name}" diterapkan khusus untuk lagu terpilih.`
+          : 'Lagu dikembalikan ke Tema Default.'
+      );
+    },
+    [
+      applyThemeToPlaylistItem,
+      notify,
+      playlist,
+      setPlaylistAndSync,
+      settings,
+      updateLive,
+      updateSettings,
+    ]
+  );
+
+  const updateLogoConfig = useCallback(
+    async (patch: Partial<LogoScreenConfig>) => {
+      const nextLogo: LogoScreenConfig = {
+        ...DEFAULT_LOGO_CONFIG,
+        ...(settings.logo || {}),
+        ...patch,
+      };
+      const nextSettings: AppSettings = {
+        ...settings,
+        general: {
+          ...settings.general,
+          churchName: nextLogo.title || settings.general.churchName,
+        },
+        logo: nextLogo,
+      };
+      await updateSettings(nextSettings, { silent: true });
+      notify('Tampilan Layar Logo (G) diperbarui & tersimpan.');
+    },
+    [notify, settings, updateSettings]
+  );
+
+  const updateBibleTypography = useCallback(
+    async (patch: Partial<BibleTypographyConfig>) => {
+      const nextBibleTyp: BibleTypographyConfig = {
+        ...DEFAULT_BIBLE_TYPOGRAPHY,
+        ...(settings.bibleTypography || {}),
+        ...patch,
+      };
+      const nextSettings: AppSettings = {
+        ...settings,
+        bibleTypography: nextBibleTyp,
+      };
+      await updateSettings(nextSettings, { silent: true });
+    },
+    [settings, updateSettings]
+  );
+
+  const saveBibleTheme = useCallback(
+    async (theme: BibleThemePreset, applyNow = true) => {
+      const normalizedConfig: BibleTypographyConfig = {
+        ...DEFAULT_BIBLE_TYPOGRAPHY,
+        ...theme.config,
+        themeId: theme.id,
+      };
+      const preparedTheme: BibleThemePreset = {
+        ...theme,
+        previewGradient: theme.previewGradient || buildBibleThemePreviewGradient(normalizedConfig),
+        config: normalizedConfig,
+      };
+      const existingCustom = settings.customBibleThemes || [];
+      const existsIdx = existingCustom.findIndex((t) => t.id === preparedTheme.id);
+      const nextCustom =
+        existsIdx >= 0
+          ? existingCustom.map((t) => (t.id === preparedTheme.id ? preparedTheme : t))
+          : [preparedTheme, ...existingCustom];
+      const shouldApply =
+        applyNow || settings.bibleTypography?.themeId === preparedTheme.id;
+      await updateSettings(
+        {
+          ...settings,
+          customBibleThemes: nextCustom,
+          bibleTypography: shouldApply ? normalizedConfig : settings.bibleTypography,
+        },
+        { silent: true }
+      );
+      notify(`Tema Alkitab "${preparedTheme.name}" tersimpan.`);
+    },
+    [notify, settings, updateSettings]
+  );
+
+  const deleteBibleTheme = useCallback(
+    async (themeId: string) => {
+      const nextCustom = (settings.customBibleThemes || []).filter((t) => t.id !== themeId);
+      const mergedNext = mergeWithBuiltInBibleThemes(nextCustom);
+      const activeDeleted = settings.bibleTypography?.themeId === themeId;
+      const fallbackConfig = activeDeleted
+        ? { ...(mergedNext[0]?.config || DEFAULT_BIBLE_TYPOGRAPHY) }
+        : settings.bibleTypography;
+      await updateSettings(
+        {
+          ...settings,
+          customBibleThemes: nextCustom,
+          bibleTypography: fallbackConfig,
+        },
+        { silent: true }
+      );
+      notify('Tema Alkitab kustom dihapus.');
+    },
+    [notify, settings, updateSettings]
+  );
+
+  const resetBuiltInBibleTheme = useCallback(
+    async (themeId: string) => {
+      const nextCustom = (settings.customBibleThemes || []).filter((t) => t.id !== themeId);
+      const nextMerged = mergeWithBuiltInBibleThemes(nextCustom);
+      const original = getBibleThemeById(nextMerged, themeId);
+      if (!original) return;
+      const isCurrent = settings.bibleTypography?.themeId === themeId;
+      await updateSettings(
+        {
+          ...settings,
+          customBibleThemes: nextCustom,
+          bibleTypography: isCurrent ? { ...original.config } : settings.bibleTypography,
+        },
+        { silent: true }
+      );
+      notify(`Tema Alkitab "${original.name}" dikembalikan ke setelan bawaan.`);
+    },
+    [notify, settings, updateSettings]
+  );
+
+  const openSettingsSection = useCallback((section: string) => {
+    setRequestedSettingsSection(section);
+    setActivePage('settings');
+  }, []);
+
+  const clearRequestedSettingsSection = useCallback(() => {
+    setRequestedSettingsSection(null);
+  }, []);
+
+  const autoSaveEnabled = settings.general.autoSaveEnabled !== false;
+
+  const setAutoSaveEnabled = useCallback(
+    async (enabled: boolean) => {
+      const nextSettings: AppSettings = {
+        ...settings,
+        general: {
+          ...settings.general,
+          autoSaveEnabled: enabled,
+        },
+      };
+      await updateSettings(nextSettings, { silent: true });
+      notify(enabled ? 'Auto Save diaktifkan.' : 'Auto Save dimatikan (gunakan tombol Simpan).');
+    },
+    [notify, settings, updateSettings]
+  );
+
+  const saveAllState = useCallback(
+    async (silent = false) => {
+      persistFullSettingsLocally(settings);
+      await api.saveSettings(settings);
+      await api.updatePlaylist(playlist);
+      channelRef.current?.postMessage({ type: 'settings:update', payload: settings });
+      setLastSavedAt(new Date().toISOString());
+      if (!silent) {
+        notify('Semua pengaturan, tema, jadwal, dan gaya teks berhasil disimpan.');
+      }
+    },
+    [notify, playlist, settings]
+  );
+
+  const refreshAllState = useCallback(async () => {
+    try {
+      const [pres, remoteSettings] = await Promise.all([
+        api.getPresentationState().catch(() => null),
+        api.getSettings().catch(() => null),
+      ]);
+      if (remoteSettings && remoteSettings.general) {
+        const localSaved = loadInitialSettingsClient();
+        const merged = deepMergeSettings(deepMergeSettings(DEFAULT_SETTINGS_CLIENT, remoteSettings), localSaved);
+        setSettings(merged);
+      }
+      if (pres?.playlist && Array.isArray(pres.playlist)) {
+        setPlaylist(pres.playlist);
+      }
+      setRefreshNonce((n) => n + 1);
+      notify('Data lagu, media, tema, dan pengaturan disegarkan.');
+    } catch {
+      setRefreshNonce((n) => n + 1);
+      notify('Tampilan disegarkan.');
+    }
+  }, [notify]);
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const lastAutoSavedSettingsRef = useRef<AppSettings>(settings);
+
+  // Background Auto-Save heartbeat when Auto Save is enabled (does not re-render tree when idle)
+  useEffect(() => {
+    if (!autoSaveEnabled) return;
+    if (getCurrentViewMode() !== 'operator') return;
+    const intervalMs = Math.max(15000, (settings.general.autoSaveIntervalSec || 20) * 1000);
+    const timer = window.setInterval(() => {
+      const latest = settingsRef.current;
+      if (latest === lastAutoSavedSettingsRef.current) return;
+      lastAutoSavedSettingsRef.current = latest;
+      persistFullSettingsLocally(latest);
+      void api.saveSettings(latest).catch(() => {});
+      setLastSavedAt(new Date().toISOString());
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [autoSaveEnabled, settings.general.autoSaveIntervalSec]);
+
+  const fadeOutLiveAudio = useCallback(
+    (durationSec = settings.media.fadeDurationSec || 3) => {
+      if (liveStateRef.current.isLiveLocked) {
+        notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+        return;
+      }
+      const startVol = liveState.mediaVolume ?? 1;
+      if (startVol <= 0.01) {
+        void updateLive({ mediaVolume: 0 });
+        return;
+      }
+      const steps = 12;
+      const intervalMs = Math.max(80, Math.round((durationSec * 1000) / steps));
+      let currentStep = 0;
+      notify(`Fade Out Audio proyektor (${durationSec} detik)...`);
+      const timer = window.setInterval(() => {
+        if (liveStateRef.current.isLiveLocked) {
+          window.clearInterval(timer);
+          return;
+        }
+        currentStep += 1;
+        const ratio = 1 - currentStep / steps;
+        const nextVol = Math.max(0, Number((startVol * ratio * ratio).toFixed(2)));
+        void updateLive({ mediaVolume: nextVol });
+        if (currentStep >= steps) {
+          window.clearInterval(timer);
+        }
+      }, intervalMs);
+    },
+    [liveState.mediaVolume, notify, settings.media.fadeDurationSec, updateLive]
+  );
+
+  const fadeInLiveAudio = useCallback(
+    (durationSec = 3, targetVol = 1) => {
+      if (liveStateRef.current.isLiveLocked) {
+        notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+        return;
+      }
+      const startVol = Math.min(liveState.mediaVolume ?? 0, 0.08);
+      const steps = 12;
+      const intervalMs = Math.max(80, Math.round((durationSec * 1000) / steps));
+      let currentStep = 0;
+      void updateLive({ mediaIsPlaying: true, mediaVolume: startVol });
+      notify(`Fade In Audio proyektor (${durationSec} detik)...`);
+      const timer = window.setInterval(() => {
+        if (liveStateRef.current.isLiveLocked) {
+          window.clearInterval(timer);
+          return;
+        }
+        currentStep += 1;
+        const ratio = currentStep / steps;
+        const nextVol = Math.min(targetVol, Number((startVol + (targetVol - startVol) * ratio).toFixed(2)));
+        void updateLive({ mediaVolume: nextVol });
+        if (currentStep >= steps) {
+          window.clearInterval(timer);
+        }
+      }, intervalMs);
+    },
+    [liveState.mediaVolume, notify, updateLive]
+  );
+
+  const selectMediaFolder = useCallback(async (): Promise<'ok' | 'unsupported' | 'cancelled' | 'error'> => {
+    try {
+      const picked = await pickMediaFolderNative();
+      if (!picked) return 'unsupported';
+      const folderId = `fld-${picked.folderName.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`;
+      const entries = picked.files.map((s) =>
+        createMediaEntryFromFile(s.file, folderId, picked.folderName, s.subfolder)
+      );
+      folderHandlesRef.current.set(folderId, picked.handle);
+      const addedAt = new Date().toISOString();
+      await saveStoredFolderHandle({
+        id: folderId,
+        name: picked.folderName,
+        handle: picked.handle,
+        addedAt,
+      });
+
+      setFolderSources((prev) => [
+        ...prev.filter((f) => f.name !== picked.folderName),
+        {
+          id: folderId,
+          name: picked.folderName,
+          count: entries.length,
+          addedAt,
+          permissionState: 'granted',
+        },
+      ]);
+      setFolderMediaEntries((prev) => [
+        ...prev.filter((e) => e.folderLabel !== picked.folderName),
+        ...entries,
+      ]);
+      hydrateEntryMetadataAsync(entries);
+      notify(`Folder "${picked.folderName}" dimuat (${entries.length} video/audio).`);
+      return 'ok';
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      return 'error';
+    }
+  }, [hydrateEntryMetadataAsync, notify]);
+
+  const importFolderFileList = useCallback(
+    async (files: FileList | File[]): Promise<LocalFolderMediaEntry[]> => {
+      const groups = groupFileListByFolder(files);
+      if (groups.length === 0) {
+        notify('Tidak ada file video/audio yang kompatibel di folder/pilihan tersebut.');
+        return [];
+      }
+      const allNewEntries: LocalFolderMediaEntry[] = [];
+      const newSources: FolderMediaSource[] = [];
+      for (const grp of groups) {
+        const folderId = `fld-${grp.folderName.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`;
+        const entries = grp.files.map((s) =>
+          createMediaEntryFromFile(s.file, folderId, grp.folderName, s.subfolder)
+        );
+        allNewEntries.push(...entries);
+        newSources.push({
+          id: folderId,
+          name: grp.folderName,
+          count: entries.length,
+          addedAt: new Date().toISOString(),
+          permissionState: 'granted',
+        });
+      }
+      setFolderSources((prev) => {
+        const names = new Set(newSources.map((s) => s.name));
+        return [...prev.filter((p) => !names.has(p.name)), ...newSources];
+      });
+      setFolderMediaEntries((prev) => {
+        const names = new Set(newSources.map((s) => s.name));
+        return [...prev.filter((e) => !names.has(e.folderLabel)), ...allNewEntries];
+      });
+      hydrateEntryMetadataAsync(allNewEntries);
+      notify(`Berhasil memuat ${allNewEntries.length} file media dari ${groups.length} folder/pilihan.`);
+      return allNewEntries;
+    },
+    [hydrateEntryMetadataAsync, notify]
+  );
+
+  const grantFolderPermission = useCallback(
+    async (folderId: string) => {
+      const handle = folderHandlesRef.current.get(folderId);
+      const src = folderSources.find((f) => f.id === folderId);
+      if (!handle || !src) return;
+      const perm = await checkHandlePermission(handle, true);
+      if (perm !== 'granted') {
+        notify(`Izin akses folder "${src.name}" ditolak oleh browser.`);
+        return;
+      }
+      const scanned = await scanDirectoryHandleFiles(handle, src.name);
+      const entries = scanned.map((s) => createMediaEntryFromFile(s.file, folderId, src.name, s.subfolder));
+      setFolderSources((prev) =>
+        prev.map((f) => (f.id === folderId ? { ...f, permissionState: 'granted', count: entries.length } : f))
+      );
+      setFolderMediaEntries((prev) => [...prev.filter((e) => e.folderId !== folderId), ...entries]);
+      hydrateEntryMetadataAsync(entries);
+      notify(`Folder "${src.name}" dipulihkan (${entries.length} media).`);
+    },
+    [folderSources, hydrateEntryMetadataAsync, notify]
+  );
+
+  const refreshFolderSources = useCallback(async () => {
+    let refreshedCount = 0;
+    for (const src of folderSources) {
+      const handle = folderHandlesRef.current.get(src.id);
+      if (!handle) continue;
+      const perm = await checkHandlePermission(handle, false);
+      if (perm !== 'granted') continue;
+      const scanned = await scanDirectoryHandleFiles(handle, src.name);
+      const entries = scanned.map((s) => createMediaEntryFromFile(s.file, src.id, src.name, s.subfolder));
+      refreshedCount += entries.length;
+      setFolderSources((prev) => prev.map((f) => (f.id === src.id ? { ...f, count: entries.length } : f)));
+      setFolderMediaEntries((prev) => [...prev.filter((e) => e.folderId !== src.id), ...entries]);
+      hydrateEntryMetadataAsync(entries);
+    }
+    notify(
+      refreshedCount > 0
+        ? `Folder disegarkan (${refreshedCount} file media aktif).`
+        : 'Daftar media disegarkan.'
+    );
+  }, [folderSources, hydrateEntryMetadataAsync, notify]);
+
+  const removeFolderSource = useCallback(
+    async (folderId: string) => {
+      folderHandlesRef.current.delete(folderId);
+      await deleteStoredFolderHandle(folderId);
+      setFolderSources((prev) => prev.filter((f) => f.id !== folderId));
+      setFolderMediaEntries((prev) => prev.filter((e) => e.folderId !== folderId));
+      notify('Folder dihapus dari daftar pemutar.');
+    },
+    [notify]
+  );
+
+  const addToYouTubeQueue = useCallback(
+    (video: YouTubeVideoItem) => {
+      setYoutubeQueue((prev) => {
+        if (prev.some((v) => v.videoId === video.videoId)) return prev;
+        return [video, ...prev];
+      });
+      notify(`Ditambahkan ke antrean YouTube Karaoke: ${video.title}`);
+    },
+    [notify]
+  );
+
+  const removeFromYouTubeQueue = useCallback((videoId: string) => {
+    setYoutubeQueue((prev) => prev.filter((v) => v.videoId !== videoId));
+  }, []);
+
+  // Global Keyboard Shortcuts when operator is not typing inside an input/textarea
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (activePage === 'media-player') {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const isDeckSlideBtn = Boolean(target?.closest?.('[data-deck-slide]'));
+      const isInteractiveTarget =
+        target &&
+        !isDeckSlideBtn &&
+        (target.tagName === 'BUTTON' || target.tagName === 'A' || target.getAttribute('role') === 'button');
+      const key = e.key;
+
+      const isLocked = liveStateRef.current.isLiveLocked;
+      const warnLocked = () =>
+        notify('Live Output sedang terkunci (Locked). Tekan tombol Locked atau huruf L untuk membuka.');
+
+      if (key === 'F5' || (key === 'Enter' && !isInteractiveTarget)) {
+        e.preventDefault();
+        if (isLocked) {
+          warnLocked();
+        } else {
+          void takePreviewToLive();
+        }
+      } else if (key === settings.shortcuts.nextSlide || key === 'ArrowRight' || key === 'ArrowDown') {
+        e.preventDefault();
+        if (!isLocked && previewState.item && liveState.item && previewState.item.id === liveState.item.id) {
+          void nextLiveSlide();
+        } else {
+          nextPreviewSlide();
+        }
+      } else if (key === settings.shortcuts.prevSlide || key === 'ArrowLeft' || key === 'ArrowUp') {
+        e.preventDefault();
+        if (!isLocked && previewState.item && liveState.item && previewState.item.id === liveState.item.id) {
+          void prevLiveSlide();
+        } else {
+          prevPreviewSlide();
+        }
+      } else if (key === ' ' && !isInteractiveTarget) {
+        e.preventDefault();
+        if (!isLocked && previewState.item && liveState.item && previewState.item.id === liveState.item.id) {
+          void nextLiveSlide();
+        } else if (!isLocked && liveState.item?.slides?.length) {
+          void nextLiveSlide();
+        } else {
+          nextPreviewSlide();
+        }
+      } else if (key === 'PageDown') {
+        e.preventDefault();
+        if (isLocked) {
+          warnLocked();
+        } else {
+          void nextScheduleItemToLive();
+        }
+      } else if (key === 'PageUp') {
+        e.preventDefault();
+        if (isLocked) {
+          warnLocked();
+        } else {
+          void prevScheduleItemToLive();
+        }
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const lower = key.toLowerCase();
+        if (lower === settings.shortcuts.toggleLock.toLowerCase()) {
+          e.preventDefault();
+          void updateLive({ isLiveLocked: !liveState.isLiveLocked });
+        } else if (lower === settings.shortcuts.blackScreen.toLowerCase()) {
+          e.preventDefault();
+          if (isLocked) warnLocked();
+          else void updateLive({ isBlackScreen: !liveState.isBlackScreen });
+        } else if (lower === settings.shortcuts.clearScreen.toLowerCase()) {
+          e.preventDefault();
+          if (isLocked) warnLocked();
+          else void updateLive({ isClearScreen: !liveState.isClearScreen });
+        } else if (lower === 'g') {
+          e.preventDefault();
+          if (isLocked) warnLocked();
+          else void updateLive({ isLogoScreen: !liveState.isLogoScreen, isBlackScreen: false });
+        } else if (lower === 'e') {
+          e.preventDefault();
+          if (isLocked) warnLocked();
+          else void updateLive({ isEmergencyScreen: !liveState.isEmergencyScreen });
+        }
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [
+    activePage,
+    liveState.isBlackScreen,
+    liveState.isClearScreen,
+    liveState.isEmergencyScreen,
+    liveState.isLiveLocked,
+    liveState.isLogoScreen,
+    liveState.item,
+    nextLiveSlide,
+    nextPreviewSlide,
+    nextScheduleItemToLive,
+    prevLiveSlide,
+    prevPreviewSlide,
+    prevScheduleItemToLive,
+    previewState.item,
+    settings.shortcuts,
+    takePreviewToLive,
+    updateLive,
+  ]);
+
+  const contextValue = useMemo<WorshipContextValue>(
+    () => ({
+      activePage,
+      setActivePage,
+      editorState,
+      setEditorState,
+      loadSongIntoEditor,
+      previewState,
+      setPreviewState,
+      sendEditorToPreview,
+      sendPlaylistItemToPreview,
+      nextPreviewSlide,
+      prevPreviewSlide,
+      focusedDeck,
+      setFocusedDeck,
+      liveState,
+      takePreviewToLive,
+      sendItemDirectlyToLive,
+      nextScheduleItemToLive,
+      prevScheduleItemToLive,
+      updateLive,
+      nextLiveSlide,
+      prevLiveSlide,
+      stageState,
+      updateStage,
+      playlist,
+      setPlaylistAndSync,
+      addToPlaylist,
+      settings,
+      updateSettings,
+      updateGlobalTypography,
+      themes,
+      defaultTheme,
+      resolveThemeForSong,
+      saveTheme,
+      saveImportedThemes,
+      deleteTheme,
+      resetBuiltInTheme,
+      applyThemeToAllSongs,
+      applyThemeToSong,
+      applyThemeToPlaylistItem,
+      buildSongPlaylistItem,
+      updateLogoConfig,
+      updateBibleTypography,
+      bibleThemes,
+      saveBibleTheme,
+      deleteBibleTheme,
+      resetBuiltInBibleTheme,
+      requestedSettingsSection,
+      openSettingsSection,
+      clearRequestedSettingsSection,
+      autoSaveEnabled,
+      setAutoSaveEnabled,
+      saveAllState,
+      refreshAllState,
+      lastSavedAt,
+      refreshNonce,
+      wsConnected,
+      toastMessage: null,
+      notify,
+      fadeOutLiveAudio,
+      fadeInLiveAudio,
+      folderSources,
+      folderMediaEntries,
+      selectMediaFolder,
+      importFolderFileList,
+      grantFolderPermission,
+      refreshFolderSources,
+      removeFolderSource,
+      youtubeQueue,
+      addToYouTubeQueue,
+      removeFromYouTubeQueue,
+    }),
+    [
+      activePage,
+      editorState,
+      loadSongIntoEditor,
+      previewState,
+      sendEditorToPreview,
+      sendPlaylistItemToPreview,
+      nextPreviewSlide,
+      prevPreviewSlide,
+      focusedDeck,
+      liveState,
+      takePreviewToLive,
+      sendItemDirectlyToLive,
+      nextScheduleItemToLive,
+      prevScheduleItemToLive,
+      updateLive,
+      nextLiveSlide,
+      prevLiveSlide,
+      stageState,
+      updateStage,
+      playlist,
+      setPlaylistAndSync,
+      addToPlaylist,
+      settings,
+      updateSettings,
+      updateGlobalTypography,
+      themes,
+      defaultTheme,
+      resolveThemeForSong,
+      saveTheme,
+      saveImportedThemes,
+      deleteTheme,
+      resetBuiltInTheme,
+      applyThemeToAllSongs,
+      applyThemeToSong,
+      applyThemeToPlaylistItem,
+      buildSongPlaylistItem,
+      updateLogoConfig,
+      updateBibleTypography,
+      bibleThemes,
+      saveBibleTheme,
+      deleteBibleTheme,
+      resetBuiltInBibleTheme,
+      requestedSettingsSection,
+      openSettingsSection,
+      clearRequestedSettingsSection,
+      autoSaveEnabled,
+      setAutoSaveEnabled,
+      saveAllState,
+      refreshAllState,
+      lastSavedAt,
+      refreshNonce,
+      wsConnected,
+      notify,
+      fadeOutLiveAudio,
+      fadeInLiveAudio,
+      folderSources,
+      folderMediaEntries,
+      selectMediaFolder,
+      importFolderFileList,
+      grantFolderPermission,
+      refreshFolderSources,
+      removeFolderSource,
+      youtubeQueue,
+      addToYouTubeQueue,
+      removeFromYouTubeQueue,
+    ]
+  );
+
+  return (
+    <WorshipContext.Provider value={contextValue}>
+      {children}
+    </WorshipContext.Provider>
+  );
+}
+
+export function useWorshipStore() {
+  const ctx = useContext(WorshipContext);
+  if (!ctx) throw new Error('useWorshipStore must be used inside WorshipProvider');
+  return ctx;
+}

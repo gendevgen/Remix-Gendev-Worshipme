@@ -1,0 +1,352 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2, Monitor, X } from 'lucide-react';
+import { SlideCanvas } from '@/src/components/SlideCanvas';
+import { useWorshipStore } from '@/src/stores/useWorshipStore';
+import type { BibleTypographyConfig, LiveState, LogoScreenConfig, WorshipTheme } from '@/src/types';
+import {
+  closeTauriOutputWindow,
+  getCachedBrowserScreens,
+  isTauriDesktop,
+  isTauriOutputFullscreen,
+  requestBrowserScreenDetails,
+  setTauriOutputFullscreen,
+} from '@/src/services/platform';
+
+export interface ProjectorOutputContentProps {
+  liveState: LiveState;
+  churchName: string;
+  logoConfig?: LogoScreenConfig;
+  bibleTypography?: BibleTypographyConfig;
+  fallbackTheme?: WorshipTheme;
+  targetMonitorId?: string;
+  onClosePopup?: () => void;
+}
+
+/**
+ * PURE PROJECTOR OUTPUT CANVAS (LIVE COLUMN ONLY)
+ * Zero persistent operator UI during projection.
+ * Works identically inside:
+ *  - Native Tauri WebviewWindow (Windows HDMI Monitor 2 fullscreen)
+ *  - Zero-redirect Browser HDMI Popup (`about:blank` same-origin React root)
+ *  - Direct standalone route (`/?view=projector`)
+ */
+export function ProjectorOutputContent({
+  liveState,
+  churchName,
+  logoConfig,
+  bibleTypography,
+  fallbackTheme,
+  targetMonitorId = 'display-2',
+  onClosePopup,
+}: ProjectorOutputContentProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
+  const desktopMode = isTauriDesktop();
+
+  const [scale, setScale] = useState(() => {
+    const w = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
+    const h = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
+    return Math.max(0.2, Math.min(w / 1920, h / 1080));
+  });
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [cursorHidden, setCursorHidden] = useState(false);
+
+  const getHostEnv = useCallback(() => {
+    const doc = containerRef.current?.ownerDocument ?? document;
+    const win = doc.defaultView ?? window;
+    return { doc, win };
+  }, []);
+
+  const syncFullscreenState = useCallback(async () => {
+    const { doc } = getHostEnv();
+    if (desktopMode) {
+      const nativeFs = await isTauriOutputFullscreen('projector');
+      setIsFullscreen(nativeFs || Boolean(doc.fullscreenElement));
+    } else {
+      setIsFullscreen(Boolean(doc.fullscreenElement));
+    }
+  }, [desktopMode, getHostEnv]);
+
+  useEffect(() => {
+    const { doc, win } = getHostEnv();
+    doc.documentElement.style.backgroundColor = '#000000';
+    if (doc.body) {
+      doc.body.style.backgroundColor = '#000000';
+      doc.body.style.margin = '0';
+      doc.body.style.overflow = 'hidden';
+    }
+
+    const updateScale = () => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      const w = Math.round(rect?.width || win.innerWidth || doc.documentElement.clientWidth || 1280);
+      const h = Math.round(rect?.height || win.innerHeight || doc.documentElement.clientHeight || 720);
+      if (w > 0 && h > 0) {
+        setScale(Math.max(0.2, Math.min(w / 1920, h / 1080)));
+      }
+      void syncFullscreenState();
+    };
+
+    updateScale();
+    const rafId = win.requestAnimationFrame(updateScale);
+    win.addEventListener('resize', updateScale);
+    doc.addEventListener('fullscreenchange', updateScale);
+
+    let observer: ResizeObserver | null = null;
+    const RO = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver ?? ResizeObserver;
+    if (typeof RO === 'function' && containerRef.current) {
+      observer = new RO(() => updateScale());
+      observer.observe(containerRef.current);
+    }
+
+    idleTimerRef.current = win.setTimeout(() => {
+      setShowControls(false);
+    }, 3500);
+
+    return () => {
+      win.cancelAnimationFrame(rafId);
+      win.removeEventListener('resize', updateScale);
+      doc.removeEventListener('fullscreenchange', updateScale);
+      observer?.disconnect();
+      if (idleTimerRef.current) win.clearTimeout(idleTimerRef.current);
+    };
+  }, [getHostEnv, syncFullscreenState]);
+
+  const handleCloseProjector = useCallback(async () => {
+    const { doc, win } = getHostEnv();
+    if (doc.fullscreenElement) {
+      await doc.exitFullscreen?.().catch(() => {});
+    }
+    if (desktopMode) {
+      const closed = await closeTauriOutputWindow('projector');
+      if (!closed) {
+        win.close();
+      }
+      return;
+    }
+    if (onClosePopup) {
+      onClosePopup();
+    } else {
+      win.close();
+    }
+  }, [desktopMode, getHostEnv, onClosePopup]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const { doc, win } = getHostEnv();
+    if (desktopMode) {
+      const currentFs = await isTauriOutputFullscreen('projector');
+      const nextFs = await setTauriOutputFullscreen('projector', !currentFs);
+      setIsFullscreen(nextFs);
+      return;
+    }
+
+    if (!doc.fullscreenElement) {
+      // Try Chrome/Edge multi-screen fullscreen onto external HDMI monitor
+      let targetScreen: unknown = undefined;
+      try {
+        let list = await requestBrowserScreenDetails(win, true);
+        if (list.length === 0 && win.opener && !win.opener.closed) {
+          list = await requestBrowserScreenDetails(win.opener, false);
+        }
+        if (list.length === 0) {
+          list = getCachedBrowserScreens();
+        }
+        if (list.length > 1) {
+          const picked =
+            targetMonitorId === 'display-1'
+              ? list.find((s) => s.isPrimary) ?? list[0]
+              : list.find((s) => !s.isPrimary);
+          if (picked) {
+            targetScreen = picked;
+            try {
+              win.moveTo(picked.availLeft ?? picked.left ?? 0, picked.availTop ?? picked.top ?? 0);
+              win.resizeTo(picked.availWidth || picked.width || 1920, picked.availHeight || picked.height || 1080);
+            } catch {
+              // Ignore if browser restricts moveTo
+            }
+          }
+        }
+      } catch {
+        // Fallback to standard fullscreen on the monitor where this window currently sits
+      }
+
+      const el = containerRef.current ?? doc.documentElement;
+      if (targetScreen) {
+        await (el as HTMLElement & { requestFullscreen: (opts?: unknown) => Promise<void> })
+          .requestFullscreen({ screen: targetScreen })
+          .catch(() => el.requestFullscreen?.().catch(() => {}));
+      } else {
+        await el.requestFullscreen?.().catch(() => {});
+      }
+    } else {
+      await doc.exitFullscreen?.().catch(() => {});
+    }
+  }, [desktopMode, getHostEnv, targetMonitorId]);
+
+  useEffect(() => {
+    const { doc, win } = getHostEnv();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'f' || e.key === 'F' || e.key === 'F11') {
+        e.preventDefault();
+        void handleToggleFullscreen();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'w' || e.key === 'W')) {
+        e.preventDefault();
+        void handleCloseProjector();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (desktopMode) {
+          void (async () => {
+            const currentFs = await isTauriOutputFullscreen('projector');
+            if (currentFs) {
+              await setTauriOutputFullscreen('projector', false);
+              setIsFullscreen(false);
+              setShowControls(true);
+              setCursorHidden(false);
+            } else {
+              await handleCloseProjector();
+            }
+          })();
+        } else if (doc.fullscreenElement) {
+          void doc.exitFullscreen?.().catch(() => {});
+        } else {
+          void handleCloseProjector();
+        }
+      }
+    };
+    win.addEventListener('keydown', onKeyDown);
+    return () => win.removeEventListener('keydown', onKeyDown);
+  }, [desktopMode, getHostEnv, handleCloseProjector, handleToggleFullscreen]);
+
+  const handleMouseMove = () => {
+    const { doc, win } = getHostEnv();
+    setCursorHidden(false);
+    setShowControls(true);
+    if (idleTimerRef.current) win.clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = win.setTimeout(() => {
+      setShowControls(false);
+      if (isFullscreen || doc.fullscreenElement) {
+        setCursorHidden(true);
+      }
+    }, 2400);
+  };
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || liveState.activeMediaType !== 'audio' || !liveState.activeMediaUrl) return;
+    el.volume = Math.min(1, Math.max(0, liveState.mediaVolume));
+    if (liveState.mediaIsPlaying) {
+      void el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [liveState.activeMediaType, liveState.activeMediaUrl, liveState.mediaIsPlaying, liveState.mediaVolume]);
+
+  const currentSlide = liveState.item?.slides?.[liveState.slideIndex] ?? null;
+  const nextSlide = liveState.item?.slides?.[liveState.slideIndex + 1] ?? null;
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseMove={handleMouseMove}
+      onDoubleClick={() => void handleToggleFullscreen()}
+      className={`relative w-screen h-screen bg-black overflow-hidden select-none ${
+        cursorHidden ? 'cursor-none' : 'cursor-default'
+      }`}
+    >
+      {liveState.activeMediaType === 'audio' && liveState.activeMediaUrl && (
+        <audio ref={audioRef} src={liveState.activeMediaUrl} loop />
+      )}
+
+      <SlideCanvas
+        slide={currentSlide}
+        peerSlides={liveState.item?.slides}
+        nextSlideText={nextSlide?.text ?? null}
+        fallbackBackgroundUrl={liveState.item ? liveState.item.backgroundUrl : fallbackTheme?.backgroundUrl}
+        fallbackBackgroundType={liveState.item ? liveState.item.backgroundType : fallbackTheme?.backgroundType}
+        fallbackMotionPreset={liveState.item ? liveState.item.motionPreset : fallbackTheme?.motionPreset}
+        fallbackCustomMotionPalette={liveState.item ? liveState.item.customMotionPalette : fallbackTheme?.customMotionPalette}
+        fallbackBackgroundColor={liveState.item ? liveState.item.backgroundColor : fallbackTheme?.backgroundColor}
+        typography={liveState.typography}
+        bibleTypography={bibleTypography}
+        logoConfig={logoConfig}
+        isBlackScreen={liveState.isBlackScreen}
+        isClearScreen={liveState.isClearScreen}
+        isLogoScreen={liveState.isLogoScreen}
+        churchName={churchName}
+        isEmergencyScreen={liveState.isEmergencyScreen}
+        emergencyMessage={liveState.emergencyMessage}
+        alertMessage={liveState.alertMessage}
+        alertVisible={liveState.alertVisible}
+        activeMediaUrl={liveState.activeMediaUrl}
+        activeMediaType={liveState.activeMediaType}
+        youtubeVideoId={liveState.youtubeVideoId}
+        activeMediaSeekSec={liveState.activeMediaSeekSec}
+        activeMediaSeekNonce={liveState.activeMediaSeekNonce}
+        activeMediaRate={liveState.activeMediaRate}
+        activeMediaLoop={liveState.activeMediaLoop}
+        mediaIsPlaying={liveState.mediaIsPlaying}
+        mediaVolume={liveState.mediaVolume}
+        scale={scale}
+      />
+
+      {showControls && (
+        <div
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="fixed top-4 right-4 z-50 flex items-center gap-2 rounded-xl bg-black/88 border border-white/15 p-1.5 shadow-2xl"
+        >
+          <button
+            type="button"
+            onClick={() => void handleToggleFullscreen()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white hover:bg-white/15 transition-colors cursor-pointer"
+            title="Kirim Layar Penuh ke Monitor HDMI (F11 / Klik Ganda)"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : !desktopMode ? (
+              <Monitor className="h-3.5 w-3.5 text-cyan-400" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {isFullscreen
+                ? 'Keluar Layar Penuh (F11)'
+                : desktopMode
+                ? 'Layar Penuh (F11)'
+                : 'Layar Penuh HDMI (F11)'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCloseProjector()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+            title="Tutup Live Output (Proyektor) (ESC)"
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>Tutup Live Output</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ProjectorOutputView() {
+  const { liveState, settings, defaultTheme } = useWorshipStore();
+  return (
+    <ProjectorOutputContent
+      liveState={liveState}
+      churchName={settings.logo?.title || settings.general.churchName}
+      logoConfig={settings.logo}
+      bibleTypography={settings.bibleTypography}
+      fallbackTheme={defaultTheme}
+      targetMonitorId={settings.display.projectorMonitorId}
+    />
+  );
+}

@@ -1,0 +1,231 @@
+import { useEffect, useState } from 'react';
+
+const DB_NAME = 'gendev_worshipme_media_blobs_v1';
+const DB_VERSION = 1;
+const STORE_NAME = 'blobs';
+
+export const IDB_MEDIA_PREFIX = 'idb://';
+
+interface StoredBlobRecord {
+  id: string;
+  blob: Blob;
+  mimeType: string;
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
+const resolvedObjectUrlCache = new Map<string, string>();
+const inflightResolves = new Map<string, Promise<string | null>>();
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open media IndexedDB'));
+  });
+}
+
+export function isPersistentMediaRef(url?: string | null): url is string {
+  return typeof url === 'string' && url.startsWith(IDB_MEDIA_PREFIX);
+}
+
+export function extractPersistentMediaId(url: string): string {
+  return url.slice(IDB_MEDIA_PREFIX.length);
+}
+
+export function makePersistentMediaRef(id: string): string {
+  return `${IDB_MEDIA_PREFIX}${id}`;
+}
+
+export function base64ToBlob(base64OrDataUrl: string, fallbackMime = 'application/octet-stream'): Blob {
+  let mime = fallbackMime;
+  let b64 = base64OrDataUrl;
+  const match = base64OrDataUrl.match(/^data:([^;]+);base64,(.*)$/s);
+  if (match) {
+    mime = match[1] || fallbackMime;
+    b64 = match[2] || '';
+  }
+  const binary = atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+export async function savePersistentMediaBlob(
+  id: string,
+  blob: Blob,
+  name = 'media',
+  mimeType?: string
+): Promise<{ ref: string; objectUrl: string; size: number }> {
+  const resolvedMime = mimeType || blob.type || 'application/octet-stream';
+  const ref = makePersistentMediaRef(id);
+  const objectUrl = URL.createObjectURL(blob);
+  resolvedObjectUrlCache.set(ref, objectUrl);
+
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const record: StoredBlobRecord = {
+        id,
+        blob,
+        mimeType: resolvedMime,
+        name,
+        size: blob.size,
+        createdAt: new Date().toISOString(),
+      };
+      store.put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed saving media blob'));
+    });
+  } catch {
+    // Still return cached objectUrl for current session even if storage fails
+  }
+
+  return { ref, objectUrl, size: blob.size };
+}
+
+export async function savePersistentMediaFromFile(
+  file: File,
+  customId?: string
+): Promise<{ id: string; ref: string; objectUrl: string; size: number }> {
+  const id = customId || `pm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const res = await savePersistentMediaBlob(id, file, file.name, file.type);
+  return { id, ...res };
+}
+
+export async function getPersistentMediaBlob(refOrId: string): Promise<Blob | null> {
+  const id = isPersistentMediaRef(refOrId) ? extractPersistentMediaId(refOrId) : refOrId;
+  try {
+    const db = await openMediaDb();
+    return await new Promise<Blob | null>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const rec = req.result as StoredBlobRecord | undefined;
+        resolve(rec?.blob ?? null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function resolvePersistentMediaUrl(url?: string | null): Promise<string | null> {
+  if (!url) return null;
+  if (!isPersistentMediaRef(url)) return url;
+  const cached = resolvedObjectUrlCache.get(url);
+  if (cached) return cached;
+
+  const existing = inflightResolves.get(url);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const blob = await getPersistentMediaBlob(url);
+    if (!blob) return null;
+    const objUrl = URL.createObjectURL(blob);
+    resolvedObjectUrlCache.set(url, objUrl);
+    return objUrl;
+  })();
+
+  inflightResolves.set(url, promise);
+  try {
+    return await promise;
+  } finally {
+    inflightResolves.delete(url);
+  }
+}
+
+export async function resolvePersistentMediaDataUrl(url?: string | null): Promise<string | null> {
+  if (!url) return null;
+  if (!isPersistentMediaRef(url)) return url;
+  const blob = await getPersistentMediaBlob(url);
+  if (!blob) return null;
+  return await new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function deletePersistentMediaBlob(refOrId: string): Promise<void> {
+  const id = isPersistentMediaRef(refOrId) ? extractPersistentMediaId(refOrId) : refOrId;
+  const ref = makePersistentMediaRef(id);
+  const cached = resolvedObjectUrlCache.get(ref);
+  if (cached) {
+    try {
+      URL.revokeObjectURL(cached);
+    } catch {
+      // Ignore revoke error
+    }
+    resolvedObjectUrlCache.delete(ref);
+  }
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore deletion error
+  }
+}
+
+export function getCachedResolvedMediaUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (!isPersistentMediaRef(url)) return url;
+  return resolvedObjectUrlCache.get(url);
+}
+
+/**
+ * React hook that resolves an `idb://...` persistent media URL into a playable/displayable ObjectURL.
+ * Regular URLs (http, /, data:, blob:) pass through synchronously with zero delay.
+ */
+export function useResolvedMediaUrl(url?: string | null): string | undefined {
+  const [resolved, setResolved] = useState<string | undefined>(() => getCachedResolvedMediaUrl(url));
+
+  useEffect(() => {
+    if (!url) {
+      setResolved(undefined);
+      return;
+    }
+    if (!isPersistentMediaRef(url)) {
+      setResolved(url);
+      return;
+    }
+    const cached = resolvedObjectUrlCache.get(url);
+    if (cached) {
+      setResolved(cached);
+      return;
+    }
+    let active = true;
+    void resolvePersistentMediaUrl(url).then((next) => {
+      if (active) setResolved(next ?? undefined);
+    });
+    return () => {
+      active = false;
+    };
+  }, [url]);
+
+  return resolved;
+}

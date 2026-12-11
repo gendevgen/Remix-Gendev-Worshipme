@@ -1,0 +1,174 @@
+name: Build & Release Windows Desktop (Tauri 2)
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-web-and-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg for media transcoding tests
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Run Vitest unit & integration suite
+        run: npm test
+
+      - name: Build production frontend bundle
+        run: npm run build
+
+  build-windows-installer:
+    needs: verify-web-and-tests
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust stable toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Ensure Cargo.lock exists for caching
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src-tauri/Cargo.lock")) {
+            cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+          }
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: tauri-windows-msvc-v2
+          cache-on-failure: true
+
+      - name: Exclude workspace from Windows Defender scanning
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction Stop
+          } catch {
+            Write-Host "Skipping Defender exclusion: $($_.Exception.Message)"
+          }
+
+      - name: Install npm dependencies (Windows native bindings)
+        shell: pwsh
+        run: |
+          Remove-Item -Force -ErrorAction SilentlyContinue package-lock.json
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue node_modules
+          npm install --no-audit --no-fund --include=optional
+          if (-not (Test-Path "node_modules/@tauri-apps/cli-win32-x64-msvc")) {
+            $cliVersion = (node -p "require('./node_modules/@tauri-apps/cli/package.json').version").Trim()
+            Write-Host "Installing @tauri-apps/cli-win32-x64-msvc@$cliVersion explicitly..."
+            npm install --no-save --no-audit --no-fund "@tauri-apps/cli-win32-x64-msvc@$cliVersion"
+          }
+          npx --no-install tauri --version
+
+      - name: Verify Rust Tauri compilation
+        shell: pwsh
+        run: cargo check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+
+      - name: Build Windows Release (.exe & NSIS Installer) and Debug (.exe)
+        shell: pwsh
+        env:
+          RUST_BACKTRACE: '1'
+        run: |
+          New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
+
+          Write-Host "=== 1. Building Release EXE + NSIS Installer ==="
+          npx --no-install tauri build --ci --target x86_64-pc-windows-msvc --bundles nsis
+
+          $nsisSetup = Get-ChildItem -Path "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $nsisSetup) { throw "Release NSIS setup .exe was not generated." }
+          $releaseExe = Get-Item -Path "src-tauri/target/x86_64-pc-windows-msvc/release/gendev-worshipme.exe" -ErrorAction SilentlyContinue
+          if (-not $releaseExe) { throw "Release standalone gendev-worshipme.exe was not generated." }
+
+          Copy-Item -Force $nsisSetup.FullName "release-out/GENDEV-WORSHIPME_1.0.0_x64-release-setup.exe"
+          Copy-Item -Force $releaseExe.FullName "release-out/gendev-worshipme-release.exe"
+
+          Write-Host "=== 2. Building Debug EXE (with DevTools) ==="
+          npx --no-install tauri build --ci --debug --target x86_64-pc-windows-msvc --no-bundle
+
+          $debugExe = Get-Item -Path "src-tauri/target/x86_64-pc-windows-msvc/debug/gendev-worshipme.exe" -ErrorAction SilentlyContinue
+          if (-not $debugExe) { throw "Debug standalone gendev-worshipme.exe was not generated." }
+
+          Copy-Item -Force $debugExe.FullName "release-out/gendev-worshipme-debug.exe"
+
+          Write-Host "=== Final Release & Debug EXE Assets ==="
+          Get-ChildItem -Path "release-out/*.exe" | ForEach-Object {
+            Write-Host " - $($_.Name) ($([Math]::Round($_.Length / 1MB, 2)) MB)"
+          }
+
+      - name: Upload Windows Release & Debug Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gendev-worshipme-windows-x64-release-and-debug
+          path: release-out/*.exe
+          if-no-files-found: error
+
+      - name: Publish Stable GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          draft: false
+          prerelease: false
+          make_latest: 'true'
+          overwrite_files: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-out/*.exe
+
+      - name: Publish Windows Release & Debug EXE (on main/master push or manual dispatch)
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: windows-preview
+          name: GENDEV WORSHIPME — Windows Desktop (Release & Debug EXE)
+          body: |
+            Build otomatis terbaru untuk aplikasi desktop Windows GENDEV WORSHIPME:
+            - `GENDEV-WORSHIPME_1.0.0_x64-release-setup.exe` — Installer Windows Release (direkomendasikan)
+            - `gendev-worshipme-release.exe` — Executable portabel versi Release
+            - `gendev-worshipme-debug.exe` — Executable versi Debug (dengan DevTools aktif untuk diagnosa)
+
+            Semua fitur sudah termasuk: EasyWorship 3-Kolom + Live Output Proyektor HDMI + Pemutar Video Folder & YouTube Video-Only + Alkitab TB 66 Kitab + Chatbot AI.
+          draft: false
+          prerelease: false
+          make_latest: 'true'
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: release-out/*.exe
