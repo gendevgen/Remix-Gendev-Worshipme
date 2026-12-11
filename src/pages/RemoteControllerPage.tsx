@@ -33,38 +33,53 @@ export function RemoteControllerPage() {
       ? `http://${info.lanIps[0]}:${info.port}/?view=remote`
       : `${window.location.origin}/?view=remote`;
 
+  const primaryStageLanUrl =
+    info && info.lanIps.length > 0
+      ? `http://${info.lanIps[0]}:${info.port}/?view=stage`
+      : `${window.location.origin}/?view=stage`;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 gw-glass-panel rounded-2xl px-5 py-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-white">
-            Remote Worship Controller (LAN Wi-Fi)
+            Remote &amp; Stage Display (LAN Wi-Fi)
           </h1>
           <p className="text-xs text-violet-200/75 mt-0.5">
-            Kendalikan slide, Take Live, Black/Clear Screen, media, dan volume dari Android/Tablet di jaringan Wi-Fi lokal tanpa internet
+            Kendalikan dengan remote atau tampilkan Stage Display murni di HP/Tablet lain di jaringan Wi-Fi lokal
           </p>
         </div>
 
-        <a
-          href="/?view=remote"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 h-9 px-4 rounded-full gw-btn-live text-white text-sm font-medium whitespace-nowrap transition-all"
-        >
-          <Smartphone className="h-4 w-4" /> Buka Tampilan Remote
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+        <div className="flex items-center gap-2">
+          <a
+            href="/?view=remote"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-full gw-btn-live text-white text-sm font-medium whitespace-nowrap transition-all"
+          >
+            <Smartphone className="h-4 w-4" /> Buka Remote
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href="/?view=stage"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium whitespace-nowrap transition-all"
+          >
+            <ExternalLink className="h-4 w-4" /> Buka Stage Display HP
+          </a>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Pairing & QR */}
-        <Card className="lg:col-span-5">
+        <Card className="lg:col-span-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-violet-300" /> Kode Pairing &amp; Koneksi LAN
+              <ShieldCheck className="h-5 w-5 text-violet-300" /> Kode Pairing &amp; Remote HP
             </CardTitle>
             <CardDescription>
-              Hanya perangkat dengan kode pairing yang dapat mengontrol presentasi
+              Kendalikan slide dari HP/Tablet menggunakan kode pairing 6 digit
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -92,12 +107,53 @@ export function RemoteControllerPage() {
               </div>
               <div className="space-y-1.5 min-w-0">
                 <p className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <Wifi className="h-3.5 w-3.5 text-emerald-400" /> Alamat Server LAN Lokal
+                  <Wifi className="h-3.5 w-3.5 text-emerald-400" /> URL Remote LAN HP
                 </p>
                 <p className="text-xs font-mono text-violet-200 break-all">{primaryLanUrl}</p>
-                <p className="text-[11px] text-violet-200/70">
-                  Mode Keamanan: {info?.bindLocalOnly ? 'Hanya Jaringan Lokal (LAN Terbatas)' : 'Terbuka'}
+                <a
+                  href="/?view=remote"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-violet-300 hover:underline text-[11px] inline-flex items-center gap-1 pt-1"
+                >
+                  Buka Remote <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Stage View LAN (Pure Viewer without remote buttons) */}
+        <Card className="lg:col-span-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ExternalLink className="h-5 w-5 text-cyan-300" /> Stage Display LAN (Tampilan Lirik HP)
+            </CardTitle>
+            <CardDescription>
+              Scan QR code dengan HP/Tablet di panggung untuk menampilkan lirik live persis seperti Stage (tanpa tombol remote)
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl bg-[#0D0822]/85 border border-violet-400/20 p-4 h-full min-h-[220px] justify-center">
+              <div className="bg-white p-2 rounded-xl shrink-0">
+                <QRCodeSVG value={`${window.location.origin}/?view=stage`} size={130} />
+              </div>
+              <div className="space-y-2 min-w-0">
+                <p className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <Wifi className="h-3.5 w-3.5 text-cyan-400" /> URL Stage Display LAN
                 </p>
+                <p className="text-xs font-mono text-cyan-200 break-all">{primaryStageLanUrl}</p>
+                <p className="text-[11px] text-violet-200/75 leading-relaxed">
+                  Buka alamat ini di browser HP/Tablet mana saja yang terhubung ke Wi-Fi yang sama. Layar akan langsung menampilkan lirik live secara real-time.
+                </p>
+                <a
+                  href="/?view=stage"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/30 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-600/50 text-xs font-semibold transition-colors mt-2"
+                >
+                  Buka Stage Display <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </div>
           </CardContent>

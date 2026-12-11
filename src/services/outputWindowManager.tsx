@@ -570,6 +570,25 @@ export async function openOutputWindow(
     initialBounds.matchedScreen && !initialBounds.matchedScreen.isPrimary
   );
 
+  if (kind === 'stage') {
+    const stageTab = window.open('/?view=stage', '_blank');
+    if (!stageTab) {
+      return {
+        ok: false,
+        isOpen: false,
+        blocked: true,
+        message: 'Browser memblokir pop-up Stage Display. Izinkan pop-up pada browser Anda.',
+      };
+    }
+    activePopups.stage = stageTab;
+    emitStatusSnapshot();
+    return {
+      ok: true,
+      isOpen: true,
+      message: 'Stage Display dibuka di tab baru.',
+    };
+  }
+
   // Never open a new browser tab or floating window over the laptop screen when no dedicated secondary
   // screen is granted; toggle the live output state directly in-place.
   if (!hasDedicatedSecondaryScreen) {
@@ -650,10 +669,7 @@ export async function openOutputWindow(
 
   activePopups[kind] = popup;
 
-  const title =
-    kind === 'stage'
-      ? 'GENDEV WORSHIPME — Stage Display'
-      : 'GENDEV WORSHIPME — Live Output (Proyektor)';
+  const title = 'GENDEV WORSHIPME — Live Output (Proyektor)';
 
   try {
     const pDoc = popup.document;
@@ -762,10 +778,7 @@ export async function openOutputWindow(
     initialBounds.matchedScreen && !initialBounds.matchedScreen.isPrimary
   );
 
-  let message =
-    kind === 'stage'
-      ? 'Stage Display dibuka di jendela monitor terpisah.'
-      : 'Live Output (Proyektor) dibuka di monitor HDMI.';
+  let message = 'Live Output (Proyektor) dibuka di monitor HDMI.';
 
   if (kind === 'projector') {
     if (hasConfirmedSecondary) {
