@@ -200,327 +200,339 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* TOP STUDIO HEADER */}
-      <header className="relative z-30 h-14 shrink-0 px-3 sm:px-4 border-b border-violet-400/20 bg-[#100A26]/94 flex items-center justify-between gap-2">
+            <header className="relative z-30 h-[52px] shrink-0 px-2 sm:px-3 border-b border-violet-400/20 bg-[#0E0922]/96 backdrop-blur-xl flex items-center justify-between gap-1 overflow-x-hidden">
         {/* Left: Brand Emblem + Subtitle */}
         <button
           type="button"
           onClick={() => setActivePage('easyworship')}
-          className="flex items-center gap-2 text-left shrink-0 group cursor-pointer"
+          className="flex items-center gap-2 text-left shrink-0 group cursor-pointer pr-1"
         >
-          <span className="h-8 w-8 rounded-xl bg-gradient-to-br from-violet-500 via-purple-600 to-indigo-700 border border-violet-300/45 shadow-[0_0_18px_rgba(139,92,246,0.55)] flex items-center justify-center group-hover:scale-105 transition-transform">
-            <svg viewBox="0 0 24 24" className="h-4 w-4 text-white drop-shadow" fill="currentColor" aria-hidden="true">
+          <span className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-500 via-purple-600 to-indigo-700 border border-violet-300/45 shadow-[0_0_14px_rgba(139,92,246,0.55)] flex items-center justify-center group-hover:scale-105 transition-transform">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-white drop-shadow" fill="currentColor" aria-hidden="true">
               <path d="M10.5 2h3v6.5H20v3h-6.5V22h-3V11.5H4v-3h6.5V2z" />
             </svg>
           </span>
-          <div className="leading-tight hidden lg:block">
-            <div className="font-display text-sm font-bold tracking-tight text-white whitespace-nowrap">
+          <div className="leading-tight hidden xl:block">
+            <div className="font-display text-xs font-bold tracking-tight text-white whitespace-nowrap">
               Gendev Worship
             </div>
-            <div className="text-[10px] font-medium tracking-wider text-violet-200/70 whitespace-nowrap">
-              Worship • Praise • Glory
+            <div className="text-[9px] font-medium tracking-wider text-violet-200/75 whitespace-nowrap">
+              Worship • Praise
             </div>
           </div>
         </button>
 
-        {/* Right: Single-Row Right-Aligned Symbol-Only Controls */}
-        <div className="ml-auto flex items-center justify-end gap-1 flex-nowrap overflow-x-auto no-scrollbar py-1">
-          {/* Navigation Symbols */}
-          <nav className="flex items-center gap-1 shrink-0" aria-label="Navigasi Utama">
-            {PRIMARY_NAV.map((item) => {
-              const Icon = item.icon;
-              const active = activePage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActivePage(item.id)}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  className={`inline-flex items-center justify-center h-8 w-8 rounded-xl shrink-0 transition-colors cursor-pointer ${
-                    active
-                      ? 'gw-pill-active text-white'
-                      : 'text-violet-100/75 hover:text-white hover:bg-violet-500/15 border border-transparent hover:border-violet-400/25'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                </button>
-              );
-            })}
-          </nav>
+        <span className="h-4 w-px bg-violet-400/25 mx-0.5 shrink-0" aria-hidden="true" />
 
-          <span className="h-5 w-px bg-violet-400/20 mx-0.5 shrink-0" aria-hidden="true" />
-
-          {/* Broadcast Screen & Console Control Symbols (moved from console bar) */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => void updateLive({ isLogoScreen: !liveState.isLogoScreen, isBlackScreen: false })}
-              title="Layar Logo Gereja (Pintasan: G)"
-              aria-label="Layar Logo Gereja (G)"
-              aria-pressed={liveState.isLogoScreen}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                liveState.isLogoScreen
-                  ? 'border-violet-300/60 bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => triggerConsoleAction('edit_logo')}
-              title="Edit Teks & Gambar Logo Gereja (G)"
-              aria-label="Edit Teks dan Gambar Layar Logo"
-              className="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20 shrink-0 transition-colors cursor-pointer"
-            >
-              <Edit3 className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void updateLive({ isBlackScreen: !liveState.isBlackScreen })}
-              title="Layar Hitam Total (Pintasan: B)"
-              aria-label="Layar Hitam Total (B)"
-              aria-pressed={liveState.isBlackScreen}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                liveState.isBlackScreen
-                  ? 'border-rose-300/60 bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <MonitorOff className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void updateLive({ isClearScreen: !liveState.isClearScreen })}
-              title="Bersihkan Teks Saja, Latar Tetap Tampil (Pintasan: C)"
-              aria-label="Bersihkan Teks Saja (C)"
-              aria-pressed={liveState.isClearScreen}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                liveState.isClearScreen
-                  ? 'border-amber-300/60 bg-amber-500 text-white shadow-[0_0_12px_rgba(245,158,11,0.45)]'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <EyeOff className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => triggerConsoleAction('toggle_alert')}
-              title={
-                liveState.alertVisible
-                  ? 'Live Alert: AKTIF — Klik untuk atur atau matikan Alert Proyektor'
-                  : 'Pesan Live Alert Proyektor (mis. Panggilan Parkir / Sekolah Minggu)'
-              }
-              aria-label="Pesan Live Alert Proyektor"
-              aria-pressed={liveState.alertVisible || consoleFlags.alertBarOpen}
-              className={`relative inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                liveState.alertVisible || consoleFlags.alertBarOpen
-                  ? 'border-amber-400/55 bg-amber-500/25 text-amber-200'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <Bell className="h-3.5 w-3.5 shrink-0" />
-              {liveState.alertVisible && (
-                <span
-                  className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.95)]"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void updateLive({ isLiveLocked: !liveState.isLiveLocked })}
-              title={
-                liveState.isLiveLocked
-                  ? 'Live Output Terkunci (Pintasan: L) — Klik untuk buka kunci'
-                  : 'Kunci Live agar tidak berubah tak sengaja (Pintasan: L)'
-              }
-              aria-label={liveState.isLiveLocked ? 'Buka Kunci Live (L)' : 'Kunci Live (L)'}
-              aria-pressed={liveState.isLiveLocked}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                liveState.isLiveLocked
-                  ? 'border-rose-300/60 bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              {liveState.isLiveLocked ? (
-                <Lock className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <Unlock className="h-3.5 w-3.5 shrink-0" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => triggerConsoleAction('toggle_youtube')}
-              title="Cari YouTube / Karaoke atau tempel link YouTube"
-              aria-label="Cari YouTube atau Karaoke"
-              aria-pressed={consoleFlags.ytOpen}
-              className={`relative inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                consoleFlags.ytOpen
-                  ? 'border-rose-400/60 bg-rose-600/25 text-rose-200'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-rose-400 hover:text-rose-200 hover:bg-rose-500/20'
-              }`}
-            >
-              <Youtube className="h-4 w-4 shrink-0" />
-              {consoleFlags.ytHasResults && (
-                <span
-                  className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.95)]"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => triggerConsoleAction('toggle_typo')}
-              title="Tampilkan / Sembunyikan Pengaturan Gaya Teks & Font"
-              aria-label="Pengaturan Gaya Teks dan Font"
-              aria-pressed={consoleFlags.typoOpen}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                consoleFlags.typoOpen
-                  ? 'border-violet-300/60 bg-violet-600 text-white'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
-              }`}
-            >
-              <Sliders className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => triggerConsoleAction('open_hdmi')}
-              title="Pilih Output Monitor HDMI"
-              aria-label="Pilih Output Monitor HDMI"
-              className="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-violet-400/25 bg-[#19113A]/75 text-sky-400 hover:text-white hover:bg-sky-500/25 shrink-0 transition-colors cursor-pointer"
-            >
-              <Monitor className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await openOutputWindow('stage', {
-                  monitorId: settings.display.stageMonitorId || 'display-3',
-                  fullscreen: false,
-                });
-                notify(res.message);
-              }}
-              title="Buka Stage Display untuk Worship Leader"
-              aria-label="Buka Stage Display"
-              className="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20 shrink-0 transition-colors cursor-pointer"
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-            </button>
-          </div>
-
-          <span className="h-5 w-px bg-violet-400/20 mx-0.5 shrink-0" aria-hidden="true" />
-
-          {/* Status, Save, Auto Save & Refresh Symbols */}
-          <div className="flex items-center gap-1 shrink-0">
-            <span
-              role="status"
-              aria-label={wsConnected ? 'Siap Digunakan (Real-Time Aktif)' : 'Mode Offline Lokal Aktif'}
-              title={wsConnected ? 'Siap Digunakan — Sinkronisasi WebSocket Real-Time Aktif' : 'Mode Offline Lokal Aktif'}
-              className="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-emerald-400/25 bg-emerald-500/10 shrink-0"
-            >
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)] animate-pulse" />
-            </span>
-
-            <button
-              type="button"
-              disabled={savingAll}
-              onClick={() => void handleSaveAll()}
-              aria-label={savingAll ? 'Menyimpan semua data' : 'Simpan semua pengaturan, tema & jadwal'}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border border-violet-400/25 bg-[#19113A]/75 text-violet-100 hover:bg-violet-600 hover:text-white shrink-0 transition-colors cursor-pointer ${
-                savingAll ? 'opacity-60' : ''
-              }`}
-              title={
-                lastSavedAt
-                  ? `Simpan Semua (terakhir ${new Date(lastSavedAt).toLocaleTimeString('id-ID')})`
-                  : 'Simpan Semua Pengaturan, Tema, Gaya Teks & Jadwal'
-              }
-            >
-              <Save className={`h-3.5 w-3.5 shrink-0 ${savingAll ? 'animate-pulse' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={autoSaveEnabled}
-              aria-label={autoSaveEnabled ? 'Auto Save Aktif' : 'Auto Save Nonaktif'}
-              onClick={() => void setAutoSaveEnabled(!autoSaveEnabled)}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border shrink-0 transition-colors cursor-pointer ${
-                autoSaveEnabled
-                  ? 'border-emerald-400/40 bg-emerald-500/18 text-emerald-300 hover:bg-emerald-500/28'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-300/65 hover:text-white hover:bg-violet-500/20'
-              }`}
-              title={autoSaveEnabled ? 'Auto Save: AKTIF (klik untuk matikan)' : 'Auto Save: NONAKTIF (klik untuk aktifkan)'}
-            >
-              <Check className="h-3.5 w-3.5 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              disabled={refreshingAll}
-              onClick={() => void handleRefreshAll()}
-              className="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:bg-violet-500/20 hover:text-white shrink-0 transition-colors cursor-pointer"
-              title="Muat ulang seluruh data"
-              aria-label="Muat ulang seluruh data"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshingAll ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
-          <span className="h-5 w-px bg-violet-400/20 mx-0.5 shrink-0" aria-hidden="true" />
-
-          {/* Projector Output & Help Symbols */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleToggleProjector()}
-              aria-pressed={projectorOpen}
-              aria-label={projectorOpen ? 'Live Output Proyektor: ON' : 'Live Output Proyektor: OFF'}
-              className={`relative inline-flex items-center justify-center h-8 w-8 rounded-xl shrink-0 transition-all border cursor-pointer ${
-                projectorOpen
-                  ? 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-300/55 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]'
-                  : 'bg-[#1D1442]/85 hover:bg-[#271C59] border-violet-400/30 text-violet-100'
-              }`}
-              title={
-                projectorOpen
-                  ? 'Live Output (Proyektor): ON — Klik untuk matikan'
-                  : 'Live Output (Proyektor): OFF — Klik untuk nyalakan ke Proyektor HDMI'
-              }
-            >
-              <Tv2 className="h-3.5 w-3.5 shrink-0" />
-              <span
-                className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${
-                  projectorOpen
-                    ? 'bg-white shadow-[0_0_6px_rgba(255,255,255,0.95)]'
-                    : 'bg-violet-300/50'
+        {/* Default Navigation Symbols (Beranda, Media, Playlist, Chatbot AI, Pengaturan) */}
+        <nav className="flex items-center gap-0.5 shrink-0" aria-label="Navigasi Utama">
+          {PRIMARY_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActivePage(item.id)}
+                title={item.label}
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg shrink-0 transition-all cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-b from-violet-600 to-indigo-700 text-white font-semibold shadow-[0_2px_8px_rgba(109,40,217,0.45)] border border-violet-300/30'
+                    : 'text-violet-200/80 hover:text-white hover:bg-violet-500/15 border border-transparent hover:border-violet-400/20'
                 }`}
+              >
+                <Icon className="h-3 w-3 shrink-0" />
+                <span className="text-[8px] leading-none tracking-tight mt-0.5 opacity-90 truncate w-full text-center">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <span className="h-4 w-px bg-violet-400/25 mx-0.5 shrink-0" aria-hidden="true" />
+
+        {/* Operator Control & Action Buttons */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void updateLive({ isLogoScreen: !liveState.isLogoScreen, isBlackScreen: false })}
+            title="Layar Logo Gereja (Pintasan: G)"
+            aria-label="Layar Logo Gereja (G)"
+            aria-pressed={liveState.isLogoScreen}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              liveState.isLogoScreen
+                ? 'border-violet-300/60 bg-violet-600 text-white shadow-[0_0_10px_rgba(139,92,246,0.5)]'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
+            }`}
+          >
+            <Sparkles className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Logo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerConsoleAction('edit_logo')}
+            title="Edit Teks & Gambar Logo Gereja (G)"
+            aria-label="Edit Teks dan Gambar Layar Logo"
+            className="inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20 shrink-0 transition-colors cursor-pointer"
+          >
+            <Edit3 className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Set Logo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void updateLive({ isBlackScreen: !liveState.isBlackScreen })}
+            title="Layar Hitam Total (Pintasan: B)"
+            aria-label="Layar Hitam Total (B)"
+            aria-pressed={liveState.isBlackScreen}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              liveState.isBlackScreen
+                ? 'border-rose-300/60 bg-rose-600 text-white shadow-[0_0_10px_rgba(244,63,94,0.45)]'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
+            }`}
+          >
+            <MonitorOff className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Black</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void updateLive({ isClearScreen: !liveState.isClearScreen })}
+            title="Bersihkan Teks Saja, Latar Tetap Tampil (Pintasan: C)"
+            aria-label="Bersihkan Teks Saja (C)"
+            aria-pressed={liveState.isClearScreen}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              liveState.isClearScreen
+                ? 'border-amber-300/60 bg-amber-500 text-white shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
+            }`}
+          >
+            <EyeOff className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Clear</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerConsoleAction('toggle_alert')}
+            title={
+              liveState.alertVisible
+                ? 'Live Alert: AKTIF — Klik untuk atur atau matikan Alert Proyektor'
+                : 'Pesan Live Alert Proyektor (mis. Panggilan Parkir / Sekolah Minggu)'
+            }
+            aria-label="Pesan Live Alert Proyektor"
+            aria-pressed={liveState.alertVisible || consoleFlags.alertBarOpen}
+            className={`relative inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              liveState.alertVisible || consoleFlags.alertBarOpen
+                ? 'border-amber-400/55 bg-amber-500/25 text-amber-200'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
+            }`}
+          >
+            <Bell className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Alert</span>
+            {liveState.alertVisible && (
+              <span
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.95)]"
                 aria-hidden="true"
               />
-            </button>
+            )}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setActivePage('help')}
-              className={`inline-flex items-center justify-center h-8 w-8 rounded-xl border transition-colors shrink-0 cursor-pointer ${
-                activePage === 'help'
-                  ? 'gw-pill-active text-white'
-                  : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:bg-violet-500/20 hover:text-white'
+          <button
+            type="button"
+            onClick={() => void updateLive({ isLiveLocked: !liveState.isLiveLocked })}
+            title={
+              liveState.isLiveLocked
+                ? 'Live Output Terkunci (Pintasan: L) — Klik untuk buka kunci'
+                : 'Kunci Live agar tidak berubah tak sengaja (Pintasan: L)'
+            }
+            aria-label={liveState.isLiveLocked ? 'Buka Kunci Live (L)' : 'Kunci Live (L)'}
+            aria-pressed={liveState.isLiveLocked}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              liveState.isLiveLocked
+                ? 'border-rose-300/60 bg-rose-600 text-white shadow-[0_0_10px_rgba(244,63,94,0.45)]'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
+            }`}
+          >
+            {liveState.isLiveLocked ? (
+              <Lock className="h-3 w-3 shrink-0" />
+            ) : (
+              <Unlock className="h-3 w-3 shrink-0" />
+            )}
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">
+              {liveState.isLiveLocked ? 'Locked' : 'Lock'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerConsoleAction('toggle_youtube')}
+            title="Cari YouTube / Karaoke atau tempel link YouTube"
+            aria-label="Cari YouTube atau Karaoke"
+            aria-pressed={consoleFlags.ytOpen}
+            className={`relative inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              consoleFlags.ytOpen
+                ? 'border-rose-400/60 bg-rose-600/25 text-rose-200'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-rose-400 hover:text-rose-200 hover:bg-rose-500/20'
+            }`}
+          >
+            <Youtube className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">YouTube</span>
+            {consoleFlags.ytHasResults && (
+              <span
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.95)]"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerConsoleAction('toggle_typo')}
+            title="Tampilkan / Sembunyikan Pengaturan Gaya Teks & Font"
+            aria-label="Pengaturan Gaya Teks dan Font"
+            aria-pressed={consoleFlags.typoOpen}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              consoleFlags.typoOpen
+                ? 'border-violet-300/60 bg-violet-600 text-white'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20'
+            }`}
+          >
+            <Sliders className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Gaya Teks</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerConsoleAction('open_hdmi')}
+            title="Pilih Output Monitor HDMI"
+            aria-label="Pilih Output Monitor HDMI"
+            className="inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border border-violet-400/25 bg-[#19113A]/75 text-sky-400 hover:text-white hover:bg-sky-500/25 shrink-0 transition-colors cursor-pointer"
+          >
+            <Monitor className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 text-sky-300 truncate w-full text-center">HDMI</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await openOutputWindow('stage', {
+                monitorId: settings.display.stageMonitorId || 'display-3',
+                fullscreen: false,
+              });
+              notify(res.message);
+            }}
+            title="Buka Stage Display untuk Worship Leader"
+            aria-label="Buka Stage Display"
+            className="inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:text-white hover:bg-violet-500/20 shrink-0 transition-colors cursor-pointer"
+          >
+            <ExternalLink className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Stage</span>
+          </button>
+
+          <span className="h-4 w-px bg-violet-400/20 mx-0.5 shrink-0" aria-hidden="true" />
+
+          <span
+            role="status"
+            aria-label={wsConnected ? 'Siap Digunakan (Real-Time Aktif)' : 'Mode Offline Lokal Aktif'}
+            title={wsConnected ? 'Siap Digunakan — Sinkronisasi WebSocket Real-Time Aktif' : 'Mode Offline Lokal Aktif'}
+            className="inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border border-emerald-400/25 bg-emerald-500/10 shrink-0 text-emerald-200"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] animate-pulse mb-1" />
+            <span className="text-[8px] leading-tight tracking-tight opacity-90 truncate w-full text-center">Status</span>
+          </span>
+
+          <button
+            type="button"
+            disabled={savingAll}
+            onClick={() => void handleSaveAll()}
+            aria-label={savingAll ? 'Menyimpan semua data' : 'Simpan semua pengaturan, tema & jadwal'}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border border-violet-400/25 bg-[#19113A]/75 text-violet-100 hover:bg-violet-600 hover:text-white shrink-0 transition-colors cursor-pointer ${
+              savingAll ? 'opacity-60' : ''
+            }`}
+            title={
+              lastSavedAt
+                ? `Simpan Semua (terakhir ${new Date(lastSavedAt).toLocaleTimeString('id-ID')})`
+                : 'Simpan Semua Pengaturan, Tema, Gaya Teks & Jadwal'
+            }
+          >
+            <Save className={`h-3 w-3 shrink-0 ${savingAll ? 'animate-pulse' : ''}`} />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Simpan</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={autoSaveEnabled}
+            aria-label={autoSaveEnabled ? 'Auto Save Aktif' : 'Auto Save Nonaktif'}
+            onClick={() => void setAutoSaveEnabled(!autoSaveEnabled)}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border shrink-0 transition-colors cursor-pointer ${
+              autoSaveEnabled
+                ? 'border-emerald-400/40 bg-emerald-500/18 text-emerald-300 hover:bg-emerald-500/28'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-300/65 hover:text-white hover:bg-violet-500/20'
+            }`}
+            title={autoSaveEnabled ? 'Auto Save: AKTIF (klik untuk matikan)' : 'Auto Save: NONAKTIF (klik untuk aktifkan)'}
+          >
+            <Check className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Auto</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={refreshingAll}
+            onClick={() => void handleRefreshAll()}
+            className="inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:bg-violet-500/20 hover:text-white shrink-0 transition-colors cursor-pointer"
+            title="Muat ulang seluruh data"
+            aria-label="Muat ulang seluruh data"
+          >
+            <RefreshCw className={`h-3 w-3 shrink-0 ${refreshingAll ? 'animate-spin' : ''}`} />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Refresh</span>
+          </button>
+
+          <span className="h-4 w-px bg-violet-400/20 mx-0.5 shrink-0" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => void handleToggleProjector()}
+            aria-pressed={projectorOpen}
+            aria-label={projectorOpen ? 'Live Output Proyektor: ON' : 'Live Output Proyektor: OFF'}
+            className={`relative inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg shrink-0 transition-all border cursor-pointer ${
+              projectorOpen
+                ? 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-300/55 text-white shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                : 'bg-[#1D1442]/85 hover:bg-[#271C59] border-violet-400/30 text-violet-100'
+            }`}
+            title={
+              projectorOpen
+                ? 'Live Output (Proyektor): ON — Klik untuk matikan'
+                : 'Live Output (Proyektor): OFF — Klik untuk nyalakan ke Proyektor HDMI'
+            }
+          >
+            <Tv2 className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Proyektor</span>
+            <span
+              className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${
+                projectorOpen
+                  ? 'bg-white shadow-[0_0_6px_rgba(255,255,255,0.95)]'
+                  : 'bg-violet-300/50'
               }`}
-              title="Panduan & Pintasan Keyboard"
-              aria-label="Panduan & Pintasan Keyboard"
-            >
-              <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-            </button>
-          </div>
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActivePage('help')}
+            className={`inline-flex flex-col items-center justify-center h-9 w-[46px] px-0.5 rounded-lg border transition-colors shrink-0 cursor-pointer ${
+              activePage === 'help'
+                ? 'gw-pill-active text-white'
+                : 'border-violet-400/25 bg-[#19113A]/75 text-violet-200 hover:bg-violet-500/20 hover:text-white'
+            }`}
+            title="Panduan & Pintasan Keyboard"
+            aria-label="Panduan & Pintasan Keyboard"
+          >
+            <HelpCircle className="h-3 w-3 shrink-0" />
+            <span className="text-[8px] leading-tight tracking-tight mt-0.5 opacity-90 truncate w-full text-center">Bantuan</span>
+          </button>
         </div>
       </header>
 
