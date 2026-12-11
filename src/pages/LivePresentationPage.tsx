@@ -775,7 +775,7 @@ export function LivePresentationPage() {
                 fallbackCustomMotionPalette={liveState.item?.customMotionPalette}
                 fallbackBackgroundColor={liveState.item?.backgroundColor}
                 typography={liveState.typography}
-                bibleTypography={settings.bibleTypography}
+                bibleTypography={liveState.bibleTypography ?? settings.bibleTypography}
                 isBlackScreen={liveState.isBlackScreen}
                 isClearScreen={liveState.isClearScreen}
                 isEmergencyScreen={liveState.isEmergencyScreen}

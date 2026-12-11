@@ -188,7 +188,11 @@ describe('Multi-Source Worship Lyrics Search & Offline Depmus Embedding', () => 
       const chatRes = await fetch(`${baseUrl}/api/ai/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'cari lirik lagu Allah itu baik', mode: 'lyrics' }),
+        body: JSON.stringify({
+          message: 'cari lirik lagu Allah itu baik',
+          mode: 'lyrics',
+          userEmail: 'tester@gmail.com',
+        }),
       });
       expect(chatRes.status).toBe(200);
       const chatJson = (await chatRes.json()) as {

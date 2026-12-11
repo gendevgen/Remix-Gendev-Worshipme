@@ -27,6 +27,7 @@ import type {
 import type { StorageFolderStat, StoragePathsInfo } from './platform';
 
 import { handleDesktopLocalRequest } from './desktopLocalBackend';
+import { getGoogleIdToken } from './googleAuth';
 import { isTauriDesktop } from './platform';
 
 function isStandaloneDesktopOrigin(): boolean {
@@ -37,10 +38,10 @@ function isStandaloneDesktopOrigin(): boolean {
   return isTauriDesktop() && hostname !== 'localhost' && hostname !== '127.0.0.1';
 }
 
-let useDesktopFallback = false;
+let desktopFallbackUntil = 0;
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  if (useDesktopFallback || isStandaloneDesktopOrigin()) {
+  if (isStandaloneDesktopOrigin() || Date.now() < desktopFallbackUntil) {
     return handleDesktopLocalRequest<T>(url, init);
   }
   try {
@@ -53,17 +54,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     });
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      useDesktopFallback = true;
+      desktopFallbackUntil = Date.now() + 8000;
       return handleDesktopLocalRequest<T>(url, init);
     }
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data?.error || `HTTP ${res.status}`);
     }
+    desktopFallbackUntil = 0;
     return data as T;
   } catch (err) {
     if (err instanceof TypeError) {
-      useDesktopFallback = true;
+      desktopFallbackUntil = Date.now() + 8000;
       return handleDesktopLocalRequest<T>(url, init);
     }
     throw err;
@@ -280,15 +282,164 @@ export const api = {
       body: JSON.stringify({ action, payload }),
     }),
 
-  // AI Creative Studio & Unified Chatbot AI
-  sendAiChat: (payload: {
+  // AI Creative Studio & Unified Chatbot AI (Mandatory Google Auth + Fast SSE Streaming)
+  sendAiChat: async (payload: {
     message: string;
     mode?: AiChatMode;
+    model?: string;
     versionId?: string;
     history?: Array<{ role: 'user' | 'assistant'; text: string }>;
     userEmail?: string;
     userName?: string;
-  }) => request<AiChatResponse>('/api/ai/chat', { method: 'POST', body: JSON.stringify(payload) }),
+  }) => {
+    const idToken = await getGoogleIdToken();
+    return request<AiChatResponse>('/api/ai/chat', {
+      method: 'POST',
+      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+  streamAiChat: async (
+    payload: {
+      message: string;
+      mode?: AiChatMode;
+      model?: string;
+      versionId?: string;
+      history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+      userEmail?: string;
+      userName?: string;
+    },
+    handlers: {
+      onMeta?: (meta: { intent: string; activeModel: string; accountEmail?: string }) => void;
+      onDelta?: (chunk: string) => void;
+      signal?: AbortSignal;
+    } = {}
+  ): Promise<AiChatResponse> => {
+    const startedAt = Date.now();
+    if (isStandaloneDesktopOrigin() || Date.now() < desktopFallbackUntil) {
+      const localResp = await handleDesktopLocalRequest<AiChatResponse>('/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return { ...localResp, latencyMs: localResp.latencyMs ?? Date.now() - startedAt };
+    }
+
+    const idToken = await getGoogleIdToken();
+    let res: Response;
+    try {
+      res = await fetch('/api/ai/chat/stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify(payload),
+        signal: handlers.signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      if (err instanceof TypeError) {
+        desktopFallbackUntil = Date.now() + 8000;
+        const localResp = await handleDesktopLocalRequest<AiChatResponse>('/api/ai/chat', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        return { ...localResp, latencyMs: localResp.latencyMs ?? Date.now() - startedAt };
+      }
+      throw err;
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok) {
+      if (contentType.includes('application/json')) {
+        const data = (await res.json()) as { error?: string };
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      if (contentType.includes('application/json')) {
+        return (await res.json()) as AiChatResponse;
+      }
+      desktopFallbackUntil = Date.now() + 8000;
+      return handleDesktopLocalRequest<AiChatResponse>('/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    }
+
+    desktopFallbackUntil = 0;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let streamedText = '';
+    let activeModel = payload.model || 'gemini-4-hydrogen';
+    let intent: AiChatResponse['intent'] = 'general';
+    let accountEmail = payload.userEmail;
+    let structuredResult: AiChatResponse | null = null;
+    let donePayload: Partial<AiChatResponse> | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+      for (const rawEvent of events) {
+        const dataLines = rawEvent
+          .split('\n')
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trim());
+        if (dataLines.length === 0) continue;
+        const jsonStr = dataLines.join('\n');
+        let evt: Record<string, unknown>;
+        try {
+          evt = JSON.parse(jsonStr) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        if (evt.type === 'meta') {
+          if (typeof evt.activeModel === 'string') activeModel = evt.activeModel;
+          if (typeof evt.intent === 'string') intent = evt.intent as AiChatResponse['intent'];
+          if (typeof evt.accountEmail === 'string') accountEmail = evt.accountEmail;
+          handlers.onMeta?.({ intent, activeModel, accountEmail });
+        } else if (evt.type === 'delta' && typeof evt.text === 'string') {
+          streamedText += evt.text;
+          handlers.onDelta?.(evt.text);
+        } else if (evt.type === 'result' && evt.data && typeof evt.data === 'object') {
+          structuredResult = evt.data as AiChatResponse;
+        } else if (evt.type === 'done') {
+          donePayload = evt as Partial<AiChatResponse>;
+        } else if (evt.type === 'error') {
+          throw new Error(String(evt.error || 'Gagal menerima respons dari Google Gemini.'));
+        }
+      }
+    }
+
+    if (structuredResult) {
+      return {
+        ...structuredResult,
+        latencyMs: structuredResult.latencyMs ?? donePayload?.latencyMs ?? Date.now() - startedAt,
+      };
+    }
+
+    return {
+      reply:
+        (typeof donePayload?.reply === 'string' && donePayload.reply) ||
+        streamedText.trim() ||
+        'Maaf, Google Gemini belum mengembalikan jawaban.',
+      intent: (donePayload?.intent as AiChatResponse['intent']) || intent,
+      offlineFallback: Boolean(donePayload?.offlineFallback),
+      activeModel: (typeof donePayload?.activeModel === 'string' && donePayload.activeModel) || activeModel,
+      accountEmail: (typeof donePayload?.accountEmail === 'string' && donePayload.accountEmail) || accountEmail,
+      latencyMs:
+        typeof donePayload?.latencyMs === 'number' ? donePayload.latencyMs : Date.now() - startedAt,
+    };
+  },
   getGeminiModels: () => request<GeminiModelsResponse>('/api/ai/models'),
   testGeminiConnection: (model?: string) =>
     request<import('@/src/types').GeminiConnectionTestResponse>('/api/ai/test-connection', {
@@ -497,11 +648,14 @@ export const api = {
       designNote: string;
       typography: Partial<TypographyConfig>;
     }>('/api/ai/refine-theme-typography', { method: 'POST', body: JSON.stringify(payload) }),
-  createThemeFromImage: (payload: AiThemeFromImagePayload) =>
-    request<AiThemeFromImageResponse>('/api/ai/theme-from-image', {
+  createThemeFromImage: async (payload: AiThemeFromImagePayload) => {
+    const idToken = await getGoogleIdToken();
+    return request<AiThemeFromImageResponse>('/api/ai/theme-from-image', {
       method: 'POST',
+      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
       body: JSON.stringify(payload),
-    }),
+    });
+  },
   runAiQuickCommand: (prompt: string) =>
     request<{
       offlineFallback: boolean;

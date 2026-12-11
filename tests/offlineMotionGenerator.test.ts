@@ -4,8 +4,10 @@ import {
   GLOW_ANIMATION_BLOCKLIST,
   GLOW_EFFECT_BLOCKLIST,
   GLOW_LAYOUT_BLOCKLIST,
+  OFFLINE_ARCHITECTURES,
 } from '../src/utils/offlineMotionGenerator';
 import { exportThemesPackToJson, parseImportedThemesJson } from '../src/utils/themePortability';
+import { BUILT_IN_WORSHIP_THEMES, buildKineticLyricLines } from '../src/utils/worshipThemes';
 
 describe('Offline Motion Theme Generator (Zero Glow)', () => {
   it('generates 4 distinct, glow-free motion themes by default in mixed architecture mode', () => {
@@ -76,5 +78,87 @@ describe('Offline Motion Theme Generator (Zero Glow)', () => {
     const parsed = parseImportedThemesJson(json);
     expect(parsed).toHaveLength(4);
     expect(parsed.map((t) => t.name)).toEqual(generated.map((t) => t.name));
+  });
+
+  it('guarantees zero duplicate fonts, animations, effects, layouts, or presets for every single architecture', () => {
+    for (const arch of OFFLINE_ARCHITECTURES) {
+      const list = generateOfflineMotionThemes({
+        architecture: arch.id,
+        mood: 'auto',
+        displayMode: 'double_line',
+        seed: 123456,
+        count: 4,
+      });
+
+      expect(list).toHaveLength(4);
+      expect(new Set(list.map((t) => t.typography.fontFamily)).size).toBe(4);
+      expect(new Set(list.map((t) => t.typography.textAnimation)).size).toBe(4);
+      expect(new Set(list.map((t) => t.typography.textEffect)).size).toBe(4);
+      expect(new Set(list.map((t) => t.typography.motionLyricStyle)).size).toBe(4);
+      expect(new Set(list.map((t) => t.motionPreset)).size).toBe(4);
+    }
+  });
+
+  it('includes the 3 new signature built-in styles with full portability and poster_hero_stack layout', () => {
+    const ids = new Set(BUILT_IN_WORSHIP_THEMES.map((t) => t.id));
+    expect(ids.has('theme-style-heavenly-script')).toBe(true);
+    expect(ids.has('theme-style-hadirat-poster')).toBe(true);
+    expect(ids.has('theme-style-twilight-brush')).toBe(true);
+
+    const newThemes = BUILT_IN_WORSHIP_THEMES.filter((t) =>
+      ['theme-style-heavenly-script', 'theme-style-hadirat-poster', 'theme-style-twilight-brush'].includes(t.id)
+    );
+    const roundTrip = parseImportedThemesJson(exportThemesPackToJson(newThemes));
+    expect(roundTrip).toHaveLength(3);
+    expect(roundTrip.map((t) => t.motionPreset)).toEqual([
+      'heavenly_gold_clouds',
+      'celestial_amber_clouds',
+      'twilight_magenta_sky',
+    ]);
+    expect(roundTrip.map((t) => t.typography.textEffect)).toEqual([
+      'script_celestial_ink',
+      'blockbuster_clean_stack',
+      'brush_swoosh_underline',
+    ]);
+
+    const stacked = buildKineticLyricLines(['MERASAKAN HADIRAT TUHAN'], 'poster_hero_stack');
+    expect(stacked).toEqual([
+      { text: 'MERASAKAN', role: 'lead' },
+      { text: 'HADIRAT', role: 'hero' },
+      { text: 'TUHAN', role: 'tail' },
+    ]);
+  });
+
+  it('embeds exactly 50 unique, 100% offline built-in worship themes with full JSON portability', () => {
+    expect(BUILT_IN_WORSHIP_THEMES).toHaveLength(50);
+
+    const uniqueIds = new Set(BUILT_IN_WORSHIP_THEMES.map((t) => t.id));
+    expect(uniqueIds.size).toBe(50);
+
+    for (const theme of BUILT_IN_WORSHIP_THEMES) {
+      expect(theme.isBuiltIn).toBe(true);
+      if (theme.backgroundUrl) {
+        expect(/^https?:\/\//i.test(theme.backgroundUrl)).toBe(false);
+      }
+    }
+
+    const roundTrip = parseImportedThemesJson(exportThemesPackToJson(BUILT_IN_WORSHIP_THEMES));
+    expect(roundTrip).toHaveLength(50);
+    expect(roundTrip.map((t) => t.motionPreset || 'none')).toEqual(
+      BUILT_IN_WORSHIP_THEMES.map((t) => t.motionPreset || 'none')
+    );
+    expect(roundTrip.map((t) => t.typography.textEffect || 'none')).toEqual(
+      BUILT_IN_WORSHIP_THEMES.map((t) => t.typography.textEffect || 'none')
+    );
+
+    const mag = buildKineticLyricLines(['KASIH SETIA-MU TAK BERUBAH'], 'magazine_spread');
+    expect(mag).toHaveLength(2);
+    expect(mag[0].role).toBe('lead');
+    expect(mag[1].role).toBe('hero');
+
+    const billboard = buildKineticLyricLines(['YESUS RAJA SEGALA RAJA'], 'concert_billboard');
+    expect(billboard).toHaveLength(2);
+    expect(billboard[0].role).toBe('hero');
+    expect(billboard[1].role).toBe('tail');
   });
 });

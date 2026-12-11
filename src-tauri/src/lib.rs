@@ -112,6 +112,10 @@ pub fn run() {
             commands::scan_storage_media_files,
             commands::read_storage_file_base64,
             commands::clear_storage_cache,
+            commands::start_google_browser_login,
+            commands::cancel_google_browser_login,
+            commands::get_saved_google_session,
+            commands::clear_saved_google_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GENDEV WORSHIPME desktop application");

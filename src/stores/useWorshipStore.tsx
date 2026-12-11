@@ -37,6 +37,16 @@ import {
 } from '@/src/services/platform';
 import { syncPopupOutputState } from '@/src/services/outputWindowManager';
 import {
+  buildPushPreviewStylePatch,
+  getOverrideSecondsRemaining,
+  isSafeLiveGuardActive,
+  LIVE_UNDO_MAX_HISTORY,
+  loadPersistedSafeLiveMode,
+  persistSafeLiveMode,
+  pushLiveUndoSnapshot,
+  SAFE_LIVE_DEFAULT_OVERRIDE_SEC,
+} from '@/src/utils/safeLiveGuard';
+import {
   checkHandlePermission,
   createMediaEntryFromFile,
   deleteStoredFolderHandle,
@@ -364,9 +374,22 @@ interface WorshipContextValue {
   sendItemDirectlyToLive: (item: PlaylistItem, slideIndex?: number) => Promise<void>;
   nextScheduleItemToLive: () => Promise<void>;
   prevScheduleItemToLive: () => Promise<void>;
-  updateLive: (patch: Partial<LiveState>) => Promise<void>;
+  updateLive: (patch: Partial<LiveState>, options?: { skipHistory?: boolean }) => Promise<void>;
   nextLiveSlide: () => Promise<void>;
   prevLiveSlide: () => Promise<void>;
+  safeLiveMode: boolean;
+  safeLiveGuardActive: boolean;
+  safeLiveOverrideSecondsLeft: number;
+  hasPendingSafeLiveChanges: boolean;
+  pendingSafeLiveSummary: string | null;
+  canUndoLive: boolean;
+  liveUndoCount: number;
+  setSafeLiveMode: (enabled: boolean) => void;
+  activateSafeLiveOverride: (durationSec?: number) => void;
+  cancelSafeLiveOverride: () => void;
+  markSafeLivePendingChange: (summary: string) => void;
+  pushPreviewStyleToLive: () => Promise<void>;
+  undoLive: () => Promise<void>;
   stageState: StageState;
   updateStage: (patch: Partial<StageState>) => Promise<void>;
   playlist: PlaylistItem[];
@@ -538,6 +561,9 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [playlist, setPlaylist] = useState<PlaylistItem[]>([]);
+  const playlistRef = useRef<PlaylistItem[]>(playlist);
+  playlistRef.current = playlist;
+  const liveRequestSeqRef = useRef(0);
   const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS_CLIENT);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState<number>(0);
@@ -555,9 +581,58 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  const [safeLiveMode, setSafeLiveModeState] = useState<boolean>(() => loadPersistedSafeLiveMode());
+  const [safeLiveOverrideUntil, setSafeLiveOverrideUntil] = useState<number | null>(null);
+  const [safeLiveOverrideSecondsLeft, setSafeLiveOverrideSecondsLeft] = useState<number>(0);
+  const [hasPendingSafeLiveChanges, setHasPendingSafeLiveChanges] = useState<boolean>(false);
+  const [pendingSafeLiveSummary, setPendingSafeLiveSummary] = useState<string | null>(null);
+  const [liveUndoStack, setLiveUndoStack] = useState<LiveState[]>([]);
+  const liveUndoStackRef = useRef<LiveState[]>([]);
+  const lastSafeNoticeAtRef = useRef<number>(0);
+
+  const safeLiveGuardActive = isSafeLiveGuardActive(safeLiveMode, safeLiveOverrideUntil);
+  const safeLiveGuardActiveRef = useRef<boolean>(safeLiveGuardActive);
+  safeLiveGuardActiveRef.current = safeLiveGuardActive;
+
   const notify = useCallback((msg: string) => {
     emitToastMessage(msg);
   }, []);
+
+  const notifySafeLiveHeld = useCallback(
+    (msg: string) => {
+      const now = Date.now();
+      if (now - lastSafeNoticeAtRef.current < 3200) return;
+      lastSafeNoticeAtRef.current = now;
+      notify(msg);
+    },
+    [notify]
+  );
+
+  const markSafeLivePendingChange = useCallback((summary: string) => {
+    setHasPendingSafeLiveChanges(true);
+    setPendingSafeLiveSummary(summary);
+  }, []);
+
+  useEffect(() => {
+    if (safeLiveOverrideUntil === null) {
+      setSafeLiveOverrideSecondsLeft(0);
+      return;
+    }
+    const tick = () => {
+      const rem = getOverrideSecondsRemaining(safeLiveOverrideUntil);
+      setSafeLiveOverrideSecondsLeft(rem);
+      if (rem <= 0) {
+        setSafeLiveOverrideUntil(null);
+        safeLiveGuardActiveRef.current = safeLiveMode;
+        if (safeLiveMode) {
+          notify('Waktu Edit Darurat habis — Mode Aman Ibadah kembali aktif otomatis.');
+        }
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [notify, safeLiveMode, safeLiveOverrideUntil]);
 
   const hydrateEntryMetadataAsync = useCallback((entries: LocalFolderMediaEntry[]) => {
     const queue = entries.slice(0, 80);
@@ -968,14 +1043,42 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           try {
             const data = JSON.parse(msg.data);
             if (data.event === 'state:init' && data.payload) {
-              if (data.payload.liveState) setLiveState(data.payload.liveState);
+              if (data.payload.liveState) {
+                setLiveState((prev) => {
+                  const incoming = data.payload.liveState as LiveState;
+                  const merged: LiveState = {
+                    ...incoming,
+                    bibleTypography:
+                      incoming.bibleTypography ??
+                      (safeLiveGuardActiveRef.current ? prev.bibleTypography : undefined) ??
+                      prev.bibleTypography,
+                  };
+                  liveStateRef.current = merged;
+                  return merged;
+                });
+              }
               if (data.payload.stageState) setStageState(data.payload.stageState);
-              if (Array.isArray(data.payload.playlist)) setPlaylist(data.payload.playlist);
+              if (Array.isArray(data.payload.playlist)) {
+                playlistRef.current = data.payload.playlist;
+                setPlaylist(data.payload.playlist);
+              }
             } else if (data.event === 'live:update' && data.payload) {
-              setLiveState(data.payload);
+              setLiveState((prev) => {
+                const incoming = data.payload as LiveState;
+                const merged: LiveState = {
+                  ...incoming,
+                  bibleTypography:
+                    incoming.bibleTypography ??
+                    (safeLiveGuardActiveRef.current ? prev.bibleTypography : undefined) ??
+                    prev.bibleTypography,
+                };
+                liveStateRef.current = merged;
+                return merged;
+              });
             } else if (data.event === 'stage:update' && data.payload) {
               setStageState(data.payload);
             } else if (data.event === 'playlist:update' && Array.isArray(data.payload)) {
+              playlistRef.current = data.payload;
               setPlaylist(data.payload);
             }
           } catch {
@@ -1109,10 +1212,12 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       const effectiveTyp: TypographyConfig = item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
         : normalizeStableTypography({ ...settings.typography });
+      const maxSlideIdx = Math.max(0, (item.slides?.length ?? 1) - 1);
+      const clampedSlideIndex = Math.min(maxSlideIdx, Math.max(0, Math.floor(Number(slideIndex) || 0)));
       setPreviewState((prev) => ({
         ...prev,
         item,
-        slideIndex,
+        slideIndex: clampedSlideIndex,
         progressiveStep: 0,
         typography: effectiveTyp,
       }));
@@ -1156,7 +1261,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateLive = useCallback(
-    async (patch: Partial<LiveState>) => {
+    async (patch: Partial<LiveState>, options?: { skipHistory?: boolean }) => {
       const prevSnapshot = liveStateRef.current;
       const isUnlockOnly =
         prevSnapshot.isLiveLocked &&
@@ -1168,28 +1273,183 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      if (!options?.skipHistory) {
+        const nextHistory = pushLiveUndoSnapshot(
+          liveUndoStackRef.current,
+          prevSnapshot,
+          patch,
+          LIVE_UNDO_MAX_HISTORY
+        );
+        if (nextHistory !== liveUndoStackRef.current) {
+          liveUndoStackRef.current = nextHistory;
+          setLiveUndoStack(nextHistory);
+        }
+      }
+
+      const reqSeq = ++liveRequestSeqRef.current;
+
       const optimistic: LiveState = {
         ...prevSnapshot,
         ...patch,
         updatedAt: new Date().toISOString(),
       };
+      liveStateRef.current = optimistic;
       setLiveState(optimistic);
       channelRef.current?.postMessage({ type: 'live:update', payload: optimistic });
       void syncTauriLiveState(optimistic);
 
       try {
         const updated = await api.updateLiveState(patch);
-        setLiveState(updated);
-        channelRef.current?.postMessage({ type: 'live:update', payload: updated });
-        void syncTauriLiveState(updated);
-        scheduleLiveStorageSync(updated);
+        // Ignore stale out-of-order HTTP responses when a newer Live transition has already fired
+        if (reqSeq !== liveRequestSeqRef.current) return;
+        const mergedUpdated: LiveState = {
+          ...updated,
+          bibleTypography:
+            'bibleTypography' in patch
+              ? patch.bibleTypography
+              : updated.bibleTypography ?? prevSnapshot.bibleTypography,
+        };
+        liveStateRef.current = mergedUpdated;
+        setLiveState(mergedUpdated);
+        channelRef.current?.postMessage({ type: 'live:update', payload: mergedUpdated });
+        void syncTauriLiveState(mergedUpdated);
+        scheduleLiveStorageSync(mergedUpdated);
       } catch (err) {
-        setLiveState(prevSnapshot);
+        if (reqSeq === liveRequestSeqRef.current) {
+          liveStateRef.current = prevSnapshot;
+          setLiveState(prevSnapshot);
+        }
         notify(err instanceof Error ? err.message : 'Gagal memperbarui Live Display');
       }
     },
     [notify, scheduleLiveStorageSync]
   );
+
+  const setSafeLiveMode = useCallback(
+    (enabled: boolean) => {
+      persistSafeLiveMode(enabled);
+      setSafeLiveModeState(enabled);
+      setSafeLiveOverrideUntil(null);
+      setSafeLiveOverrideSecondsLeft(0);
+      safeLiveGuardActiveRef.current = enabled;
+
+      if (enabled) {
+        // Clear any queued debounced typography live sync so nothing leaks to Live
+        if (pendingTypoPersistRef.current.livePatch) {
+          delete pendingTypoPersistRef.current.livePatch;
+        }
+        // Snapshot current Bible typography onto liveState so Bible styling is frozen on Live projector
+        const frozenBible = settingsRef.current.bibleTypography
+          ? { ...settingsRef.current.bibleTypography }
+          : { ...DEFAULT_BIBLE_TYPOGRAPHY };
+        const frozenLive: LiveState = {
+          ...liveStateRef.current,
+          bibleTypography: frozenBible,
+        };
+        liveStateRef.current = frozenLive;
+        setLiveState(frozenLive);
+        channelRef.current?.postMessage({ type: 'live:update', payload: frozenLive });
+        void syncTauriLiveState(frozenLive);
+        notify(
+          'Mode Aman Ibadah AKTIF — Pengaturan, font & tema hanya mengubah Preview. Navigasi slide Live tetap normal.'
+        );
+      } else {
+        setHasPendingSafeLiveChanges(false);
+        setPendingSafeLiveSummary(null);
+        notify('Mode Aman Ibadah dimatikan — Perubahan gaya & pengaturan kembali sinkron normal.');
+      }
+    },
+    [notify]
+  );
+
+  const activateSafeLiveOverride = useCallback(
+    (durationSec = SAFE_LIVE_DEFAULT_OVERRIDE_SEC) => {
+      const safeDur = Math.max(10, Math.min(300, Math.round(durationSec)));
+      const until = Date.now() + safeDur * 1000;
+      setSafeLiveOverrideUntil(until);
+      setSafeLiveOverrideSecondsLeft(safeDur);
+      safeLiveGuardActiveRef.current = false;
+      notify(
+        `Edit Darurat Live dibuka selama ${safeDur} detik. Mode Aman Ibadah akan terkunci otomatis setelah waktu habis.`
+      );
+    },
+    [notify]
+  );
+
+  const cancelSafeLiveOverride = useCallback(() => {
+    setSafeLiveOverrideUntil(null);
+    setSafeLiveOverrideSecondsLeft(0);
+    safeLiveGuardActiveRef.current = safeLiveMode;
+    if (safeLiveMode) {
+      const frozenBible = settingsRef.current.bibleTypography
+        ? { ...settingsRef.current.bibleTypography }
+        : { ...DEFAULT_BIBLE_TYPOGRAPHY };
+      const frozenLive: LiveState = {
+        ...liveStateRef.current,
+        bibleTypography: frozenBible,
+      };
+      liveStateRef.current = frozenLive;
+      setLiveState(frozenLive);
+      channelRef.current?.postMessage({ type: 'live:update', payload: frozenLive });
+      void syncTauriLiveState(frozenLive);
+      notify('Mode Aman Ibadah dikunci kembali.');
+    }
+  }, [notify, safeLiveMode]);
+
+  const pushPreviewStyleToLive = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+      return;
+    }
+    const patch = buildPushPreviewStylePatch(
+      previewState,
+      liveStateRef.current,
+      settingsRef.current
+    );
+    await updateLive(patch);
+    setHasPendingSafeLiveChanges(false);
+    setPendingSafeLiveSummary(null);
+    notify('Gaya & tampilan Preview berhasil dikirim ke Live Proyektor.');
+  }, [notify, previewState, updateLive]);
+
+  const undoLive = useCallback(async () => {
+    if (liveStateRef.current.isLiveLocked) {
+      notify('Live Output sedang terkunci (Locked). Buka kunci (L) untuk menjalankan Undo Live.');
+      return;
+    }
+    const stack = liveUndoStackRef.current;
+    if (stack.length === 0) {
+      notify('Belum ada riwayat Live sebelumnya untuk di-Undo.');
+      return;
+    }
+    const previous = stack[stack.length - 1];
+    const remaining = stack.slice(0, -1);
+    liveUndoStackRef.current = remaining;
+    setLiveUndoStack(remaining);
+    await updateLive(
+      {
+        item: previous.item,
+        slideIndex: previous.slideIndex,
+        progressiveStep: previous.progressiveStep,
+        typography: previous.typography,
+        bibleTypography: previous.bibleTypography,
+        isBlackScreen: previous.isBlackScreen,
+        isClearScreen: previous.isClearScreen,
+        isLogoScreen: previous.isLogoScreen,
+        isEmergencyScreen: previous.isEmergencyScreen,
+        emergencyMessage: previous.emergencyMessage,
+        alertMessage: previous.alertMessage,
+        alertVisible: previous.alertVisible,
+        activeMediaUrl: previous.activeMediaUrl,
+        activeMediaType: previous.activeMediaType,
+        activeMediaTitle: previous.activeMediaTitle,
+        youtubeVideoId: previous.youtubeVideoId,
+        mediaIsPlaying: previous.mediaIsPlaying,
+      },
+      { skipHistory: true }
+    );
+    notify('Undo Live berhasil — Layar Proyektor kembali ke tampilan sebelumnya.');
+  }, [notify, updateLive]);
 
   const buildMediaLivePatch = (item: PlaylistItem): Partial<LiveState> => {
     if (item.type === 'media') {
@@ -1280,13 +1540,23 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           ...previewState.item,
           customTypography: undefined,
         };
+    const maxPreviewIdx = Math.max(0, (syncedItem.slides?.length ?? 1) - 1);
+    const clampedPreviewSlideIndex = Math.min(
+      maxPreviewIdx,
+      Math.max(0, Math.floor(Number(previewState.slideIndex) || 0))
+    );
     await updateLive({
       item: syncedItem,
-      slideIndex: previewState.slideIndex,
+      slideIndex: clampedPreviewSlideIndex,
       progressiveStep: previewState.progressiveStep,
       typography: effectiveTyp,
+      bibleTypography: settingsRef.current.bibleTypography
+        ? { ...settingsRef.current.bibleTypography }
+        : undefined,
       ...buildMediaLivePatch(previewState.item),
     });
+    setHasPendingSafeLiveChanges(false);
+    setPendingSafeLiveSummary(null);
     setFocusedDeck('preview');
     notify(`Ditayangkan ke Live: ${previewState.item.title}`);
   }, [notify, previewState, settings.typography, updateLive]);
@@ -1300,18 +1570,23 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       const effectiveTyp: TypographyConfig = item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
         : normalizeStableTypography({ ...settings.typography });
+      const maxSlideIdx = Math.max(0, (item.slides?.length ?? 1) - 1);
+      const clampedSlideIndex = Math.min(maxSlideIdx, Math.max(0, Math.floor(Number(slideIndex) || 0)));
       setPreviewState((prev) => ({
         ...prev,
         item,
-        slideIndex,
+        slideIndex: clampedSlideIndex,
         progressiveStep: 0,
         typography: effectiveTyp,
       }));
       await updateLive({
         item,
-        slideIndex,
+        slideIndex: clampedSlideIndex,
         progressiveStep: 0,
         typography: effectiveTyp,
+        bibleTypography: settingsRef.current.bibleTypography
+          ? { ...settingsRef.current.bibleTypography }
+          : undefined,
         ...buildMediaLivePatch(item),
       });
       setFocusedDeck('preview');
@@ -1405,6 +1680,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setPlaylistAndSync = useCallback(async (items: PlaylistItem[]) => {
+    playlistRef.current = items;
     setPlaylist(items);
     await api.updatePlaylist(items);
     channelRef.current?.postMessage({ type: 'playlist:update', payload: items });
@@ -1412,11 +1688,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
   const addToPlaylist = useCallback(
     async (item: PlaylistItem) => {
-      const next = [...playlist, item];
+      const next = [...playlistRef.current, item];
       await setPlaylistAndSync(next);
       notify(`Ditambahkan ke Schedule: ${item.title}`);
     },
-    [notify, playlist, setPlaylistAndSync]
+    [notify, setPlaylistAndSync]
   );
 
   const updateSettings = useCallback(
@@ -1466,19 +1742,30 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!liveStateRef.current.isLiveLocked) {
-        await updateLive({
-          typography: liveStateRef.current.item?.customTypography
-            ? normalizeStableTypography({ ...nextTyp, ...liveStateRef.current.item.customTypography })
-            : nextTyp,
-          item: liveStateRef.current.item ? reflowSongItem(liveStateRef.current.item) : liveStateRef.current.item,
-        });
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange('Pengaturan & Gaya Teks');
+        } else {
+          await updateLive({
+            typography: liveStateRef.current.item?.customTypography
+              ? normalizeStableTypography({ ...nextTyp, ...liveStateRef.current.item.customTypography })
+              : nextTyp,
+            bibleTypography: normalized.bibleTypography
+              ? { ...normalized.bibleTypography }
+              : undefined,
+            item: liveStateRef.current.item ? reflowSongItem(liveStateRef.current.item) : liveStateRef.current.item,
+          });
+        }
       }
 
       if (!options?.silent) {
-        notify('Semua pengaturan tersimpan permanen.');
+        notify(
+          safeLiveGuardActiveRef.current
+            ? 'Pengaturan tersimpan (Mode Aman Ibadah: Live Proyektor tetap aman tak berubah).'
+            : 'Semua pengaturan tersimpan permanen.'
+        );
       }
     },
-    [notify, playlist, setPlaylistAndSync, updateLive]
+    [markSafeLivePendingChange, notify, playlist, setPlaylistAndSync, updateLive]
   );
 
   // Themes & Logo & Bible Typography management
@@ -1563,14 +1850,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         customMotionPalette: nextCustomPalette,
         backgroundColor: nextBgColor,
         customTypography: options?.inheritGlobalTypography ? undefined : finalTyp,
-        slides: baseSlides.map((sl) => ({
-          ...sl,
-          backgroundType: nextBgType,
-          backgroundUrl: nextBgUrl,
-          motionPreset: nextMotion,
-          customMotionPalette: nextCustomPalette,
-          backgroundColor: nextBgColor,
-        })),
+        slides: baseSlides.map((sl) =>
+          sl.isVisualSlide
+            ? { ...sl }
+            : {
+                ...sl,
+                backgroundType: nextBgType,
+                backgroundUrl: nextBgUrl,
+                motionPreset: nextMotion,
+                customMotionPalette: nextCustomPalette,
+                backgroundColor: nextBgColor,
+              }
+        ),
       };
     },
     []
@@ -1759,40 +2050,58 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (options?.syncLive !== false && !liveStateRef.current.isLiveLocked) {
-        const currentLiveItem = liveStateRef.current.item;
-        const nextLiveItem = currentLiveItem
-          ? reflowWithPatch(
-              currentLiveItem,
-              Boolean(
-                activePreviewId && currentLiveItem.id === activePreviewId
-              ) || !currentLiveItem.customTypography
-            )
-          : null;
-        const nextLiveTyp: TypographyConfig = nextLiveItem?.customTypography
-          ? normalizeStableTypography({ ...nextTyp, ...nextLiveItem.customTypography })
-          : currentLiveItem?.id === activePreviewId
-          ? nextPreviewTyp
-          : nextTyp;
-        const livePatch: Partial<LiveState> = {
-          typography: nextLiveTyp,
-          item: nextLiveItem,
-          slideIndex: nextLiveItem
-            ? Math.min(
-                liveStateRef.current.slideIndex,
-                Math.max(0, nextLiveItem.slides.length - 1)
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange('Gaya Teks & Font');
+          notifySafeLiveHeld(
+            'Mode Aman Ibadah: Perubahan gaya teks hanya tampil di Preview. Klik "Kirim Gaya ke Live" jika siap.'
+          );
+        } else {
+          const prevLiveSnapshot = liveStateRef.current;
+          const currentLiveItem = prevLiveSnapshot.item;
+          const nextLiveItem = currentLiveItem
+            ? reflowWithPatch(
+                currentLiveItem,
+                Boolean(
+                  activePreviewId && currentLiveItem.id === activePreviewId
+                ) || !currentLiveItem.customTypography
               )
-            : liveStateRef.current.slideIndex,
-        };
-        const optimisticLive: LiveState = {
-          ...liveStateRef.current,
-          ...livePatch,
-          updatedAt: new Date().toISOString(),
-        };
-        liveStateRef.current = optimisticLive;
-        setLiveState(optimisticLive);
-        channelRef.current?.postMessage({ type: 'live:update', payload: optimisticLive });
-        void syncTauriLiveState(optimisticLive);
-        pendingTypoPersistRef.current.livePatch = livePatch;
+            : null;
+          const nextLiveTyp: TypographyConfig = nextLiveItem?.customTypography
+            ? normalizeStableTypography({ ...nextTyp, ...nextLiveItem.customTypography })
+            : currentLiveItem?.id === activePreviewId
+            ? nextPreviewTyp
+            : nextTyp;
+          const livePatch: Partial<LiveState> = {
+            typography: nextLiveTyp,
+            item: nextLiveItem,
+            slideIndex: nextLiveItem
+              ? Math.min(
+                  prevLiveSnapshot.slideIndex,
+                  Math.max(0, nextLiveItem.slides.length - 1)
+                )
+              : prevLiveSnapshot.slideIndex,
+          };
+          const nextHistory = pushLiveUndoSnapshot(
+            liveUndoStackRef.current,
+            prevLiveSnapshot,
+            livePatch,
+            LIVE_UNDO_MAX_HISTORY
+          );
+          if (nextHistory !== liveUndoStackRef.current) {
+            liveUndoStackRef.current = nextHistory;
+            setLiveUndoStack(nextHistory);
+          }
+          const optimisticLive: LiveState = {
+            ...prevLiveSnapshot,
+            ...livePatch,
+            updatedAt: new Date().toISOString(),
+          };
+          liveStateRef.current = optimisticLive;
+          setLiveState(optimisticLive);
+          channelRef.current?.postMessage({ type: 'live:update', payload: optimisticLive });
+          void syncTauriLiveState(optimisticLive);
+          pendingTypoPersistRef.current.livePatch = livePatch;
+        }
       }
 
       if (typeof window !== 'undefined') {
@@ -1810,7 +2119,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           if (pending.playlist) {
             void api.updatePlaylist(pending.playlist).catch(() => {});
           }
-          if (pending.livePatch && !liveStateRef.current.isLiveLocked) {
+          if (
+            pending.livePatch &&
+            !liveStateRef.current.isLiveLocked &&
+            !safeLiveGuardActiveRef.current
+          ) {
             void api
               .updateLiveState(pending.livePatch)
               .then((updated) => {
@@ -1821,7 +2134,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         }, 180);
       }
     },
-    [playlist, previewState.item, scheduleLiveStorageSync]
+    [markSafeLivePendingChange, notifySafeLiveHeld, playlist, previewState.item, scheduleLiveStorageSync]
   );
 
   const deleteTheme = useCallback(
@@ -1902,6 +2215,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         typography: nextTyp,
         songThemeMap: setAsDefaultAll ? {} : settings.songThemeMap,
       };
+      settingsRef.current = nextSettings;
       setSettings(nextSettings);
       persistFullSettingsLocally(nextSettings);
       setLastSavedAt(now);
@@ -1950,7 +2264,9 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!liveStateRef.current.isLiveLocked) {
-        if (shouldRefreshItem(liveStateRef.current.item)) {
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange(`Tema "${updatedTheme.name}"`);
+        } else if (shouldRefreshItem(liveStateRef.current.item)) {
           const currentLive = liveStateRef.current.item!;
           const updatedLive = applyThemeToPlaylistItem(currentLive, updatedTheme, {
             inheritGlobalTypography: isBoundToGlobal(currentLive),
@@ -1969,13 +2285,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
 
       notify(
-        setAsDefaultAll
+        safeLiveGuardActiveRef.current
+          ? `Tema "${updatedTheme.name}" tersimpan di Preview (Mode Aman Ibadah menahan perubahan ke Live).`
+          : setAsDefaultAll
           ? `Tema "${updatedTheme.name}" tersimpan & diterapkan sebagai Default Semua Lagu.`
           : `Tema "${updatedTheme.name}" tersimpan.`
       );
     },
     [
       applyThemeToPlaylistItem,
+      markSafeLivePendingChange,
       notify,
       playlist,
       setPlaylistAndSync,
@@ -2001,6 +2320,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         ...settingsRef.current,
         customThemes: nextCustom,
       };
+      settingsRef.current = nextSettings;
       setSettings(nextSettings);
       persistFullSettingsLocally(nextSettings);
       setLastSavedAt(now);
@@ -2029,6 +2349,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         typography: nextTyp,
         songThemeMap: {},
       };
+      settingsRef.current = nextSettings;
       setSettings(nextSettings);
       persistFullSettingsLocally(nextSettings);
       setLastSavedAt(new Date().toISOString());
@@ -2102,7 +2423,9 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!liveStateRef.current.isLiveLocked) {
-        if (liveStateRef.current.item?.type === 'song') {
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange(`Tema Default "${theme.name}"`);
+        } else if (liveStateRef.current.item?.type === 'song') {
           const updatedLive = applyDefault(liveStateRef.current.item);
           await updateLive({
             item: updatedLive,
@@ -2117,9 +2440,22 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      notify(`Tema "${theme.name}" diterapkan sebagai Default Semua Lagu.`);
+      notify(
+        safeLiveGuardActiveRef.current
+          ? `Tema "${theme.name}" diterapkan ke Preview & Jadwal (Mode Aman Ibadah: Live tidak terganggu).`
+          : `Tema "${theme.name}" diterapkan sebagai Default Semua Lagu.`
+      );
     },
-    [applyThemeToPlaylistItem, notify, playlist, setPlaylistAndSync, settings, themes, updateLive]
+    [
+      applyThemeToPlaylistItem,
+      markSafeLivePendingChange,
+      notify,
+      playlist,
+      setPlaylistAndSync,
+      settings,
+      themes,
+      updateLive,
+    ]
   );
 
   const applyThemeToSong = useCallback(
@@ -2172,22 +2508,29 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!liveStateRef.current.isLiveLocked && matchesSong(liveStateRef.current.item)) {
-        await updateLive({
-          item: applyThemeToPlaylistItem(liveStateRef.current.item!, resolvedTheme, {
-            inheritGlobalTypography: inheritGlobal,
-          }),
-          typography: effectiveTyp,
-        });
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange(`Tema Lagu "${resolvedTheme.name}"`);
+        } else {
+          await updateLive({
+            item: applyThemeToPlaylistItem(liveStateRef.current.item!, resolvedTheme, {
+              inheritGlobalTypography: inheritGlobal,
+            }),
+            typography: effectiveTyp,
+          });
+        }
       }
 
       notify(
-        themeId
+        safeLiveGuardActiveRef.current
+          ? `Tema "${resolvedTheme.name}" diterapkan di Preview saja (Mode Aman Ibadah aktif).`
+          : themeId
           ? `Tema "${resolvedTheme.name}" diterapkan khusus untuk lagu terpilih.`
           : 'Lagu dikembalikan ke Tema Default.'
       );
     },
     [
       applyThemeToPlaylistItem,
+      markSafeLivePendingChange,
       notify,
       playlist,
       setPlaylistAndSync,
@@ -2230,8 +2573,14 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         bibleTypography: nextBibleTyp,
       };
       await updateSettings(nextSettings, { silent: true });
+      if (safeLiveGuardActiveRef.current) {
+        markSafeLivePendingChange('Gaya Teks Alkitab');
+        notifySafeLiveHeld(
+          'Mode Aman Ibadah: Gaya Alkitab hanya berubah di Preview. Klik "Kirim Gaya ke Live" jika siap.'
+        );
+      }
     },
-    [settings, updateSettings]
+    [markSafeLivePendingChange, notifySafeLiveHeld, settings, updateSettings]
   );
 
   const saveBibleTheme = useCallback(
@@ -2374,6 +2723,21 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   settingsRef.current = settings;
   const lastAutoSavedSettingsRef = useRef<AppSettings>(settings);
 
+  // Ensure Bible typography on Live projector is frozen even when Mode Aman Ibadah is restored on reload
+  useEffect(() => {
+    if (!safeLiveGuardActive) return;
+    if (liveStateRef.current.bibleTypography) return;
+    const frozenBible = settingsRef.current.bibleTypography
+      ? { ...settingsRef.current.bibleTypography }
+      : { ...DEFAULT_BIBLE_TYPOGRAPHY };
+    const frozenLive: LiveState = {
+      ...liveStateRef.current,
+      bibleTypography: frozenBible,
+    };
+    liveStateRef.current = frozenLive;
+    setLiveState(frozenLive);
+  }, [safeLiveGuardActive]);
+
   // Background Auto-Save heartbeat when Auto Save is enabled (does not re-render tree when idle)
   useEffect(() => {
     if (!autoSaveEnabled) return;
@@ -2390,13 +2754,28 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(timer);
   }, [autoSaveEnabled, settings.general.autoSaveIntervalSec]);
 
+  const audioFadeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioFadeTimerRef.current !== null) {
+        window.clearInterval(audioFadeTimerRef.current);
+        audioFadeTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const fadeOutLiveAudio = useCallback(
     (durationSec = settings.media.fadeDurationSec || 3) => {
       if (liveStateRef.current.isLiveLocked) {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
       }
-      const startVol = liveState.mediaVolume ?? 1;
+      if (audioFadeTimerRef.current !== null) {
+        window.clearInterval(audioFadeTimerRef.current);
+        audioFadeTimerRef.current = null;
+      }
+      const startVol = liveStateRef.current.mediaVolume ?? 1;
       if (startVol <= 0.01) {
         void updateLive({ mediaVolume: 0 });
         return;
@@ -2405,21 +2784,25 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       const intervalMs = Math.max(80, Math.round((durationSec * 1000) / steps));
       let currentStep = 0;
       notify(`Fade Out Audio proyektor (${durationSec} detik)...`);
-      const timer = window.setInterval(() => {
+      audioFadeTimerRef.current = window.setInterval(() => {
         if (liveStateRef.current.isLiveLocked) {
-          window.clearInterval(timer);
+          if (audioFadeTimerRef.current !== null) {
+            window.clearInterval(audioFadeTimerRef.current);
+            audioFadeTimerRef.current = null;
+          }
           return;
         }
         currentStep += 1;
         const ratio = 1 - currentStep / steps;
         const nextVol = Math.max(0, Number((startVol * ratio * ratio).toFixed(2)));
         void updateLive({ mediaVolume: nextVol });
-        if (currentStep >= steps) {
-          window.clearInterval(timer);
+        if (currentStep >= steps && audioFadeTimerRef.current !== null) {
+          window.clearInterval(audioFadeTimerRef.current);
+          audioFadeTimerRef.current = null;
         }
       }, intervalMs);
     },
-    [liveState.mediaVolume, notify, settings.media.fadeDurationSec, updateLive]
+    [notify, settings.media.fadeDurationSec, updateLive]
   );
 
   const fadeInLiveAudio = useCallback(
@@ -2428,27 +2811,35 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
       }
-      const startVol = Math.min(liveState.mediaVolume ?? 0, 0.08);
+      if (audioFadeTimerRef.current !== null) {
+        window.clearInterval(audioFadeTimerRef.current);
+        audioFadeTimerRef.current = null;
+      }
+      const startVol = Math.min(liveStateRef.current.mediaVolume ?? 0, 0.08);
       const steps = 12;
       const intervalMs = Math.max(80, Math.round((durationSec * 1000) / steps));
       let currentStep = 0;
       void updateLive({ mediaIsPlaying: true, mediaVolume: startVol });
       notify(`Fade In Audio proyektor (${durationSec} detik)...`);
-      const timer = window.setInterval(() => {
+      audioFadeTimerRef.current = window.setInterval(() => {
         if (liveStateRef.current.isLiveLocked) {
-          window.clearInterval(timer);
+          if (audioFadeTimerRef.current !== null) {
+            window.clearInterval(audioFadeTimerRef.current);
+            audioFadeTimerRef.current = null;
+          }
           return;
         }
         currentStep += 1;
         const ratio = currentStep / steps;
         const nextVol = Math.min(targetVol, Number((startVol + (targetVol - startVol) * ratio).toFixed(2)));
         void updateLive({ mediaVolume: nextVol });
-        if (currentStep >= steps) {
-          window.clearInterval(timer);
+        if (currentStep >= steps && audioFadeTimerRef.current !== null) {
+          window.clearInterval(audioFadeTimerRef.current);
+          audioFadeTimerRef.current = null;
         }
       }, intervalMs);
     },
-    [liveState.mediaVolume, notify, updateLive]
+    [notify, updateLive]
   );
 
   const selectMediaFolder = useCallback(async (): Promise<'ok' | 'unsupported' | 'cancelled' | 'error'> => {
@@ -2600,10 +2991,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     setYoutubeQueue((prev) => prev.filter((v) => v.videoId !== videoId));
   }, []);
 
-  // Global Keyboard Shortcuts when operator is not typing inside an input/textarea
+  // Global Keyboard Shortcuts when operator is not typing inside an input/textarea or modal
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (getCurrentViewMode() !== 'operator') {
+        return;
+      }
       if (activePage === 'media-player') {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], [data-modal-open="true"]')) {
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -2740,6 +3137,19 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       updateLive,
       nextLiveSlide,
       prevLiveSlide,
+      safeLiveMode,
+      safeLiveGuardActive,
+      safeLiveOverrideSecondsLeft,
+      hasPendingSafeLiveChanges,
+      pendingSafeLiveSummary,
+      canUndoLive: liveUndoStack.length > 0,
+      liveUndoCount: liveUndoStack.length,
+      setSafeLiveMode,
+      activateSafeLiveOverride,
+      cancelSafeLiveOverride,
+      markSafeLivePendingChange,
+      pushPreviewStyleToLive,
+      undoLive,
       stageState,
       updateStage,
       playlist,
@@ -2808,6 +3218,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       updateLive,
       nextLiveSlide,
       prevLiveSlide,
+      safeLiveMode,
+      safeLiveGuardActive,
+      safeLiveOverrideSecondsLeft,
+      hasPendingSafeLiveChanges,
+      pendingSafeLiveSummary,
+      liveUndoStack.length,
+      setSafeLiveMode,
+      activateSafeLiveOverride,
+      cancelSafeLiveOverride,
+      markSafeLivePendingChange,
+      pushPreviewStyleToLive,
+      undoLive,
       stageState,
       updateStage,
       playlist,

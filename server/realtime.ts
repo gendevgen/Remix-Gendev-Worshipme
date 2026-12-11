@@ -67,9 +67,18 @@ export function createPresentationHub(httpServer: HttpServer, db: DatabaseSync):
 
   if (saved) {
     try {
-      liveState = { ...liveState, ...JSON.parse(saved.live_json) };
-      stageState = { ...stageState, ...JSON.parse(saved.stage_json) };
-      playlist = JSON.parse(saved.playlist_json);
+      const parsedLive = JSON.parse(saved.live_json);
+      const parsedStage = JSON.parse(saved.stage_json);
+      const parsedPlaylist = JSON.parse(saved.playlist_json);
+      if (parsedLive && typeof parsedLive === 'object' && !Array.isArray(parsedLive)) {
+        liveState = { ...liveState, ...parsedLive };
+      }
+      if (parsedStage && typeof parsedStage === 'object' && !Array.isArray(parsedStage)) {
+        stageState = { ...stageState, ...parsedStage };
+      }
+      if (Array.isArray(parsedPlaylist)) {
+        playlist = parsedPlaylist;
+      }
     } catch {
       // Ignore malformed recovery snapshot
     }
@@ -186,6 +195,7 @@ export function createPresentationHub(httpServer: HttpServer, db: DatabaseSync):
 
   httpServer.on('close', () => {
     clearInterval(stageTickTimer);
+    wss.close();
   });
 
   const verifyRemoteToken = (authHeader?: string): boolean => {

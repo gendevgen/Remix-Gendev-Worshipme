@@ -437,9 +437,9 @@ const FREE_GEMINI_MODELS_CATALOG = [
   {
     id: 'gemini-4-hydrogen',
     name: 'models/gemini-4-hydrogen',
-    displayName: 'Gemini 4 Flash (Hydrogen) — Rekomendasi Gratis',
+    displayName: 'Gemini 4 Flash (Hydrogen) — Rekomendasi Utama',
     description:
-      'Model teks & chat gratis utama untuk mencari lirik lagu, ayat Alkitab, slide khotbah, warta jemaat, dan percakapan ibadah.',
+      'Model Google Gemini utama yang cerdas dan cepat untuk chat ibadah, pencarian lirik, ayat Alkitab, khotbah, dan warta jemaat.',
     supportedActions: ['generateContent'],
     inputTokenLimit: 1048576,
     outputTokenLimit: 65536,
@@ -447,11 +447,11 @@ const FREE_GEMINI_MODELS_CATALOG = [
     isFreeTier: true,
   },
   {
-    id: 'gemini-3.1-flash-lite',
-    name: 'models/gemini-3.1-flash-lite',
-    displayName: 'Gemini 3.1 Flash Lite — Cepat & Ringan',
+    id: 'gemini-3.5-flash-lite',
+    name: 'models/gemini-3.5-flash-lite',
+    displayName: 'Gemini 3.5 Flash Lite — Ultra Cepat (Minimal Latency)',
     description:
-      'Model gratis super cepat dan hemat kuota untuk pencarian cepat lirik, ayat Alkitab, dan respons chatbot instan.',
+      'Model Google Gemini tercepat dengan thinking minimal untuk balasan chatbot instan dan respons super responsif.',
     supportedActions: ['generateContent'],
     inputTokenLimit: 1048576,
     outputTokenLimit: 65536,
@@ -463,19 +463,7 @@ const FREE_GEMINI_MODELS_CATALOG = [
     name: 'models/gemini-3-flash-preview',
     displayName: 'Gemini 3 Flash Preview — Penalaran & Chat Ibadah',
     description:
-      'Model teks dan percakapan serbaguna gratis untuk menyusun liturgi, kerangka khotbah, renungan, dan doa syafaat.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 1048576,
-    outputTokenLimit: 65536,
-    supportsGenerateContent: true,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemini-3.1-flash-lite-preview',
-    name: 'models/gemini-3.1-flash-lite-preview',
-    displayName: 'Gemini 3.1 Flash Lite Preview — Respons Instan',
-    description:
-      'Model ringan berkecepatan tinggi untuk asisten operator multimedia, format lirik otomatis, dan terjemahan dwi-bahasa.',
+      'Model Google Gemini serbaguna untuk menyusun liturgi, kerangka khotbah, renungan, dan doa syafaat.',
     supportedActions: ['generateContent'],
     inputTokenLimit: 1048576,
     outputTokenLimit: 65536,
@@ -485,9 +473,9 @@ const FREE_GEMINI_MODELS_CATALOG = [
   {
     id: 'gemini-2.5-flash',
     name: 'models/gemini-2.5-flash',
-    displayName: 'Gemini 2.5 Flash — Multimodal & Teks Stabil',
+    displayName: 'Gemini 2.5 Flash — Stabil & Andal',
     description:
-      'Model gratis stabil untuk diskusi teologi, tafsir ayat Alkitab, penyusunan acara gereja, dan tanya jawab umum.',
+      'Model Google Gemini stabil untuk diskusi teologi, tafsir ayat Alkitab, penyusunan acara gereja, dan tanya jawab umum.',
     supportedActions: ['generateContent'],
     inputTokenLimit: 1048576,
     outputTokenLimit: 65536,
@@ -497,127 +485,13 @@ const FREE_GEMINI_MODELS_CATALOG = [
   {
     id: 'gemini-2.5-flash-lite',
     name: 'models/gemini-2.5-flash-lite',
-    displayName: 'Gemini 2.5 Flash Lite — Hemat Kuota Harian',
+    displayName: 'Gemini 2.5 Flash Lite — Ringan & Hemat Kuota',
     description:
-      'Model gratis berkapasitas request harian besar untuk operasional ibadah berdurasi panjang tanpa batas.',
+      'Model Google Gemini ringan berkapasitas request harian besar untuk operasional ibadah berdurasi panjang.',
     supportedActions: ['generateContent'],
     inputTokenLimit: 1048576,
     outputTokenLimit: 65536,
     supportsGenerateContent: true,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemma-3-27b-it',
-    name: 'models/gemma-3-27b-it',
-    displayName: 'Gemma 3 27B Instruct — Open Model Google Gratis',
-    description:
-      'Model instruksi terbuka 27 miliar parameter dari Google untuk penulisan kreatif, puisi rohani, dan diskusi mendalam.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 131072,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: true,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemma-3-12b-it',
-    name: 'models/gemma-3-12b-it',
-    displayName: 'Gemma 3 12B Instruct — Cepat & Akurat',
-    description:
-      'Model terbuka 12B parameter yang seimbang untuk merangkum catatan khotbah dan merapikan warta jemaat.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 131072,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: true,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemma-3-4b-it',
-    name: 'models/gemma-3-4b-it',
-    displayName: 'Gemma 3 4B Instruct — Ultra Ringan',
-    description:
-      'Model kompak 4B parameter untuk respons chat super ringan di PC spesifikasi rendah.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 131072,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: true,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemma-3n-e4b-it',
-    name: 'models/gemma-3n-e4b-it',
-    displayName: 'Gemma 3n E4B Instruct — Efisiensi Desktop',
-    description:
-      'Model generasi terbaru Gemma 3n dengan efisiensi tinggi untuk percakapan bahasa Indonesia dan Inggris.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 32768,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: true,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemini-3.5-transcribe',
-    name: 'models/gemini-3.5-transcribe',
-    displayName: 'Gemini 3.5 Transcribe — Audio ke Teks',
-    description: 'Model gratis untuk transkripsi rekaman suara khotbah atau pujian menjadi teks.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 1048576,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: false,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemini-3.8-flash-lite-tts',
-    name: 'models/gemini-3.8-flash-lite-tts',
-    displayName: 'Gemini 3.8 Flash Lite TTS — Suara Ringan',
-    description: 'Model Text-to-Speech gratis yang ringan untuk pembacaan pengumuman dan teks ibadah.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 65536,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: false,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemini-3.8-flash-tts',
-    name: 'models/gemini-3.8-flash-tts',
-    displayName: 'Gemini 3.8 Flash TTS — Suara Ekspresif',
-    description: 'Model Text-to-Speech gratis dengan intonasi ekspresif untuk narasi dan renungan.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 65536,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: false,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemini-2.5-flash-preview-tts',
-    name: 'models/gemini-2.5-flash-preview-tts',
-    displayName: 'Gemini 2.5 Flash TTS — Narasi Audio Ibadah',
-    description: 'Model sintesis suara gratis untuk narasi doa, ayat pembacaan, dan countdown ibadah.',
-    supportedActions: ['generateContent'],
-    inputTokenLimit: 65536,
-    outputTokenLimit: 8192,
-    supportsGenerateContent: false,
-    isFreeTier: true,
-  },
-  {
-    id: 'gemini-embedding-2',
-    name: 'models/gemini-embedding-2',
-    displayName: 'Gemini Embedding 2 — Pencarian Semantik',
-    description: 'Model embedding gratis untuk pencocokan makna tema lagu dan ayat Alkitab.',
-    supportedActions: ['embedContent'],
-    inputTokenLimit: 8192,
-    outputTokenLimit: null,
-    supportsGenerateContent: false,
-    isFreeTier: true,
-  },
-  {
-    id: 'text-embedding-004',
-    name: 'models/text-embedding-004',
-    displayName: 'Google Text Embedding 004 — Indeks Lirik & Ayat',
-    description: 'Model vektor gratis untuk pencarian kemiripan lirik lagu rohani dan topik khotbah.',
-    supportedActions: ['embedContent'],
-    inputTokenLimit: 2048,
-    outputTokenLimit: null,
-    supportsGenerateContent: false,
     isFreeTier: true,
   },
 ];
@@ -894,6 +768,7 @@ async function loadFullTbBibleDesktop(): Promise<string[][][] | null> {
     } catch {
       // Fall back to embedded starter verses + online fetch
     }
+    fullTbLoadPromise = null;
     return null;
   })();
 
@@ -1278,11 +1153,13 @@ interface OnlineChatMessage {
 }
 
 function isValidGeminiModelChoice(modelId: string): boolean {
-  const clean = modelId.trim().replace(/^models\//, '');
+  const clean = modelId.trim().replace(/^models\//, '').toLowerCase();
   return (
-    /^[a-zA-Z0-9._-]{3,80}$/.test(clean) &&
-    !/^(?:ollama|pollinations)/i.test(clean) &&
-    !clean.includes('(')
+    clean.startsWith('gemini-') &&
+    /^[a-z0-9._-]{3,80}$/.test(clean) &&
+    !clean.includes('1.0') &&
+    !clean.includes('1.5') &&
+    !clean.includes('2.0')
   );
 }
 
@@ -1290,116 +1167,23 @@ async function resolveDesktopAiSummary(): Promise<{
   activeModel: string;
   personalGemini: TauriPersonalGeminiStatus | null;
 }> {
-  const providers = loadJson<AIProviderConfig[]>('ai_providers', []);
-  const customDefault = providers.find(
-    (p) =>
-      p.isDefault &&
-      p.id !== 'prov-pollinations' &&
-      (p.providerType === 'ollama' || p.providerType === 'openai_compatible') &&
-      Boolean(p.endpoint)
-  );
   const pgStatus = await getTauriPersonalGeminiStatus();
-  const savedGeminiModel = loadJson<string>('active_gemini_model', 'gemini-2.5-flash');
+  const savedGeminiModel = loadJson<string>('active_gemini_model', 'gemini-4-hydrogen');
   const cleanGeminiModel = isValidGeminiModelChoice(savedGeminiModel)
     ? savedGeminiModel.replace(/^models\//, '')
-    : 'gemini-2.5-flash';
+    : 'gemini-4-hydrogen';
 
-  if (customDefault) {
-    return {
-      activeModel:
-        customDefault.providerType === 'ollama'
-          ? `Ollama Lokal (${customDefault.model})`
-          : `${customDefault.name} (${customDefault.model})`,
-      personalGemini: pgStatus,
-    };
-  }
-  if (pgStatus?.configured) {
-    return {
-      activeModel: cleanGeminiModel,
-      personalGemini: pgStatus,
-    };
-  }
   return {
-    activeModel: 'Pollinations AI (Gratis · Non-Google)',
+    activeModel: cleanGeminiModel,
     personalGemini: pgStatus,
   };
 }
 
 async function callOnlineAiChatDesktop(
   messages: OnlineChatMessage[],
-  timeoutMs = 15000
+  _timeoutMs = 15000
 ): Promise<{ content: string; modelLabel: string } | null> {
-  const localTimeout = Math.min(timeoutMs, 4500);
-  const postTimeout = Math.min(timeoutMs, 7000);
-  const getTimeout = Math.min(timeoutMs, 5500);
-
-  // 0. Check default local / LAN Ollama or OpenAI-compatible provider configured by operator
-  try {
-    const providers = loadJson<AIProviderConfig[]>('ai_providers', []);
-    const activeLocal = providers.find(
-      (p) =>
-        p.isDefault &&
-        p.id !== 'prov-pollinations' &&
-        (p.providerType === 'ollama' || p.providerType === 'openai_compatible') &&
-        Boolean(p.endpoint)
-    );
-    if (activeLocal) {
-      const base = activeLocal.endpoint.replace(/\/+$/, '');
-      if (activeLocal.providerType === 'ollama') {
-        const raw = await httpPostJsonDesktop(
-          `${base}/api/chat`,
-          {
-            model: activeLocal.model || 'llama3.1:8b',
-            messages,
-            stream: false,
-          },
-          undefined,
-          localTimeout
-        );
-        if (raw) {
-          const json = JSON.parse(raw) as { message?: { content?: string } };
-          const content = String(json?.message?.content || '').trim();
-          if (content.length > 1) {
-            return {
-              content,
-              modelLabel: `Ollama Lokal (${activeLocal.model || 'llama3.1:8b'})`,
-            };
-          }
-        }
-      } else {
-        const targetUrl =
-          /\/chat\/completions$|\/openai$/i.test(base)
-            ? base
-            : /\/v1$/i.test(base)
-            ? `${base}/chat/completions`
-            : `${base}/v1/chat/completions`;
-        const raw = await httpPostJsonDesktop(
-          targetUrl,
-          {
-            model: activeLocal.model || 'default',
-            messages,
-            temperature: 0.7,
-          },
-          undefined,
-          localTimeout
-        );
-        if (raw) {
-          const json = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string } }> };
-          const content = String(json?.choices?.[0]?.message?.content || '').trim();
-          if (content.length > 1) {
-            return {
-              content,
-              modelLabel: `${activeLocal.name} (${activeLocal.model})`,
-            };
-          }
-        }
-      }
-    }
-  } catch {
-    // Fall through to Opsi 2 (Personal Gemini) and Opsi 1 (Pollinations multi-model)
-  }
-
-  // 1. Opsi 2: User's own free-tier Gemini API key on their PC (never leaves Rust / never uses developer key)
+  // Strictly Google Gemini only (zero Ollama, zero Pollinations, zero third-party models)
   try {
     const pgStatus = await getTauriPersonalGeminiStatus();
     if (pgStatus?.configured) {
@@ -1415,96 +1199,26 @@ async function callOnlineAiChatDesktop(
           parts: [{ text: m.content }],
         }));
       if (contents.length > 0) {
-        const savedModel = loadJson<string>('active_gemini_model', 'gemini-2.5-flash');
+        const savedModel = loadJson<string>('active_gemini_model', 'gemini-4-hydrogen');
         const primaryModel = isValidGeminiModelChoice(savedModel)
           ? savedModel.replace(/^models\//, '')
-          : 'gemini-2.5-flash';
-        const candidates =
-          primaryModel === 'gemini-2.5-flash'
-            ? ['gemini-2.5-flash']
-            : [primaryModel, 'gemini-2.5-flash'];
+          : 'gemini-4-hydrogen';
+        const candidates = Array.from(
+          new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])
+        );
         for (const modelCandidate of candidates) {
           const res = await callTauriPersonalGeminiChat(modelCandidate, contents, systemMsg || undefined);
           if (res?.ok && res.text.trim().length > 1) {
             return {
               content: res.text.trim(),
-              modelLabel: `Gemini Pribadi (${res.model} · Gratis)`,
+              modelLabel: res.model,
             };
           }
         }
       }
     }
   } catch {
-    // Fall through to Opsi 1 free public online AI relay
-  }
-
-  // 2. Opsi 1: Free public online AI multi-model relay (Pollinations OpenAI-compatible POST + native Tauri bypass)
-  for (const freeModel of ['openai', 'mistral']) {
-    try {
-      const raw = await httpPostJsonDesktop(
-        'https://text.pollinations.ai/openai',
-        {
-          model: freeModel,
-          messages,
-          temperature: 0.7,
-        },
-        undefined,
-        postTimeout
-      );
-      if (raw) {
-        const json = JSON.parse(raw) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const content = String(json?.choices?.[0]?.message?.content || '').trim();
-        if (
-          content.length > 1 &&
-          !content.startsWith('<!DOCTYPE') &&
-          !content.startsWith('<html')
-        ) {
-          return {
-            content,
-            modelLabel:
-              freeModel === 'openai'
-                ? 'Pollinations AI (Gratis · Non-Google)'
-                : 'Pollinations Mistral (Gratis · Non-Google)',
-          };
-        }
-      }
-    } catch {
-      // Try next public free model
-    }
-  }
-
-  // 3. Fallback: GET text endpoint via native Tauri http_get_text / browser fetch bridge
-  try {
-    const condensedPrompt = messages
-      .slice(-7)
-      .map((m) =>
-        m.role === 'system'
-          ? `[INSTRUKSI]: ${m.content}`
-          : m.role === 'user'
-          ? `Pengguna: ${m.content}`
-          : `Asisten: ${m.content}`
-      )
-      .join('\n\n')
-      .slice(0, 2600);
-    const txt = await fetchInternetText(
-      `https://text.pollinations.ai/${encodeURIComponent(condensedPrompt)}`,
-      getTimeout
-    );
-    if (
-      txt &&
-      txt.trim().length > 1 &&
-      !txt.trim().startsWith('<!DOCTYPE') &&
-      !txt.trim().startsWith('<html')
-    ) {
-      return {
-        content: txt.trim(),
-        modelLabel: 'Pollinations AI (Gratis · Non-Google)',
-      };
-    }
-  } catch {
-    // Offline or unreachable
+    // Fall through cleanly if Gemini personal key is unavailable or offline
   }
 
   return null;
@@ -2674,7 +2388,7 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
     return { ok: true } as T;
   }
 
-  // AI endpoints (Opsi 1 Multi-Provider Gratis + Opsi 2 Personal Gemini via File/Keyring PC)
+  // AI endpoints (Strictly Google Gemini Only)
   if (pathname === '/api/ai/models') {
     const { activeModel, personalGemini } = await resolveDesktopAiSummary();
     return {
@@ -2686,12 +2400,15 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
       models: FREE_GEMINI_MODELS_CATALOG,
       personalGemini: personalGemini ?? undefined,
       message: personalGemini?.configured
-        ? `Gemini Gratis Pribadi Anda aktif (${personalGemini.source === 'os_keyring' ? 'Windows Keyring' : 'gemini-personal.key'}). Jalur cadangan Pollinations AI & Ollama juga siap tanpa memakai API developer.`
-        : 'Jalur Multi-Provider Gratis aktif otomatis (Ollama Lokal → Pollinations AI Publik → Alkitab TB Offline) tanpa memakai kuota Google developer. Opsional: tempel key Gemini gratis pribadi Anda di file gemini-personal.key pada folder Public Documents.',
+        ? `Google Gemini aktif (${activeModel} · ${personalGemini.source === 'os_keyring' ? 'OS Keyring' : 'gemini-personal.key'}).`
+        : `Daftar ${FREE_GEMINI_MODELS_CATALOG.length} model Google Gemini siap digunakan. Semua model non-Gemini telah dinonaktifkan.`,
     } as T;
   }
   if (pathname === '/api/ai/active-model' && method === 'POST') {
-    const model = String(body.model || 'gemini-2.5-flash').trim().replace(/^models\//, '');
+    const model = String(body.model || 'gemini-4-hydrogen').trim().replace(/^models\//, '');
+    if (!isValidGeminiModelChoice(model)) {
+      throw new Error('Hanya model Google Gemini resmi yang didukung.');
+    }
     saveJson('active_gemini_model', model);
     return { ok: true, activeModel: model } as T;
   }
@@ -2711,7 +2428,7 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
         latencyMs,
         replyPreview: probe.content.slice(0, 80),
         personalGemini: personalGemini ?? undefined,
-        message: `Koneksi AI aktif melalui ${probe.modelLabel} (${latencyMs} ms) — tidak memakai kuota Google developer.`,
+        message: `Koneksi Google Gemini aktif (${probe.modelLabel} · ${latencyMs} ms).`,
       } as T;
     }
     return {
@@ -2721,26 +2438,37 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
       latencyMs,
       personalGemini: personalGemini ?? undefined,
       message:
-        'Internet atau layanan AI lokal (Ollama / Pollinations / Gemini Pribadi) belum merespons saat ini. Fitur offline Alkitab TB 66 kitab & lagu lokal tetap berfungsi normal.',
+        'Google Gemini belum terhubung pada mode lokal ini. Pastikan koneksi internet aktif atau konfigurasi gemini-personal.key sudah siap.',
     } as T;
   }
   if (pathname === '/api/ai/providers') {
-    const list = loadJson<AIProviderConfig[]>('ai_providers', [
-      {
-        id: 'prov-pollinations',
-        name: 'Pollinations AI (Gratis Publik · Non-Google)',
-        providerType: 'openai_compatible',
-        endpoint: 'https://text.pollinations.ai/openai',
-        model: 'openai',
-        parameters: {},
-        isDefault: true,
-        requiresInternet: true,
-        createdAt: '2026-01-01T00:00:00.000Z',
-      },
-    ]);
+    const defaultGeminiProvider: AIProviderConfig = {
+      id: 'prov-gemini',
+      name: 'Google Gemini AI',
+      providerType: 'gemini',
+      endpoint: '/api/ai',
+      model: 'gemini-4-hydrogen',
+      parameters: {},
+      isDefault: true,
+      requiresInternet: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const rawList = loadJson<AIProviderConfig[]>('ai_providers', [defaultGeminiProvider]);
+    const list = rawList.filter((p) => p.providerType === 'gemini');
+    if (list.length === 0) {
+      list.push(defaultGeminiProvider);
+      saveJson('ai_providers', list);
+    } else if (list.length !== rawList.length) {
+      saveJson('ai_providers', list);
+    }
     if (method === 'POST') {
+      const requestedType = String((body as { providerType?: string }).providerType || '').toLowerCase();
+      if (requestedType !== 'gemini') {
+        throw new Error('Hanya Google Gemini yang didukung. Model non-Gemini termasuk Ollama telah dihapus.');
+      }
       const created: AIProviderConfig = {
         ...(body as Omit<AIProviderConfig, 'id' | 'createdAt'>),
+        providerType: 'gemini',
         id: uid('prov'),
         createdAt: new Date().toISOString(),
       };
@@ -2752,7 +2480,9 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
   }
   if (pathname.startsWith('/api/ai/providers/')) {
     const rest = pathname.slice('/api/ai/providers/'.length);
-    const list = loadJson<AIProviderConfig[]>('ai_providers', []);
+    const list = loadJson<AIProviderConfig[]>('ai_providers', []).filter(
+      (p) => p.providerType === 'gemini'
+    );
     if (rest.endsWith('/default') && method === 'POST') {
       const id = decodeURIComponent(rest.replace(/\/default$/, ''));
       saveJson(
@@ -3214,6 +2944,10 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
     } as T;
   }
   if (pathname === '/api/ai/chat' && method === 'POST') {
+    const userEmail = String(body.userEmail || '').trim();
+    if (!userEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail)) {
+      throw new Error('Wajib login dengan akun Google Anda terlebih dahulu untuk menggunakan Chatbot AI.');
+    }
     const message = String(body.message || '').trim();
     const mode = String(body.mode || 'auto');
     const versionId = String(body.versionId || 'tb-id');

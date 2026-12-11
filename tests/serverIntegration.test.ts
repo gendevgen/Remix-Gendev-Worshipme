@@ -524,16 +524,21 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
     });
     expect(badOnlineLyrics.status).toBe(400);
 
-    // Unified Chatbot AI endpoint (/api/ai/chat)
+    // Unified Chatbot AI endpoint (/api/ai/chat) with mandatory Google user identity
     const emptyChat = await api('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message: '' }),
+      body: JSON.stringify({ message: '', userEmail: 'operator@gmail.com' }),
     });
     expect(emptyChat.status).toBe(400);
 
     const bibleChat = await api('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message: 'yoh 3 16', mode: 'auto', versionId: 'tb-id' }),
+      body: JSON.stringify({
+        message: 'yoh 3 16',
+        mode: 'auto',
+        versionId: 'tb-id',
+        userEmail: 'operator@gmail.com',
+      }),
     });
     expect(bibleChat.status).toBe(200);
     expect(bibleChat.json.intent).toBe('bible');
@@ -542,7 +547,11 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
 
     const generalChat = await api('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message: 'Halo bantu persiapkan ibadah Minggu', mode: 'general' }),
+      body: JSON.stringify({
+        message: 'Halo bantu persiapkan ibadah Minggu',
+        mode: 'general',
+        userEmail: 'operator@gmail.com',
+      }),
     });
     expect(generalChat.status).toBe(200);
     expect(typeof generalChat.json.reply).toBe('string');
@@ -638,61 +647,93 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
     expect(ensured.json.folders.every((f: { exists: boolean }) => f.exists)).toBe(true);
   });
 
-  it('routes /api/ai/chat and /api/ai/test-connection through custom default local provider when Gemini key is absent', async () => {
-    const http = await import('node:http');
-    const mockAiServer = http.createServer((req, res) => {
-      if (req.method === 'POST' && req.url?.includes('/chat/completions')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            choices: [{ message: { content: 'Shalom, ini balasan AI lokal multi-provider.' } }],
-          })
-        );
-        return;
-      }
-      res.writeHead(404);
-      res.end();
+  it('enforces mandatory Google login, Gemini-only models, and SSE streaming on /api/ai/chat/stream', async () => {
+    // 1. Rejects non-Gemini providers (Ollama & OpenAI-compatible)
+    const ollamaReject = await api('/api/ai/providers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Ollama Lokal',
+        providerType: 'ollama',
+        endpoint: 'http://127.0.0.1:11434',
+        model: 'llama3.1:8b',
+      }),
+    });
+    expect(ollamaReject.status).toBe(400);
+
+    const openaiReject = await api('/api/ai/providers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Local LAN AI',
+        providerType: 'openai_compatible',
+        endpoint: 'http://127.0.0.1:1234/v1',
+        model: 'qwen-7b',
+      }),
+    });
+    expect(openaiReject.status).toBe(400);
+
+    // 2. Rejects non-Gemini active models and accepts valid Gemini fast model
+    const nonGeminiModel = await api('/api/ai/active-model', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'gemma-3-27b-it' }),
+    });
+    expect(nonGeminiModel.status).toBe(400);
+
+    const llamaModel = await api('/api/ai/active-model', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'llama3.1:8b' }),
+    });
+    expect(llamaModel.status).toBe(400);
+
+    const validFastModel = await api('/api/ai/active-model', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'gemini-3.5-flash-lite' }),
+    });
+    expect(validFastModel.status).toBe(200);
+    expect(validFastModel.json.activeModel).toBe('gemini-3.5-flash-lite');
+
+    // Restore default Gemini 4 Flash
+    await api('/api/ai/active-model', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'gemini-4-hydrogen' }),
     });
 
-    await new Promise<void>((resolve) => mockAiServer.listen(0, '127.0.0.1', () => resolve()));
-    const addr = mockAiServer.address();
-    const mockPort = typeof addr === 'object' && addr ? addr.port : 0;
-    const savedEnvKey = process.env.GEMINI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
+    // 3. Rejects unauthenticated /api/ai/chat and /api/ai/chat/stream with 401
+    const unauthChat = await api('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Halo', mode: 'general' }),
+    });
+    expect(unauthChat.status).toBe(401);
 
-    try {
-      const created = await api('/api/ai/providers', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: 'Local LAN Mock AI',
-          providerType: 'openai_compatible',
-          endpoint: `http://127.0.0.1:${mockPort}/v1`,
-          model: 'worship-local-8b',
-          isDefault: true,
-          requiresInternet: false,
-        }),
-      });
-      expect(created.status).toBe(201);
+    const unauthStream = await api('/api/ai/chat/stream', {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Halo', mode: 'general' }),
+    });
+    expect(unauthStream.status).toBe(401);
 
-      const testConn = await api('/api/ai/test-connection', { method: 'POST', body: JSON.stringify({}) });
-      expect(testConn.status).toBe(200);
-      expect(testConn.json.ok).toBe(true);
-      expect(String(testConn.json.activeModel)).toContain('Local LAN Mock AI');
+    // 4. Streams valid SSE events (meta + result/delta + done) for authenticated Google account
+    const streamResp = await fetch(`${baseUrl}/api/ai/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'yoh 3 16',
+        mode: 'auto',
+        versionId: 'tb-id',
+        userEmail: 'worship.operator@gmail.com',
+      }),
+    });
+    expect(streamResp.status).toBe(200);
+    expect(streamResp.headers.get('content-type') || '').toContain('text/event-stream');
 
-      const chatRes = await api('/api/ai/chat', {
-        method: 'POST',
-        body: JSON.stringify({ message: 'Jelaskan arti kasih karunia secara singkat', mode: 'general' }),
-      });
-      expect(chatRes.status).toBe(200);
-      expect(chatRes.json.offlineFallback).toBe(false);
-      expect(chatRes.json.reply).toContain('Shalom, ini balasan AI lokal multi-provider.');
+    const sseText = await streamResp.text();
+    const events = sseText
+      .split('\n\n')
+      .map((block) => block.trim())
+      .filter((block) => block.startsWith('data:'))
+      .map((block) => JSON.parse(block.slice(5).trim()) as { type: string; data?: { intent?: string } });
 
-      await api(`/api/ai/providers/${created.json.id}`, { method: 'DELETE' });
-      await api('/api/ai/providers/prov-gemini/default', { method: 'POST' });
-    } finally {
-      if (savedEnvKey) process.env.GEMINI_API_KEY = savedEnvKey;
-      await new Promise<void>((resolve) => mockAiServer.close(() => resolve()));
-    }
+    expect(events.some((e) => e.type === 'meta')).toBe(true);
+    expect(events.some((e) => e.type === 'result' && e.data?.intent === 'bible')).toBe(true);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
   });
 });
 

@@ -15,6 +15,7 @@ import { SettingsPage } from '@/src/pages/SettingsPage';
 import { HelpAboutPage } from '@/src/pages/HelpAboutPage';
 import { ProjectorOutputView } from '@/src/pages/ProjectorOutputView';
 import { StageDisplayCanvas } from '@/src/pages/StageDisplayView';
+import { RemoteMobileView } from '@/src/pages/RemoteMobileView';
 import { getCurrentViewMode } from '@/src/services/platform';
 
 function MainRouter() {
@@ -97,8 +98,10 @@ export default function App() {
       <WorshipProvider>
         {viewMode === 'projector' ? (
           <ProjectorOutputView />
-        ) : viewMode === 'stage' || viewMode === 'remote' ? (
+        ) : viewMode === 'stage' ? (
           <StageDisplayCanvas standalone />
+        ) : viewMode === 'remote' ? (
+          <RemoteMobileView />
         ) : (
           <OperatorLayout>
             <MainRouter />

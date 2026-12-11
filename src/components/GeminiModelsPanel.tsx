@@ -228,44 +228,45 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
           </div>
         )}
 
-        {/* Opsi 1 & 2 Multi-AI Status Card (Zero Key Input UI) */}
+        {/* Google Gemini Status Card (Zero Key Input UI) */}
         <div className="rounded-xl border border-violet-400/25 bg-[#0D0822]/90 p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-semibold text-white">
               <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-              <span>Jalur AI Gratis &amp; Mandiri (Opsi 1 &amp; 2)</span>
+              <span>Engine Khusus Google Gemini AI (Fast Streaming)</span>
             </div>
             <span
               className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                personalGemini?.configured
+                configured || personalGemini?.configured
                   ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
                   : 'border-violet-400/35 bg-violet-500/15 text-violet-200'
               }`}
             >
               {personalGemini?.configured
-                ? 'Gemini Pribadi PC Aktif'
-                : 'Multi-Provider Gratis Aktif'}
+                ? 'Gemini Pribadi Laptop Aktif'
+                : configured
+                  ? 'Google Gemini Terhubung'
+                  : 'Google Gemini Siap'}
             </span>
           </div>
 
           <div className="space-y-1 text-[11px] text-violet-200/80 leading-relaxed">
             <p>
-              <strong className="text-white">Opsi 1 (Otomatis Gratis):</strong> Ollama Lokal / LAN → Pollinations AI Publik (openai &amp; mistral) → LRCLIB &amp; Alkitab TB 66 Kitab Offline.
+              <strong className="text-white">Model Aktif Khusus Gemini:</strong> Semua model non-Gemini (Ollama &amp; pihak ketiga) telah dihapus agar koneksi lebih stabil dan respon chat jauh lebih cepat dengan streaming real-time.
             </p>
             <p>
-              <strong className="text-white">Opsi 2 (Gemini Pribadi PC):</strong>{' '}
+              <strong className="text-white">Akses Akun Google:</strong>{' '}
               {personalGemini?.configured ? (
                 <span className="text-emerald-300 font-medium">
-                  Terdeteksi di PC Anda ({personalGemini.source === 'os_keyring' ? 'OS Keyring' : 'gemini-personal.key'}). Chat AI memakai kuota gratis akun Anda sendiri.
+                  Terhubung aman melalui konfigurasi Google Gemini laptop ({personalGemini.source === 'os_keyring' ? 'OS Keyring' : 'gemini-personal.key'}).
                 </span>
               ) : isTauriDesktop() ? (
                 <span>
-                  Opsional: tempel key gratis pribadi Anda (dari aistudio.google.com/apikey) ke file{' '}
-                  <code className="font-mono text-violet-300">gemini-personal.key</code> di Public Documents, lalu klik Cek Ulang.
+                  Chatbot AI memakai login akun Google pribadi via browser bawaan laptop dan langsung terhubung ke Google Gemini API.
                 </span>
               ) : (
                 <span>
-                  Berjalan otomatis via proxy server aman tanpa memaparkan kunci di browser.
+                  Berjalan otomatis via proxy server Google Gemini terenkripsi dengan koneksi keep-alive dan streaming langsung.
                 </span>
               )}
             </p>
@@ -282,7 +283,7 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
                 className="h-7 px-2.5 text-[11px] whitespace-nowrap"
               >
                 {openingFolder ? <Loader2 className="h-3 w-3 animate-spin" /> : <FolderOpen className="h-3 w-3" />}
-                Buka Folder Konfigurasi PC
+                Buka Folder Konfigurasi Laptop
               </Button>
             )}
             <Button
@@ -294,7 +295,7 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
               className="h-7 px-2.5 text-[11px] whitespace-nowrap"
             >
               {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-              Cek Ulang Status AI
+              Cek Ulang Status Gemini
             </Button>
           </div>
         </div>
@@ -305,7 +306,7 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
             <Input
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Cari model gratis (mis. gemini-4-hydrogen, flash-lite, tts)..."
+              placeholder="Cari model Gemini (mis. gemini-4-hydrogen, gemini-3.5-flash-lite)..."
               className="pl-8 h-8 text-xs"
             />
           </div>
@@ -330,7 +331,7 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
                   : 'text-violet-200/75 hover:text-white'
               }`}
             >
-              Semua Gratis ({models.length})
+              Semua Gemini ({models.length})
             </button>
           </div>
         </div>

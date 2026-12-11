@@ -93,6 +93,7 @@ import { ThemeEditorModal } from '@/src/components/ThemeEditorModal';
 import { AiThemeStudioModal } from '@/src/components/AiThemeStudioModal';
 import { LogoConfigModal } from '@/src/components/LogoConfigModal';
 import { LyricsToolsModal } from '@/src/components/LyricsToolsModal';
+import { DocumentImportModal } from '@/src/components/DocumentImportModal';
 import { SongCueEditorToolbar } from '@/src/components/SongCueEditorToolbar';
 import {
   PreviewMediaStageControls,
@@ -484,6 +485,17 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
   );
 });
 
+const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
+  src,
+  fallback,
+}: {
+  src?: string;
+  fallback: string;
+}) {
+  const resolved = useResolvedMediaUrl(src);
+  return <img src={resolved || fallback} alt="" className="w-full h-full object-cover" />;
+});
+
 export function EasyWorshipConsole() {
   const {
     editorState,
@@ -503,6 +515,9 @@ export function EasyWorshipConsole() {
     updateLive,
     nextLiveSlide,
     prevLiveSlide,
+    safeLiveGuardActive,
+    markSafeLivePendingChange,
+    pushPreviewStyleToLive,
     stageState,
     updateStage,
     playlist,
@@ -545,6 +560,7 @@ export function EasyWorshipConsole() {
   const [dailyBanner] = useState(() => getOrRotateDailyBannerVerse());
   const [logoModalOpen, setLogoModalOpen] = useState(false);
   const [lyricsToolsOpen, setLyricsToolsOpen] = useState(false);
+  const [docImportOpen, setDocImportOpen] = useState(false);
   const [previewAnimNonce, setPreviewAnimNonce] = useState(0);
   const [liveAnimNonce, setLiveAnimNonce] = useState(0);
   const [aiCueBusy, setAiCueBusy] = useState(false);
@@ -1508,7 +1524,16 @@ export function EasyWorshipConsole() {
     if (target === 'preview') {
       setPreviewState((prev) => (prev.item ? { ...prev, item: clearSlideBg(prev.item) } : prev));
       notify('Latar belakang diterapkan ke Preview.');
-    } else if (target === 'live' && liveState.item) {
+    } else if (target === 'live') {
+      if (safeLiveGuardActive) {
+        setPreviewState((prev) => (prev.item ? { ...prev, item: clearSlideBg(prev.item) } : prev));
+        markSafeLivePendingChange('Latar Belakang');
+        notify(
+          'Mode Aman Ibadah: Latar belakang hanya diterapkan ke Preview. Klik "Kirim Gaya ke Live" jika siap.'
+        );
+        return;
+      }
+      if (!liveState.item) return;
       if (liveState.isLiveLocked) {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
@@ -1525,6 +1550,13 @@ export function EasyWorshipConsole() {
       const updatedPlaylist = playlist.map(clearSlideBg);
       void setPlaylistAndSync(updatedPlaylist);
       setPreviewState((prev) => (prev.item ? { ...prev, item: clearSlideBg(prev.item) } : prev));
+      if (safeLiveGuardActive) {
+        markSafeLivePendingChange('Latar Belakang Semua Jadwal');
+        notify(
+          `Latar belakang diterapkan ke Preview & ${updatedPlaylist.length} item Schedule (Mode Aman Ibadah: Live tetap aman).`
+        );
+        return;
+      }
       if (liveState.item && !liveState.isLiveLocked) {
         void updateLive({
           item: clearSlideBg(liveState.item),
@@ -1620,6 +1652,36 @@ export function EasyWorshipConsole() {
       notify(`Tema "${t.name}" diterapkan ke Preview.`);
       setPreviewAnimNonce((n) => n + 1);
     } else if (target === 'live') {
+      if (safeLiveGuardActive) {
+        const mergedTyp: TypographyConfig = {
+          ...settings.typography,
+          ...t.typography,
+        };
+        if (previewState.item) {
+          const updated = applyThemeToPlaylistItem(previewState.item, t, {
+            inheritGlobalTypography: false,
+          });
+          setPreviewState((prev) => ({
+            ...prev,
+            item: updated,
+            slideIndex: Math.min(prev.slideIndex, Math.max(0, updated.slides.length - 1)),
+            typography: updated.customTypography
+              ? { ...mergedTyp, ...updated.customTypography }
+              : mergedTyp,
+          }));
+        } else {
+          setPreviewState((prev) => ({
+            ...prev,
+            typography: mergedTyp,
+          }));
+        }
+        setPreviewAnimNonce((n) => n + 1);
+        markSafeLivePendingChange(`Tema "${t.name}"`);
+        notify(
+          `Mode Aman Ibadah: Tema "${t.name}" diterapkan ke Preview saja agar Live tetap aman. Klik "Kirim Gaya ke Live" jika siap.`
+        );
+        return;
+      }
       if (liveState.isLiveLocked) {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
@@ -1659,7 +1721,9 @@ export function EasyWorshipConsole() {
     } else if (target === 'all') {
       void applyThemeToAllSongs(t.id);
       setPreviewAnimNonce((n) => n + 1);
-      setLiveAnimNonce((n) => n + 1);
+      if (!safeLiveGuardActive) {
+        setLiveAnimNonce((n) => n + 1);
+      }
     }
   };
 
@@ -1945,7 +2009,11 @@ export function EasyWorshipConsole() {
       await setPlaylistAndSync(playlist.map((pl) => (pl.id === updatedItem.id ? updatedItem : pl)));
     }
     if (liveState.item?.id === updatedItem.id) {
-      await updateLive({ item: updatedItem });
+      if (safeLiveGuardActive) {
+        markSafeLivePendingChange(`Edit Lirik "${updatedItem.title}"`);
+      } else {
+        await updateLive({ item: updatedItem });
+      }
     }
 
     if (saveToDb && editorState.songId) {
@@ -2398,25 +2466,29 @@ export function EasyWorshipConsole() {
           : prev
       );
       if (syncFontToLive && liveState.item?.id === currentItem.id) {
-        void updateLive({
-          typography: nextTyp,
-          item: {
-            ...liveState.item,
-            themeId: undefined,
-            motionPreset: undefined,
-            backgroundColor: undefined,
-            backgroundUrl: res.backgroundUrl,
-            backgroundType: 'image',
-            customTypography: nextTyp,
-            slides: liveState.item.slides.map((s) => ({
-              ...s,
-              backgroundUrl: undefined,
-              backgroundType: undefined,
+        if (safeLiveGuardActive) {
+          markSafeLivePendingChange('AI Desain Slide');
+        } else {
+          void updateLive({
+            typography: nextTyp,
+            item: {
+              ...liveState.item,
+              themeId: undefined,
               motionPreset: undefined,
               backgroundColor: undefined,
-            })),
-          },
-        });
+              backgroundUrl: res.backgroundUrl,
+              backgroundType: 'image',
+              customTypography: nextTyp,
+              slides: liveState.item.slides.map((s) => ({
+                ...s,
+                backgroundUrl: undefined,
+                backgroundType: undefined,
+                motionPreset: undefined,
+                backgroundColor: undefined,
+              })),
+            },
+          });
+        }
       }
       await loadMedia();
       notify(`AI Desain Slide: ${res.designNote}`);
@@ -2533,13 +2605,21 @@ export function EasyWorshipConsole() {
           playlist.map((it) => (it.sourceId === songId ? { ...it, cues: nextCues } : it))
         );
       }
-      if (!liveState.isLiveLocked && liveState.item?.sourceId === songId) {
+      if (!liveState.isLiveLocked && !safeLiveGuardActive && liveState.item?.sourceId === songId) {
         void updateLive({
           item: { ...liveState.item, cues: nextCues },
         });
       }
     },
-    [liveState.isLiveLocked, liveState.item, playlist, setPlaylistAndSync, setPreviewState, updateLive]
+    [
+      liveState.isLiveLocked,
+      liveState.item,
+      playlist,
+      safeLiveGuardActive,
+      setPlaylistAndSync,
+      setPreviewState,
+      updateLive,
+    ]
   );
 
   const handleToggleSongSlideCue = async (
@@ -2733,8 +2813,12 @@ export function EasyWorshipConsole() {
       void setPlaylistAndSync(playlist.map((pl) => (pl.id === updatedItem.id ? updatedItem : pl)));
     }
     if (!liveState.isLiveLocked && liveState.item?.id === updatedItem.id) {
-      void updateLive({ item: updatedItem, slideIndex: 0 });
-      setLiveAnimNonce((n) => n + 1);
+      if (safeLiveGuardActive) {
+        markSafeLivePendingChange(`Perapian Lirik "${updatedItem.title}"`);
+      } else {
+        void updateLive({ item: updatedItem, slideIndex: 0 });
+        setLiveAnimNonce((n) => n + 1);
+      }
     }
     notify(`Teks "${updatedItem.title}" diterapkan ke Preview (${nextSlides.length} slide).`);
   };
@@ -2990,6 +3074,15 @@ export function EasyWorshipConsole() {
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
+                  onClick={() => setDocImportOpen(true)}
+                  className="h-7 px-2 rounded-lg border border-violet-400/35 bg-gradient-to-r from-violet-600/30 to-fuchsia-600/25 text-violet-100 hover:text-white hover:border-violet-300/60 hover:from-violet-600/45 hover:to-fuchsia-600/40 inline-flex items-center gap-1 text-[11px] font-semibold transition-all cursor-pointer"
+                  title="Import PDF, PowerPoint (PPTX), Word (DOCX/DOC), TXT/MD atau Gambar langsung menjadi Slide Proyektor"
+                >
+                  <FileUp className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Import Dok</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setScheduleDrawerOpen((v) => !v)}
                   className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors ${
                     scheduleDrawerOpen
@@ -3086,6 +3179,13 @@ export function EasyWorshipConsole() {
                   >
                     <Sparkles className="h-3 w-3 shrink-0 text-violet-300" /> AI Liturgi
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setDocImportOpen(true)}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-lg text-[11px] font-semibold bg-gradient-to-r from-fuchsia-600/30 to-violet-600/35 text-white border border-violet-400/40 hover:from-fuchsia-600/45 hover:to-violet-600/50 whitespace-nowrap transition-colors"
+                  >
+                    <FileUp className="h-3 w-3 shrink-0 text-fuchsia-300" /> Import PDF / PPTX / DOCX / Gambar → Slide
+                  </button>
                 </div>
               </div>
             )}
@@ -3179,7 +3279,10 @@ export function EasyWorshipConsole() {
                   </span>
 
                   <div className="h-10 w-14 rounded-lg overflow-hidden border border-violet-300/20 bg-[#0B081A] shrink-0 relative">
-                    <img src={thumbUrl} alt="" className="w-full h-full object-cover" />
+                    <PlaylistThumbImg
+                      src={item.backgroundType === 'image' ? item.backgroundUrl : undefined}
+                      fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                    />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
                   </div>
 
@@ -4085,7 +4188,7 @@ export function EasyWorshipConsole() {
                       }
                       fallbackBackgroundColor={liveState.item ? liveState.item.backgroundColor : defaultTheme?.backgroundColor}
                       typography={liveState.typography}
-                      bibleTypography={settings.bibleTypography}
+                      bibleTypography={liveState.bibleTypography ?? settings.bibleTypography}
                       isBlackScreen={liveState.isBlackScreen}
                       isClearScreen={liveState.isClearScreen}
                       isLogoScreen={liveState.isLogoScreen}
@@ -4866,37 +4969,55 @@ export function EasyWorshipConsole() {
               <Wand2 className="h-3 w-3" /> {aiStyleBusy ? 'Merapikan...' : 'AI Rapikan'}
             </button>
 
-            <label className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-violet-100 cursor-pointer whitespace-nowrap select-none shrink-0 pl-2">
-              <input
-                type="checkbox"
-                checked={syncFontToLive}
-                onChange={(e) => setSyncFontToLive(e.target.checked)}
-                className="rounded border-violet-400 accent-violet-500"
-              />
-              Sync Live
-            </label>
-            {!syncFontToLive && (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-7 px-2.5 text-[11px] whitespace-nowrap shrink-0"
-                onClick={() => {
-                  if (liveState.isLiveLocked) {
-                    notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
-                    return;
-                  }
-                  void updateLive({
-                    typography: previewState.typography,
-                    item:
-                      liveState.item && previewState.item?.id === liveState.item.id
-                        ? previewState.item
-                        : liveState.item,
-                  });
-                  notify('Pengaturan font diterapkan ke Live Proyektor.');
-                }}
-              >
-                Terapkan Live
-              </Button>
+            {safeLiveGuardActive ? (
+              <div className="ml-auto inline-flex items-center gap-2 shrink-0 pl-2">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10.5px] font-medium text-emerald-200 whitespace-nowrap">
+                  Mode Aman: Preview Saja
+                </span>
+                <Button
+                  size="sm"
+                  variant="live"
+                  className="h-7 px-2.5 text-[11px] whitespace-nowrap shrink-0"
+                  onClick={() => void pushPreviewStyleToLive()}
+                >
+                  Kirim Gaya ke Live
+                </Button>
+              </div>
+            ) : (
+              <>
+                <label className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-violet-100 cursor-pointer whitespace-nowrap select-none shrink-0 pl-2">
+                  <input
+                    type="checkbox"
+                    checked={syncFontToLive}
+                    onChange={(e) => setSyncFontToLive(e.target.checked)}
+                    className="rounded border-violet-400 accent-violet-500"
+                  />
+                  Sync Live
+                </label>
+                {!syncFontToLive && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-2.5 text-[11px] whitespace-nowrap shrink-0"
+                    onClick={() => {
+                      if (liveState.isLiveLocked) {
+                        notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
+                        return;
+                      }
+                      void updateLive({
+                        typography: previewState.typography,
+                        item:
+                          liveState.item && previewState.item?.id === liveState.item.id
+                            ? previewState.item
+                            : liveState.item,
+                      });
+                      notify('Pengaturan font diterapkan ke Live Proyektor.');
+                    }}
+                  >
+                    Terapkan Live
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -6898,6 +7019,16 @@ export function EasyWorshipConsole() {
         typography={settings.typography}
         onUpdateTypography={updateTypography}
         onSave={handleSaveScheduleItemModal}
+      />
+
+      <DocumentImportModal
+        open={docImportOpen}
+        onClose={() => setDocImportOpen(false)}
+        onImported={(_item, opts) => {
+          if (opts?.savedAsSong) {
+            void loadSongs();
+          }
+        }}
       />
 
       {/* AI Liturgy Builder Modal */}

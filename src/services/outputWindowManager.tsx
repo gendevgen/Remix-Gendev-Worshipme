@@ -44,6 +44,7 @@ interface SnapshotState {
   bibleTypography?: BibleTypographyConfig;
   fallbackTheme?: WorshipTheme;
   projectorMonitorId: string;
+  stageMonitorId: string;
 }
 
 const DEFAULT_LIVE: LiveState = {
@@ -83,6 +84,7 @@ let latestSnapshot: SnapshotState = {
   stageState: DEFAULT_STAGE,
   churchName: 'Gereja Kristen Modern',
   projectorMonitorId: 'display-2',
+  stageMonitorId: 'display-3',
 };
 
 const stateSubscribers = new Set<(snap: SnapshotState) => void>();
@@ -275,9 +277,10 @@ export function syncPopupOutputState(
     playlist,
     churchName: settings.logo?.title || settings.general.churchName || 'Gereja Kristen Modern',
     logoConfig: settings.logo,
-    bibleTypography: settings.bibleTypography,
+    bibleTypography: liveState.bibleTypography ?? settings.bibleTypography,
     fallbackTheme: resolvedDefault,
     projectorMonitorId: settings.display.projectorMonitorId || 'display-2',
+    stageMonitorId: settings.display.stageMonitorId || 'display-3',
   };
   emitStateSnapshot();
 }
@@ -479,6 +482,7 @@ function shouldAutoFullscreen(
 }
 
 function cleanupPopupKind(kind: OutputWindowKind) {
+  virtualOutputActive[kind] = false;
   const root = activeRoots[kind];
   if (root) {
     try {
@@ -532,13 +536,16 @@ export async function openOutputWindow(
   kind: OutputWindowKind,
   options: OpenOutputWindowOptions = {}
 ): Promise<{ ok: boolean; isOpen: boolean; blocked?: boolean; message: string }> {
-  const monitorId = options.monitorId || latestSnapshot.projectorMonitorId || 'display-2';
+  const defaultMonitorId =
+    kind === 'stage'
+      ? latestSnapshot.stageMonitorId || 'display-3'
+      : latestSnapshot.projectorMonitorId || 'display-2';
+  const monitorId = options.monitorId || defaultMonitorId;
   const fullscreen = options.fullscreen ?? true;
   const outputPosition = options.outputPosition;
 
-  virtualOutputActive[kind] = true;
-
   if (isTauriDesktop()) {
+    virtualOutputActive[kind] = true;
     void syncTauriLiveState(latestSnapshot.liveState);
     if (kind === 'stage') {
       void syncTauriStageState(latestSnapshot.stageState);
@@ -604,6 +611,8 @@ export async function openOutputWindow(
   if (kind === 'stage') {
     const stageTab = window.open('/?view=stage', '_blank');
     if (!stageTab) {
+      virtualOutputActive.stage = false;
+      emitStatusSnapshot();
       return {
         ok: false,
         isOpen: false,
@@ -611,7 +620,9 @@ export async function openOutputWindow(
         message: 'Browser memblokir pop-up Stage Display. Izinkan pop-up pada browser Anda.',
       };
     }
+    virtualOutputActive.stage = true;
     activePopups.stage = stageTab;
+    startPopupCloseMonitor();
     emitStatusSnapshot();
     return {
       ok: true,
@@ -623,6 +634,7 @@ export async function openOutputWindow(
   // Never open a new browser tab or floating window over the laptop screen when no dedicated secondary
   // screen is granted; toggle the live output state directly in-place.
   if (!hasDedicatedSecondaryScreen) {
+    virtualOutputActive[kind] = true;
     emitStatusSnapshot();
     emitStateSnapshot();
     return {
@@ -667,7 +679,6 @@ export async function openOutputWindow(
 
   if (existing) {
     cleanupPopupKind(kind);
-    virtualOutputActive[kind] = true;
   }
 
   // CRITICAL: Open `about:blank` synchronously on user click!
@@ -688,6 +699,7 @@ export async function openOutputWindow(
 
   const popup = window.open('', `gendev_worshipme_${kind}`, features);
   if (!popup) {
+    virtualOutputActive[kind] = false;
     emitStatusSnapshot();
     return {
       ok: false,
@@ -698,6 +710,7 @@ export async function openOutputWindow(
     };
   }
 
+  virtualOutputActive[kind] = true;
   activePopups[kind] = popup;
 
   const title = 'GENDEV WORSHIPME — Live Output (Proyektor)';
@@ -749,6 +762,7 @@ export async function openOutputWindow(
   }
 
   const handlePopupClosed = () => {
+    virtualOutputActive[kind] = false;
     activeRoots[kind] = null;
     activePopups[kind] = null;
     emitStatusSnapshot();

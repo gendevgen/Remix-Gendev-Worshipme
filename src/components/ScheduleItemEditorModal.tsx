@@ -55,7 +55,7 @@ const BACKGROUND_CHOICES = [
   { label: 'Cahaya Emas', url: '/src/assets/images/bg_worship_light_rays_1795844114752.jpg' },
   { label: 'Lautan Tenang', url: '/src/assets/images/bg_worship_ocean_calm_1795844116168.jpg' },
   { label: 'Gelombang Ungu', url: '/src/assets/images/bg_worship_abstract_waves_1795844117461.jpg' },
-  { label: 'Langit Bintang', url: '/src/assets/images/bg_worship_stars_night_1795844118980.jpg' },
+  { label: 'Langit Emas', url: '/src/assets/images/bg_worship_golden_sky_1795844115592.jpg' },
 ];
 
 const SCHEDULE_COLOR_SWATCHES = [

@@ -90,7 +90,22 @@ export type MotionBackdropPreset =
   | 'monolith_charcoal'
   | 'burgundy_ribbon'
   | 'ochre_horizon'
-  | 'indigo_kinetic_bars';
+  | 'indigo_kinetic_bars'
+  | 'heavenly_gold_clouds'
+  | 'celestial_amber_clouds'
+  | 'twilight_magenta_sky'
+  | 'cathedral_arch_gold'
+  | 'topo_relief_sage'
+  | 'bauhaus_warm_sand'
+  | 'kinetic_vinyl_noir'
+  | 'aurora_jade_silk'
+  | 'stained_glass_prism'
+  | 'desert_dunes_copper'
+  | 'nordic_frost_minimal'
+  | 'cyber_grid_cobalt'
+  | 'olive_parchment_cross'
+  | 'solar_eclipse_obsidian'
+  | 'coral_horizon_bloom';
 
 export type MotionLyricLayout =
   | 'standard'
@@ -101,7 +116,10 @@ export type MotionLyricLayout =
   | 'stanza_contrast'
   | 'asymmetric_poster'
   | 'split_cadence'
-  | 'monolith_column';
+  | 'monolith_column'
+  | 'poster_hero_stack'
+  | 'magazine_spread'
+  | 'concert_billboard';
 
 export type TextEffectStyle =
   | 'none'
@@ -124,7 +142,14 @@ export type TextEffectStyle =
   | 'duotone_clean'
   | 'lower_band_rule'
   | 'serif_sans_contrast'
-  | 'outline_crisp_ink';
+  | 'outline_crisp_ink'
+  | 'script_celestial_ink'
+  | 'blockbuster_clean_stack'
+  | 'brush_swoosh_underline'
+  | 'editorial_highlight_tape'
+  | 'kinetic_corner_brackets'
+  | 'stacked_echo_ghost'
+  | 'cathedral_crest_divider';
 
 export interface TypographyConfig {
   fontFamily: string;
@@ -242,6 +267,8 @@ export interface SlideContent {
   operatorNotes?: string;
   reference?: string;
   bibleVersion?: string;
+  isVisualSlide?: boolean;
+  imageFit?: 'cover' | 'contain';
 }
 
 export interface PlaylistItem {
@@ -305,6 +332,7 @@ export interface LiveState {
   slideIndex: number;
   progressiveStep: number;
   typography: TypographyConfig;
+  bibleTypography?: BibleTypographyConfig;
   isBlackScreen: boolean;
   isClearScreen: boolean;
   isLogoScreen?: boolean;
@@ -528,7 +556,7 @@ export interface WorshipService {
 export interface AIProviderConfig {
   id: string;
   name: string;
-  providerType: 'gemini' | 'openai_compatible' | 'ollama' | 'stable_diffusion' | 'comfyui';
+  providerType: 'gemini';
   endpoint: string;
   model: string;
   parameters: Record<string, string | number | boolean>;
@@ -610,6 +638,7 @@ export interface AiChatResponse {
   offlineFallback: boolean;
   activeModel: string;
   accountEmail?: string;
+  latencyMs?: number;
   songResult?: {
     title: string;
     artist: string;

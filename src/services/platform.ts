@@ -751,4 +751,56 @@ export async function openStageInExternalBrowser(
   };
 }
 
+export interface DesktopGoogleSession {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoUrl?: string | null;
+  idToken?: string | null;
+  accessToken?: string | null;
+}
+
+export async function startTauriGoogleBrowserLogin(
+  firebaseConfigJson: string
+): Promise<DesktopGoogleSession> {
+  if (!isTauriDesktop()) {
+    throw new Error('Mode desktop Tauri tidak aktif.');
+  }
+  const invoke = getTauriInternals()?.invoke;
+  if (!invoke) {
+    throw new Error('Bridge Tauri tidak tersedia.');
+  }
+  const res = await invoke('start_google_browser_login', { firebaseConfigJson });
+  return res as DesktopGoogleSession;
+}
+
+export async function cancelTauriGoogleBrowserLogin(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await getTauriInternals()?.invoke?.('cancel_google_browser_login');
+  } catch {
+    // Ignore cancellation cleanup errors
+  }
+}
+
+export async function getTauriSavedGoogleSession(): Promise<DesktopGoogleSession | null> {
+  if (!isTauriDesktop()) return null;
+  try {
+    const res = await getTauriInternals()?.invoke?.('get_saved_google_session');
+    return (res as DesktopGoogleSession | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearTauriSavedGoogleSession(): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    await getTauriInternals()?.invoke?.('clear_saved_google_session');
+  } catch {
+    // Ignore keyring cleanup errors
+  }
+}
+
+
 

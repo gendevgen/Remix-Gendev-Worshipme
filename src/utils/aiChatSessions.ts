@@ -8,6 +8,7 @@ export interface ChatMessage {
   intent?: AiChatResponse['intent'];
   activeModel?: string;
   offlineFallback?: boolean;
+  latencyMs?: number;
   imagePreviewUrl?: string;
   songResult?: AiChatResponse['songResult'];
   songCandidates?: AiChatResponse['songCandidates'];

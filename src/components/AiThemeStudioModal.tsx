@@ -1,31 +1,44 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit3,
+  Eye,
   Layers,
   Play,
+  Radio,
   RefreshCw,
   Save,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
-  Tv,
+  Type,
+  Upload,
+  Wand2,
   X,
+  Zap,
 } from 'lucide-react';
-import { SlideCanvas } from '@/src/components/SlideCanvas';
 import type { LyricsDisplayMode, SlideContent, WorshipTheme } from '@/src/types';
-import {
-  downloadThemeJsonFile,
-  exportThemeToJson,
-} from '@/src/utils/themePortability';
+import { SlideCanvas } from '@/src/components/SlideCanvas';
+import { generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
 import {
   generateOfflineMotionThemes,
-  type OfflineColorMood,
-  type OfflineMotionArchitecture,
+  OFFLINE_MOODS,
+  type OfflineArchitectureId,
+  type OfflineMoodId,
 } from '@/src/utils/offlineMotionGenerator';
 import {
+  downloadThemeJsonFile,
+  exportThemesPackToJson,
+  exportThemeToJson,
+  parseImportedThemesJson,
+} from '@/src/utils/themePortability';
+import {
+  BUILT_IN_WORSHIP_THEMES,
+  MOTION_BACKDROP_PRESETS,
+  MOTION_LYRIC_LAYOUT_OPTIONS,
   TEXT_ANIMATION_OPTIONS,
   TEXT_EFFECT_OPTIONS,
 } from '@/src/utils/worshipThemes';
@@ -33,549 +46,742 @@ import {
 interface AiThemeStudioModalProps {
   open: boolean;
   onClose: () => void;
-  onSaveTheme: (theme: WorshipTheme, applyAsDefaultAllSongs: boolean) => Promise<void> | void;
-  onApplyPreview?: (theme: WorshipTheme) => void;
-  onApplyLive?: (theme: WorshipTheme) => void;
+  onSaveTheme: (theme: WorshipTheme, applyAsDefaultAll?: boolean) => Promise<void> | void;
+  onApplyPreview: (theme: WorshipTheme) => void;
+  onApplyLive: (theme: WorshipTheme) => void;
   onEditManual?: (theme: WorshipTheme) => void;
   onOpenChatbotAi?: () => void;
 }
 
-const ARCHITECTURES: Array<{ id: OfflineMotionArchitecture; label: string }> = [
-  { id: 'all', label: 'Campur 4 Gaya Unik' },
-  { id: 'swiss_architectural', label: 'Swiss Arsitektur' },
-  { id: 'editorial_serif', label: 'Liturgi Editorial' },
-  { id: 'kinetic_stage', label: 'Kinetik Panggung' },
-  { id: 'topographic_calm', label: 'Kontur Teduh' },
-  { id: 'broadcast_clean', label: 'Siaran Presisi' },
+const DEFAULT_SAMPLE_LYRICS = 'MERASAKAN HADIRAT TUHAN\nDI TEMPAT INI';
+
+const QUICK_SAMPLE_SNIPPETS = [
+  { label: 'Tuhan Allah Hadir', text: 'Tuhan Allah Hadir\nPada Saat Ini' },
+  { label: 'Hadirat Tuhan', text: 'MERASAKAN HADIRAT TUHAN\nDI TEMPAT INI' },
+  { label: 'Hadirnya Kasih', text: 'HADIRNYA KASIH-MU\nMENGUATKAN JIWAKU' },
+  { label: 'Kuduslah Tuhan', text: 'KUDUS KUDUSLAH TUHAN\nSEMESTA ALAM' },
 ];
 
-const MOODS: Array<{ id: OfflineColorMood; label: string; swatch: string }> = [
-  { id: 'auto', label: 'Otomatis Beragam', swatch: 'linear-gradient(135deg, #0f766e, #4338ca, #b45309)' },
-  { id: 'gelap_elegan', label: 'Gelap Arsitektural', swatch: 'linear-gradient(135deg, #0b1116, #1e293b)' },
-  { id: 'hangat_khidmat', label: 'Hangat Liturgi', swatch: 'linear-gradient(135deg, #2b130c, #9a3412)' },
-  { id: 'alam_teduh', label: 'Alam Teduh Pinus', swatch: 'linear-gradient(135deg, #071712, #059669)' },
-  { id: 'cerah_energi', label: 'Kobalt Dinamis', swatch: 'linear-gradient(135deg, #071326, #2563eb)' },
-  { id: 'monokrom_tajam', label: 'Monokrom Grafit', swatch: 'linear-gradient(135deg, #09090b, #3f3f46)' },
+const QUICK_STYLE_CHIPS: Array<{
+  id: OfflineArchitectureId | 'all';
+  label: string;
+  badge?: string;
+  sample?: string;
+}> = [
+  { id: 'all', label: 'Semua Gaya (4 Berbeda)' },
+  {
+    id: 'cathedral_modern',
+    label: 'Katedral Neo-Gotik',
+    badge: 'Baru',
+    sample: 'KUDUS KUDUSLAH TUHAN\nSEMESTA ALAM',
+  },
+  {
+    id: 'concert_kinetic_echo',
+    label: 'Gema Konser LED',
+    badge: 'Baru',
+    sample: 'YESUS RAJA SEGALA RAJA\nBERKUASA SELAMANYA',
+  },
+  {
+    id: 'editorial_daylight_minimal',
+    label: 'Minimalis Studio',
+    badge: 'Baru',
+    sample: 'KASIH SETIA-MU\nTAK PERNAH BERUBAH',
+  },
+  {
+    id: 'celestial_script',
+    label: 'Skrip Awan Surgawi',
+    sample: 'Tuhan Allah Hadir\nPada Saat Ini',
+  },
+  {
+    id: 'blockbuster_poster',
+    label: 'Poster Hadirat Awan',
+    sample: 'MERASAKAN HADIRAT TUHAN',
+  },
+  {
+    id: 'brush_swoosh',
+    label: 'Kuas Senja Swoosh',
+    sample: 'HADIRNYA KASIH-MU\nMENGUATKAN JIWAKU',
+  },
+  { id: 'swiss_architectural', label: 'Arsitektur Swiss' },
+  { id: 'editorial_liturgical', label: 'Editorial Liturgi' },
+  { id: 'concert_monolith', label: 'Monolit Konser' },
+  { id: 'broadcast_blueprint', label: 'Cetak Biru Pujian' },
 ];
 
-export const AiThemeStudioModal: React.FC<AiThemeStudioModalProps> = ({
+const INITIAL_DISPLAY_MODE: LyricsDisplayMode = 'double_line';
+
+export function AiThemeStudioModal({
   open,
   onClose,
   onSaveTheme,
   onApplyPreview,
   onApplyLive,
   onEditManual,
-}) => {
-  const [architecture, setArchitecture] = useState<OfflineMotionArchitecture>('all');
-  const [mood, setMood] = useState<OfflineColorMood>('auto');
-  const [displayMode, setDisplayMode] = useState<LyricsDisplayMode>('double_line');
-  const [textAlign, setTextAlign] = useState<'left' | 'center' | 'right' | 'auto'>('auto');
-  const [songContext, setSongContext] = useState('');
-  const [seed, setSeed] = useState<number>(() => Date.now());
+  onOpenChatbotAi,
+}: AiThemeStudioModalProps) {
+  const [architecture, setArchitecture] = useState<OfflineArchitectureId | 'all'>('all');
+  const [mood, setMood] = useState<OfflineMoodId>('auto');
+  const [displayMode, setDisplayMode] = useState<LyricsDisplayMode>(INITIAL_DISPLAY_MODE);
+  const [sampleLyrics, setSampleLyrics] = useState(DEFAULT_SAMPLE_LYRICS);
+  const [seed, setSeed] = useState<number>(20261211);
   const [variants, setVariants] = useState<WorshipTheme[]>(() =>
-    generateOfflineMotionThemes({ seed: 202612, count: 4 })
+    generateOfflineMotionThemes({
+      architecture: 'all',
+      mood: 'auto',
+      displayMode: INITIAL_DISPLAY_MODE,
+      songContext: DEFAULT_SAMPLE_LYRICS,
+      seed: 20261211,
+      count: 4,
+    })
   );
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [hoveredVariantIdx, setHoveredVariantIdx] = useState<number | null>(null);
-  const [hoverNonces, setHoverNonces] = useState<Record<number, number>>({});
-  const [sampleLyrics, setSampleLyrics] = useState('YESUS KAU KEKUATAN\nDI HIDUPKU SELAMANYA');
-  const [animationNonce, setAnimationNonce] = useState(0);
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [savingAll, setSavingAll] = useState(false);
-  const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
+  const [animNonce, setAnimNonce] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
-  const regenerateBatch = useCallback(
-    (nextSeed?: number, nextArch?: OfflineMotionArchitecture, nextMood?: OfflineColorMood, nextMode?: LyricsDisplayMode, nextAlign?: 'left' | 'center' | 'right' | 'auto', nextContext?: string) => {
-      const s = nextSeed ?? Math.floor(Date.now() + Math.random() * 100000);
-      setSeed(s);
-      const batch = generateOfflineMotionThemes({
-        architecture: nextArch ?? architecture,
-        mood: nextMood ?? mood,
-        displayMode: nextMode ?? displayMode,
-        textAlign: (nextAlign ?? textAlign) === 'auto' ? undefined : (nextAlign ?? textAlign) as 'left' | 'center' | 'right',
-        songContext: nextContext ?? songContext,
-        seed: s,
-        count: 4,
-      });
-      setVariants(batch);
-      setSelectedIndex(0);
-      setSavedIds({});
-      setAnimationNonce((n) => n + 1);
-      setNotice(null);
-    },
-    [architecture, mood, displayMode, textAlign, songContext]
-  );
+  const safeSelectedIdx = Math.min(selectedIdx, Math.max(0, variants.length - 1));
+  const activeTheme = variants[safeSelectedIdx] || variants[0];
+
+  const regenerateOffline = (opts?: {
+    nextArch?: OfflineArchitectureId | 'all';
+    nextMood?: OfflineMoodId;
+    nextDisplay?: LyricsDisplayMode;
+    nextLyrics?: string;
+    nextSeed?: number;
+  }) => {
+    const a = opts?.nextArch ?? architecture;
+    const m = opts?.nextMood ?? mood;
+    const d = opts?.nextDisplay ?? displayMode;
+    const l = opts?.nextLyrics ?? sampleLyrics;
+    const s = opts?.nextSeed ?? seed + 137;
+    setSeed(s);
+    setErrorMessage(null);
+    const nextList = generateOfflineMotionThemes({
+      architecture: a,
+      mood: m,
+      displayMode: d,
+      songContext: l,
+      seed: s,
+      count: 4,
+    });
+    setVariants(nextList);
+    setSelectedIdx(0);
+    setPreviewSlideIdx(0);
+    setAnimNonce((n) => n + 1);
+  };
+
+  const generatedPreviewSlides = useMemo<SlideContent[]>(() => {
+    if (!activeTheme) return [];
+    const cleaned = (sampleLyrics || DEFAULT_SAMPLE_LYRICS).trim() || DEFAULT_SAMPLE_LYRICS;
+    const sliced = generateSlidesFromLyrics(
+      cleaned,
+      activeTheme.typography.displayMode || displayMode,
+      activeTheme.typography.longTextPolicy || 'shrink_then_split'
+    );
+    const baseList =
+      sliced.length > 0
+        ? sliced
+        : [
+            {
+              id: 'preview-fallback-0',
+              label: 'Preview Tema Motion',
+              text: cleaned,
+              lines: cleaned.split('\n').map((s) => s.trim()).filter(Boolean),
+            },
+          ];
+
+    return baseList.map((sl, idx) => ({
+      ...sl,
+      id: `motion-studio-${activeTheme.id}-${idx}`,
+      label: sl.label || 'Preview Tema Motion',
+      backgroundType: activeTheme.backgroundType,
+      motionPreset: activeTheme.motionPreset,
+      customMotionPalette: activeTheme.customMotionPalette,
+      backgroundColor: activeTheme.backgroundColor,
+    }));
+  }, [activeTheme, displayMode, sampleLyrics]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    if (previewSlideIdx >= generatedPreviewSlides.length) {
+      setPreviewSlideIdx(0);
+    }
+  }, [generatedPreviewSlides.length, previewSlideIdx]);
 
-  const activeTheme = variants[selectedIndex] || variants[0];
+  const activePreviewSlide = generatedPreviewSlides[previewSlideIdx] || generatedPreviewSlides[0] || null;
+  const nextPreviewSlideText =
+    generatedPreviewSlides[previewSlideIdx + 1]?.text || activePreviewSlide?.nextLinePreview || '';
 
-  const previewSlide: SlideContent = useMemo(() => {
-    const rawLines = sampleLyrics
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const lines = rawLines.length > 0 ? rawLines : ['YESUS KAU KEKUATAN', 'DI HIDUPKU SELAMANYA'];
-    return {
-      id: `offline-gen-preview-${seed}-${selectedIndex}`,
-      label: 'Preview Motion Offline',
-      text: lines.join('\n'),
-      lines,
-      backgroundType: 'motion',
-      motionPreset: activeTheme?.motionPreset,
-      customMotionPalette: activeTheme?.customMotionPalette,
-      backgroundColor: activeTheme?.backgroundColor,
-    };
-  }, [sampleLyrics, seed, selectedIndex, activeTheme]);
+  const animLabel = useMemo(() => {
+    const found = TEXT_ANIMATION_OPTIONS.find((a) => a.id === activeTheme?.typography.textAnimation);
+    return found?.label || activeTheme?.typography.textAnimation || 'Clip Reveal';
+  }, [activeTheme]);
 
-  if (!open) return null;
+  const effectLabel = useMemo(() => {
+    const found = TEXT_EFFECT_OPTIONS.find((e) => e.id === activeTheme?.typography.textEffect);
+    return found?.label || activeTheme?.typography.textEffect || 'Bersih';
+  }, [activeTheme]);
 
-  const handleSaveOne = async (theme: WorshipTheme, applyDefault: boolean) => {
-    setSavingId(theme.id);
+  const layoutLabel = useMemo(() => {
+    const found = MOTION_LYRIC_LAYOUT_OPTIONS.find((l) => l.id === activeTheme?.typography.motionLyricStyle);
+    return found?.label || activeTheme?.typography.motionLyricStyle || 'Standar';
+  }, [activeTheme]);
+
+  const presetLabel = useMemo(() => {
+    if (activeTheme?.customMotionPalette) return 'Palet Strata Matte';
+    const found = MOTION_BACKDROP_PRESETS.find((p) => p.id === activeTheme?.motionPreset);
+    return found?.label || activeTheme?.motionPreset || 'Motion Preset';
+  }, [activeTheme]);
+
+  if (!open || !activeTheme) return null;
+
+  const handleSave = async (applyDefault: boolean) => {
+    setSaving(true);
+    setStatusMessage(null);
+    setErrorMessage(null);
     try {
-      await onSaveTheme(theme, applyDefault);
-      setSavedIds((prev) => ({ ...prev, [theme.id]: true }));
-      setNotice(
+      await onSaveTheme(activeTheme, applyDefault);
+      setStatusMessage(
         applyDefault
-          ? `"${theme.name}" disimpan & dijadikan tema default semua lagu.`
-          : `"${theme.name}" berhasil disimpan ke Tema & Motion Lyric.`
+          ? `Tema "${activeTheme.name}" tersimpan & dijadikan Default Semua Lagu.`
+          : `Tema "${activeTheme.name}" tersimpan ke Galeri Tema & Motion Lyric.`
       );
     } finally {
-      setSavingId(null);
+      setSaving(false);
     }
   };
 
-  const handleSaveAll = async () => {
-    setSavingAll(true);
+  const handleExportSingle = () => {
+    const json = exportThemeToJson(activeTheme);
+    downloadThemeJsonFile(activeTheme.name, json);
+    setStatusMessage(`Tema "${activeTheme.name}" berhasil diekspor ke JSON.`);
+  };
+
+  const handleExportAll = () => {
+    const json = exportThemesPackToJson(variants);
+    downloadThemeJsonFile(`paket-motion-${variants.length}-tema`, json);
+    setStatusMessage(`${variants.length} variasi tema berhasil diekspor sebagai paket JSON.`);
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
     try {
-      for (const variant of variants) {
-        if (!savedIds[variant.id]) {
-          await onSaveTheme(variant, false);
-        }
-      }
-      const nextSaved: Record<string, boolean> = {};
-      variants.forEach((v) => {
-        nextSaved[v.id] = true;
-      });
-      setSavedIds(nextSaved);
-      setNotice(`${variants.length} tema Motion offline berhasil ditambahkan ke galeri tema.`);
-    } finally {
-      setSavingAll(false);
+      const text = await file.text();
+      const imported = parseImportedThemesJson(text);
+      setVariants(imported);
+      setSelectedIdx(0);
+      setPreviewSlideIdx(0);
+      setErrorMessage(null);
+      setAnimNonce((n) => n + 1);
+      setStatusMessage(`${imported.length} tema berhasil dimuat dari file JSON.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'File JSON tema tidak valid.');
     }
   };
 
-  const animLabel =
-    TEXT_ANIMATION_OPTIONS.find((a) => a.id === activeTheme?.typography.textAnimation)?.label ||
-    activeTheme?.typography.textAnimation ||
-    '';
-  const effectLabel =
-    TEXT_EFFECT_OPTIONS.find((e) => e.id === activeTheme?.typography.textEffect)?.label ||
-    activeTheme?.typography.textEffect ||
-    '';
+  const handleSelectStyleChip = (chip: (typeof QUICK_STYLE_CHIPS)[number]) => {
+    const nextLyrics = chip.sample || sampleLyrics;
+    setArchitecture(chip.id);
+    if (chip.sample) {
+      setSampleLyrics(chip.sample);
+    }
+    regenerateOffline({
+      nextArch: chip.id,
+      nextLyrics,
+      nextSeed: seed + 53,
+    });
+  };
 
-  const modalNode = (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/82 p-3 sm:p-4">
-      <div className="w-full max-w-6xl max-h-[93vh] gw-glass-panel border border-violet-400/25 rounded-2xl flex flex-col overflow-hidden text-white">
+  const handleDisplayModeChange = (nextMode: LyricsDisplayMode) => {
+    setDisplayMode(nextMode);
+    setVariants((prev) =>
+      prev.map((t) => ({
+        ...t,
+        typography: {
+          ...t.typography,
+          displayMode: nextMode,
+        },
+      }))
+    );
+    setPreviewSlideIdx(0);
+    setAnimNonce((n) => n + 1);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-6xl max-h-[94vh] rounded-3xl gw-glass-panel border border-violet-400/35 shadow-[0_24px_80px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-violet-400/20 flex flex-wrap items-center justify-between gap-3 bg-[#100A24]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-teal-600/85 border border-teal-300/35 flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4 text-white" />
+        <div className="px-4 sm:px-6 py-3.5 border-b border-violet-400/20 bg-gradient-to-r from-[#19103c]/95 via-[#120b2d]/95 to-[#0b152a]/95 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-500 flex items-center justify-center shadow-[0_0_24px_rgba(16,185,129,0.45)] shrink-0">
+              <Sparkles className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-white truncate">
-                Generator Tema Motion Offline · Tanpa Glow
+              <h2 className="text-sm sm:text-base font-display font-bold text-white flex flex-wrap items-center gap-2">
+                <span>Generator Tema Motion Offline</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35">
+                  <Zap className="w-3 h-3" />
+                  100% Offline Instan • {BUILT_IN_WORSHIP_THEMES.length} Tema Bawaan
+                </span>
               </h2>
               <p className="text-[11px] text-violet-200/75 truncate">
-                100% offline &amp; ringan — menciptakan gaya tipografi &amp; gerak modern unik bebas efek glow menyilaukan
+                Rancang 4 variasi tema Motion Lyric modern instan tanpa internet — bebas error, kontras proyektor tajam.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => regenerateBatch()}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              <Shuffle className="w-3.5 h-3.5" /> Acak 4 Gaya Baru
-            </button>
-            <button
-              type="button"
-              disabled={savingAll}
-              onClick={() => void handleSaveAll()}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-emerald-400/40 bg-emerald-600/20 hover:bg-emerald-600/35 text-xs font-semibold text-emerald-100 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Layers className="w-3.5 h-3.5" /> {savingAll ? 'Menyimpan...' : 'Simpan Semua (4)'}
-            </button>
+          <div className="flex items-center gap-2">
+            {onOpenChatbotAi && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenChatbotAi();
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/30 text-[11px] font-semibold text-violet-100 transition"
+              >
+                <Wand2 className="w-3.5 h-3.5 text-violet-300" />
+                Chatbot AI
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Tutup generator tema motion offline"
-              className="p-1.5 rounded-lg text-violet-300/70 hover:text-white hover:bg-violet-500/20 cursor-pointer"
+              className="p-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-violet-200 hover:text-white transition"
+              title="Tutup"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Notice Bar */}
-        {notice && (
-          <div className="px-5 py-2 border-b border-emerald-400/25 bg-emerald-500/15 text-xs text-emerald-100 flex items-center justify-between gap-2">
-            <span>{notice}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="text-[11px] underline opacity-80 hover:opacity-100"
-            >
-              Tutup
-            </button>
-          </div>
-        )}
-
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 sm:p-5">
-          {/* Left Column: Controls + 4 Variant Cards */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left Panel: Offline Controls */}
           <div className="lg:col-span-5 flex flex-col gap-3">
-            {/* Control Deck */}
-            <div className="rounded-xl border border-violet-400/20 bg-[#140E2C]/85 p-3 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-300" /> Parameter Desain Motion
+            {/* Signature & Architecture Style Picker */}
+            <div className="p-3.5 rounded-2xl bg-[#0D0822]/85 border border-violet-400/20 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-violet-200/80 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-emerald-300" />
+                  10 Gaya Arsitektur Motion Modern
                 </span>
-                <span className="text-[10px] font-mono text-violet-200/70">Offline · Cepat</span>
+                <button
+                  type="button"
+                  onClick={() => regenerateOffline({ nextSeed: Date.now() })}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/35 text-[11px] font-semibold text-white transition"
+                >
+                  <Shuffle className="w-3 h-3" />
+                  Acak 4 Baru
+                </button>
               </div>
 
-              <div>
-                <label className="block text-[11px] text-violet-200/75 mb-1">
-                  Arsitektur &amp; Kepribadian Gerak
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {ARCHITECTURES.map((arch) => {
-                    const active = architecture === arch.id;
-                    return (
-                      <button
-                        key={arch.id}
-                        type="button"
-                        onClick={() => {
-                          setArchitecture(arch.id);
-                          regenerateBatch(undefined, arch.id);
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap border transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-violet-600 border-violet-400 text-white'
-                            : 'bg-[#0D0822]/85 border-violet-400/20 text-violet-200/80 hover:text-white'
-                        }`}
-                      >
-                        {arch.label}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_STYLE_CHIPS.map((chip) => {
+                  const active = architecture === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => handleSelectStyleChip(chip)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                        active
+                          ? 'bg-emerald-500/25 border-emerald-300/75 text-white shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                          : 'bg-[#120b2d]/80 border-violet-400/20 text-violet-200/80 hover:border-violet-400/50 hover:text-white'
+                      }`}
+                    >
+                      <span>{chip.label}</span>
+                      {chip.badge && (
+                        <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-200 text-[9px] font-bold uppercase">
+                          {chip.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div>
-                <label className="block text-[11px] text-violet-200/75 mb-1">
-                  Nuansa Palet Warna (Matte &amp; Jernih)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  {MOODS.map((m) => {
-                    const active = mood === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          setMood(m.id);
-                          regenerateBatch(undefined, undefined, m.id);
-                        }}
-                        className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-medium border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-violet-600/35 border-violet-400 text-white'
-                            : 'bg-[#0D0822]/85 border-violet-400/20 text-violet-200/80 hover:text-white'
-                        }`}
-                      >
-                        <span
-                          className="w-3 h-3 rounded-sm shrink-0 border border-white/25"
-                          style={{ background: m.swatch }}
-                        />
-                        <span className="truncate">{m.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <div>
-                  <label className="block text-[11px] text-violet-200/75 mb-1">Mode Baris</label>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-violet-300/80 mb-1">
+                    Suasana Warna (Mood)
+                  </label>
+                  <select
+                    value={mood}
+                    onChange={(e) => {
+                      const val = e.target.value as OfflineMoodId;
+                      setMood(val);
+                      regenerateOffline({ nextMood: val, nextSeed: seed + 19 });
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl bg-[#150E36] border border-violet-400/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  >
+                    <option value="auto">Otomatis dari Lirik</option>
+                    {OFFLINE_MOODS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-violet-300/80 mb-1">
+                    Mode Baris Proyektor
+                  </label>
                   <select
                     value={displayMode}
-                    onChange={(e) => {
-                      const val = e.target.value as LyricsDisplayMode;
-                      setDisplayMode(val);
-                      regenerateBatch(undefined, undefined, undefined, val);
-                    }}
-                    className="w-full h-8 px-2 rounded-lg bg-[#0D0822] border border-violet-400/25 text-xs text-white"
+                    onChange={(e) => handleDisplayModeChange(e.target.value as LyricsDisplayMode)}
+                    className="w-full px-2.5 py-2 rounded-xl bg-[#150E36] border border-violet-400/25 text-xs text-white focus:outline-none focus:border-emerald-400"
                   >
                     <option value="double_line">2 Baris Seimbang</option>
                     <option value="single_line">1 Baris Besar</option>
-                    <option value="progressive">Progresif 2-Baris</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] text-violet-200/75 mb-1">Perataan</label>
-                  <select
-                    value={textAlign}
-                    onChange={(e) => {
-                      const val = e.target.value as 'left' | 'center' | 'right' | 'auto';
-                      setTextAlign(val);
-                      regenerateBatch(undefined, undefined, undefined, undefined, val);
-                    }}
-                    className="w-full h-8 px-2 rounded-lg bg-[#0D0822] border border-violet-400/25 text-xs text-white"
-                  >
-                    <option value="auto">Otomatis Sesuai Gaya</option>
-                    <option value="center">Rata Tengah</option>
-                    <option value="left">Rata Kiri</option>
-                    <option value="right">Rata Kanan</option>
+                    <option value="progressive">Progresif (Aktif + Berikut)</option>
+                    <option value="two_words_progressive">2 Kata Progresif</option>
+                    <option value="paragraph">Paragraf Penuh</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] text-violet-200/75 mb-1">
-                  Topik Lagu / Kata Kunci Nuansa (Opsional)
-                </label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={songContext}
-                    onChange={(e) => setSongContext(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') regenerateBatch();
-                    }}
-                    placeholder="Misal: Sukacita, Kasih Bapa, Ibadah Raya..."
-                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#0D0822] border border-violet-400/25 text-xs text-white placeholder:text-violet-300/40"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => regenerateBatch()}
-                    className="h-8 px-3 rounded-lg bg-[#22194A] hover:bg-violet-600 border border-violet-400/25 text-xs font-medium text-white whitespace-nowrap cursor-pointer"
-                  >
-                    Buat
-                  </button>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-wider text-violet-300/80 flex items-center gap-1">
+                    <Type className="w-3 h-3" />
+                    Teks Contoh Preview
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_SAMPLE_SNIPPETS.map((s) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => {
+                          setSampleLyrics(s.text);
+                          setPreviewSlideIdx(0);
+                          setAnimNonce((n) => n + 1);
+                        }}
+                        className="px-1.5 py-0.5 rounded-md bg-white/5 hover:bg-violet-500/25 border border-white/10 text-[9.5px] text-violet-200 transition"
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <textarea
+                  value={sampleLyrics}
+                  onChange={(e) => {
+                    setSampleLyrics(e.target.value);
+                    setPreviewSlideIdx(0);
+                  }}
+                  rows={2}
+                  placeholder="Ketik 1-3 baris lirik untuk uji tampilan proyektor..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#150E36] border border-violet-400/25 text-xs text-white focus:outline-none focus:border-emerald-400 resize-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => regenerateOffline({ nextSeed: Date.now() })}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white shadow-[0_0_20px_rgba(16,185,129,0.35)] transition"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Generate 4 Tema Motion Offline Instan
+              </button>
+            </div>
+
+            {/* Active Theme Technical Breakdown */}
+            <div className="p-3.5 rounded-2xl bg-[#0D0822]/85 border border-violet-400/20 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-violet-300/75">
+                    Spesifikasi Tema Terpilih
+                  </div>
+                  <div className="text-sm font-display font-bold text-white truncate">
+                    {activeTheme.name}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAnimNonce((n) => n + 1)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white transition shrink-0"
+                  title="Putar ulang animasi masuk teks"
+                >
+                  <Play className="w-3 h-3" />
+                  Ulangi Animasi
+                </button>
+              </div>
+              <p className="text-[11px] text-violet-200/75 leading-relaxed">{activeTheme.description}</p>
+              <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10.5px]">
+                <div className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                  <span className="text-violet-300/70 block text-[9.5px] uppercase">Font</span>
+                  <span className="text-white font-semibold truncate block">{activeTheme.typography.fontFamily}</span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                  <span className="text-violet-300/70 block text-[9.5px] uppercase">Animasi</span>
+                  <span className="text-white font-semibold truncate block">{animLabel}</span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                  <span className="text-violet-300/70 block text-[9.5px] uppercase">Efek Teks</span>
+                  <span className="text-white font-semibold truncate block">{effectLabel}</span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                  <span className="text-violet-300/70 block text-[9.5px] uppercase">Tata Letak &amp; Latar</span>
+                  <span className="text-white font-semibold truncate block">
+                    {layoutLabel} • {presetLabel}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* 4 Distinct Generated Variants */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-violet-200/80">
-                <span>Pilih Hasil Variasi ({variants.length} Gaya Berbeda)</span>
-                <button
-                  type="button"
-                  onClick={() => regenerateBatch()}
-                  className="inline-flex items-center gap-1 text-teal-300 hover:text-white cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" /> Ulangi Semua
-                </button>
+            {/* JSON Import / Export */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportSingle}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#150E36] hover:bg-violet-500/20 border border-violet-400/25 text-[11px] font-semibold text-violet-100 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Ekspor Tema
+              </button>
+              <button
+                type="button"
+                onClick={handleExportAll}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#150E36] hover:bg-violet-500/20 border border-violet-400/25 text-[11px] font-semibold text-violet-100 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Ekspor 4 Paket
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportJson}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#150E36] hover:bg-violet-500/20 border border-violet-400/25 text-[11px] font-semibold text-violet-100 transition"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Impor JSON
+              </button>
+            </div>
+          </div>
+
+          {/* Right Panel: Live 16:9 Stage + 4 Variant Cards + Actions */}
+          <div className="lg:col-span-7 flex flex-col gap-3">
+            {errorMessage && (
+              <div className="px-3.5 py-2 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-100">
+                {errorMessage}
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+            )}
+
+            {/* Main 16:9 Live Preview */}
+            <div className="rounded-2xl overflow-hidden border border-violet-400/35 bg-black shadow-[0_14px_40px_rgba(0,0,0,0.6)]">
+              <div className="px-3 py-2 bg-[#120b2d]/95 border-b border-violet-400/20 flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-semibold text-violet-100 truncate">
+                    Preview Proyektor 16:9 — {activeTheme.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {generatedPreviewSlides.length > 1 && (
+                    <div className="inline-flex items-center gap-1 bg-white/10 rounded-lg px-1.5 py-0.5 text-[10px] text-white">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewSlideIdx((i) => Math.max(0, i - 1));
+                          setAnimNonce((n) => n + 1);
+                        }}
+                        disabled={previewSlideIdx <= 0}
+                        className="p-0.5 disabled:opacity-35 hover:text-cyan-300"
+                        title="Slide Sebelumnya"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="font-mono">
+                        {previewSlideIdx + 1}/{generatedPreviewSlides.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewSlideIdx((i) => Math.min(generatedPreviewSlides.length - 1, i + 1));
+                          setAnimNonce((n) => n + 1);
+                        }}
+                        disabled={previewSlideIdx >= generatedPreviewSlides.length - 1}
+                        className="p-0.5 disabled:opacity-35 hover:text-cyan-300"
+                        title="Slide Berikutnya"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <span className="text-[10px] font-mono text-violet-300/80">
+                    {activeTheme.typography.displayMode.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              </div>
+              <div className="relative aspect-video w-full bg-black">
+                {activePreviewSlide && (
+                  <SlideCanvas
+                    slide={activePreviewSlide}
+                    nextSlideText={nextPreviewSlideText}
+                    typography={activeTheme.typography}
+                    fallbackBackgroundType={activeTheme.backgroundType}
+                    fallbackMotionPreset={activeTheme.motionPreset}
+                    fallbackCustomMotionPalette={activeTheme.customMotionPalette}
+                    fallbackBackgroundColor={activeTheme.backgroundColor}
+                    animationNonce={animNonce}
+                    animateBackdrop
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* 4 Generated Variant Thumbnails */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold uppercase tracking-wider text-violet-200/80 flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />
+                  Pilih Salah Satu dari {variants.length} Variasi Tema Offline
+                </span>
+                <span className="text-[10.5px] text-violet-300/75">
+                  Klik kartu untuk ganti preview &amp; putar animasi
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {variants.map((variant, idx) => {
-                  const isSelected = idx === selectedIndex;
-                  const isSaved = Boolean(savedIds[variant.id]);
+                  const selected = idx === safeSelectedIdx;
+                  const cardLines = (sampleLyrics || DEFAULT_SAMPLE_LYRICS)
+                    .split('\n')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .slice(0, 2);
+                  const cardSlide: SlideContent = {
+                    id: `thumb-${variant.id}`,
+                    label: 'Preview',
+                    text: cardLines.join('\n') || 'TUHAN ALLAH HADIR',
+                    lines: cardLines.length > 0 ? cardLines : ['TUHAN ALLAH HADIR'],
+                    backgroundType: variant.backgroundType,
+                    motionPreset: variant.motionPreset,
+                    customMotionPalette: variant.customMotionPalette,
+                    backgroundColor: variant.backgroundColor,
+                  };
                   return (
-                    <div
+                    <button
                       key={variant.id}
-                      role="button"
-                      tabIndex={0}
+                      type="button"
                       onClick={() => {
-                        setSelectedIndex(idx);
-                        setAnimationNonce((n) => n + 1);
+                        setSelectedIdx(idx);
+                        setPreviewSlideIdx(0);
+                        setAnimNonce((n) => n + 1);
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedIndex(idx);
-                          setAnimationNonce((n) => n + 1);
-                        }
-                      }}
-                      onMouseEnter={() => {
-                        setHoveredVariantIdx(idx);
-                        setHoverNonces((prev) => ({ ...prev, [idx]: (prev[idx] || 0) + 1 }));
-                      }}
-                      onMouseLeave={() => setHoveredVariantIdx((cur) => (cur === idx ? null : cur))}
-                      className={`rounded-xl border overflow-hidden text-left transition-colors cursor-pointer bg-[#140E2C]/90 ${
-                        isSelected
-                          ? 'border-teal-400 ring-1 ring-teal-400/50'
-                          : 'border-violet-400/20 hover:border-violet-400/55'
+                      className={`group rounded-2xl overflow-hidden border text-left transition ${
+                        selected
+                          ? 'border-emerald-400 ring-2 ring-emerald-400/35 bg-[#19103c]'
+                          : 'border-violet-400/20 bg-[#0D0822]/85 hover:border-violet-400/55'
                       }`}
                     >
-                      <div className="aspect-video w-full bg-black relative overflow-hidden pointer-events-none">
+                      <div className="relative aspect-video w-full overflow-hidden bg-black">
                         <SlideCanvas
-                          slide={{
-                            id: `var-thumb-${variant.id}`,
-                            label: variant.name,
-                            text: 'YESUS KAU KEKUATAN\nDI HIDUPKU',
-                            lines: ['YESUS KAU KEKUATAN', 'DI HIDUPKU'],
-                            backgroundType: 'motion',
-                            motionPreset: variant.motionPreset,
-                            customMotionPalette: variant.customMotionPalette,
-                            backgroundColor: variant.backgroundColor,
-                          }}
-                          fallbackBackgroundType="motion"
+                          slide={cardSlide}
+                          typography={variant.typography}
+                          fallbackBackgroundType={variant.backgroundType}
                           fallbackMotionPreset={variant.motionPreset}
                           fallbackCustomMotionPalette={variant.customMotionPalette}
                           fallbackBackgroundColor={variant.backgroundColor}
-                          typography={variant.typography}
-                          animationNonce={hoverNonces[idx] || 0}
-                          animateBackdrop={hoveredVariantIdx === idx}
-                          thumbnailMode={true}
                           scale={0.13}
+                          thumbnailMode
+                          animateBackdrop={false}
                         />
-                        {isSaved && (
-                          <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                            <Check className="w-2.5 h-2.5" /> Tersimpan
-                          </span>
+                        {selected && (
+                          <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center shadow">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </div>
                         )}
                       </div>
                       <div className="p-2">
-                        <p className="text-[11px] font-semibold text-white truncate">{variant.name}</p>
-                        <p className="text-[10px] text-violet-200/70 truncate mt-0.5">
-                          {variant.typography.fontFamily} · {variant.typography.textAnimation}
-                        </p>
+                        <div className="text-[11px] font-bold text-white truncate">{variant.name}</div>
+                        <div className="text-[9.5px] text-violet-300/80 truncate">
+                          {variant.typography.fontFamily} • {(variant.typography.textAnimation || 'fade').replace(/_/g, ' ')}
+                        </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             </div>
-          </div>
 
-          {/* Right Column: Interactive Stage + Actions */}
-          <div className="lg:col-span-7 flex flex-col gap-3">
-            {activeTheme && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-white truncate">{activeTheme.name}</h3>
-                    <p className="text-[11px] text-violet-200/75 truncate">
-                      {activeTheme.typography.fontFamily} · {effectLabel} · {animLabel} ·{' '}
-                      {activeTheme.typography.motionLyricStyle}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAnimationNonce((n) => n + 1)}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-violet-400/30 bg-[#1B133D] hover:bg-violet-600/35 text-xs font-medium text-white whitespace-nowrap cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5" /> Putar Ulang Animasi
-                  </button>
-                </div>
-
-                {/* Large 16:9 Live Preview */}
-                <div className="w-full aspect-video rounded-xl overflow-hidden border border-violet-400/30 bg-black">
-                  <SlideCanvas
-                    slide={previewSlide}
-                    fallbackBackgroundType="motion"
-                    fallbackMotionPreset={activeTheme.motionPreset}
-                    fallbackCustomMotionPalette={activeTheme.customMotionPalette}
-                    fallbackBackgroundColor={activeTheme.backgroundColor}
-                    typography={activeTheme.typography}
-                    animationNonce={animationNonce}
-                    animateBackdrop={true}
-                    scale={0.34}
-                  />
-                </div>
-
-                {/* Live Sample Lyric Tester */}
-                <div className="rounded-xl border border-violet-400/20 bg-[#140E2C]/80 p-3 space-y-2">
-                  <label className="block text-[11px] font-medium text-violet-200/80">
-                    Uji Lirik Langsung di Preview (ketik untuk mencoba panjang baris berbeda):
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={sampleLyrics}
-                    onChange={(e) => setSampleLyrics(e.target.value)}
-                    className="w-full rounded-lg bg-[#0D0822] border border-violet-400/25 px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-400"
-                  />
-                </div>
-
-                {/* Primary & Secondary Action Bar */}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={savingId === activeTheme.id}
-                    onClick={() => void handleSaveOne(activeTheme, false)}
-                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    {savedIds[activeTheme.id] ? 'Tersimpan ke Tema' : 'Simpan ke Tema'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingId === activeTheme.id}
-                    onClick={() => void handleSaveOne(activeTheme, true)}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  >
-                    <Check className="w-3.5 h-3.5" /> Simpan &amp; Default Semua Lagu
-                  </button>
-                  {onApplyPreview && (
-                    <button
-                      type="button"
-                      onClick={() => onApplyPreview(activeTheme)}
-                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-violet-400/30 bg-[#1B133D] hover:bg-violet-600/35 text-xs font-medium text-violet-100 whitespace-nowrap cursor-pointer"
-                    >
-                      Terapkan ke Preview
-                    </button>
-                  )}
-                  {onApplyLive && (
-                    <button
-                      type="button"
-                      onClick={() => onApplyLive(activeTheme)}
-                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-sky-400/40 bg-sky-600/20 hover:bg-sky-600/35 text-xs font-medium text-sky-100 whitespace-nowrap cursor-pointer"
-                    >
-                      <Tv className="w-3.5 h-3.5" /> Live Sekarang
-                    </button>
-                  )}
-                  {onEditManual && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onEditManual(activeTheme);
-                      }}
-                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-violet-400/25 bg-[#120C29] hover:border-violet-400 text-xs font-medium text-violet-100 whitespace-nowrap cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" /> Edit Detail
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadThemeJsonFile(activeTheme.name, exportThemeToJson(activeTheme));
-                      setNotice(`Tema "${activeTheme.name}" diekspor ke JSON.`);
-                    }}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-violet-400/25 bg-[#120C29] hover:border-violet-400 text-xs font-medium text-violet-100 whitespace-nowrap cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Ekspor JSON
-                  </button>
-                </div>
-              </>
+            {statusMessage && (
+              <div className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-100 flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span>{statusMessage}</span>
+              </div>
             )}
+
+            {/* Action Bar */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyPreview(activeTheme);
+                  setStatusMessage(`Tema "${activeTheme.name}" diterapkan ke Preview.`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#19103c] hover:bg-violet-500/25 border border-violet-400/35 text-xs font-semibold text-white transition"
+              >
+                <Eye className="w-3.5 h-3.5 text-cyan-300" />
+                Terapkan ke Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyLive(activeTheme);
+                  setStatusMessage(`Tema "${activeTheme.name}" ditayangkan ke Live Proyektor.`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-xs font-bold text-white shadow-[0_0_16px_rgba(225,29,72,0.35)] transition"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                Tayangkan Live
+              </button>
+              {onEditManual && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEditManual(activeTheme);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-violet-100 transition"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  Ubah Manual
+                </button>
+              )}
+              <div className="flex-1" />
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(false)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white transition disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Simpan ke Galeri
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-xs font-bold text-white shadow-[0_0_18px_rgba(16,185,129,0.35)] transition disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Simpan &amp; Default Semua Lagu
+              </button>
+            </div>
           </div>
         </div>
       </div>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
-};
+}

@@ -11,6 +11,7 @@ import {
   requestBrowserScreenDetails,
   setTauriOutputFullscreen,
 } from '@/src/services/platform';
+import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
 
 export interface ProjectorOutputContentProps {
   liveState: LiveState;
@@ -41,8 +42,14 @@ export function ProjectorOutputContent({
 }: ProjectorOutputContentProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastAudioSeekNonceRef = useRef<number>(0);
   const idleTimerRef = useRef<number | null>(null);
   const desktopMode = isTauriDesktop();
+  const resolvedAudioUrl = useResolvedMediaUrl(
+    liveState.activeMediaType === 'audio' ? liveState.activeMediaUrl : null
+  );
+  const effectiveAudioSrc =
+    liveState.activeMediaType === 'audio' ? resolvedAudioUrl || liveState.activeMediaUrl : null;
 
   const [scale, setScale] = useState(() => {
     const w = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
@@ -239,14 +246,43 @@ export function ProjectorOutputContent({
 
   useEffect(() => {
     const el = audioRef.current;
-    if (!el || liveState.activeMediaType !== 'audio' || !liveState.activeMediaUrl) return;
+    if (!el || liveState.activeMediaType !== 'audio' || !effectiveAudioSrc) return;
     el.volume = Math.min(1, Math.max(0, liveState.mediaVolume));
+    el.muted = liveState.mediaVolume <= 0.01;
+    el.playbackRate = Math.min(4, Math.max(0.25, liveState.activeMediaRate || 1));
+    el.loop = Boolean(liveState.activeMediaLoop);
     if (liveState.mediaIsPlaying) {
       void el.play().catch(() => {});
     } else {
       el.pause();
     }
-  }, [liveState.activeMediaType, liveState.activeMediaUrl, liveState.mediaIsPlaying, liveState.mediaVolume]);
+  }, [
+    liveState.activeMediaType,
+    effectiveAudioSrc,
+    liveState.mediaIsPlaying,
+    liveState.mediaVolume,
+    liveState.activeMediaRate,
+    liveState.activeMediaLoop,
+  ]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || liveState.activeMediaType !== 'audio' || !effectiveAudioSrc) return;
+    const nonce = liveState.activeMediaSeekNonce ?? 0;
+    if (liveState.activeMediaSeekSec != null && nonce !== lastAudioSeekNonceRef.current) {
+      lastAudioSeekNonceRef.current = nonce;
+      try {
+        el.currentTime = Math.max(0, liveState.activeMediaSeekSec);
+      } catch {
+        // Ignore seek before metadata is loaded
+      }
+    }
+  }, [
+    liveState.activeMediaType,
+    effectiveAudioSrc,
+    liveState.activeMediaSeekSec,
+    liveState.activeMediaSeekNonce,
+  ]);
 
   const currentSlide = liveState.item?.slides?.[liveState.slideIndex] ?? null;
   const nextSlide = liveState.item?.slides?.[liveState.slideIndex + 1] ?? null;
@@ -260,8 +296,8 @@ export function ProjectorOutputContent({
         cursorHidden ? 'cursor-none' : 'cursor-default'
       }`}
     >
-      {liveState.activeMediaType === 'audio' && liveState.activeMediaUrl && (
-        <audio ref={audioRef} src={liveState.activeMediaUrl} loop />
+      {liveState.activeMediaType === 'audio' && effectiveAudioSrc && (
+        <audio ref={audioRef} src={effectiveAudioSrc} loop={Boolean(liveState.activeMediaLoop)} />
       )}
 
       <SlideCanvas
@@ -274,7 +310,7 @@ export function ProjectorOutputContent({
         fallbackCustomMotionPalette={liveState.item ? liveState.item.customMotionPalette : fallbackTheme?.customMotionPalette}
         fallbackBackgroundColor={liveState.item ? liveState.item.backgroundColor : fallbackTheme?.backgroundColor}
         typography={liveState.typography}
-        bibleTypography={bibleTypography}
+        bibleTypography={liveState.bibleTypography ?? bibleTypography}
         logoConfig={logoConfig}
         isBlackScreen={liveState.isBlackScreen}
         isClearScreen={liveState.isClearScreen}

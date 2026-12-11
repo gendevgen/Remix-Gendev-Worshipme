@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   History,
@@ -27,14 +28,16 @@ import {
   Settings2,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Trash2,
   UserCheck,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 import { api } from '@/src/services/api';
 import {
-  signInWithDesktopProfile,
+  cancelGoogleSignIn,
   signInWithGoogle,
   signOutGoogle,
   subscribeGoogleAuthState,
@@ -55,12 +58,11 @@ import {
   type ChatSession,
 } from '@/src/utils/aiChatSessions';
 import { Button } from '@/src/components/ui/button';
-import { Input, Textarea } from '@/src/components/ui/input';
+import { Textarea } from '@/src/components/ui/input';
 import type {
   AiChatMode,
   AiChatResponse,
   AiThemeFromImagePayload,
-  AIProviderConfig,
   BibleVerse,
   BibleVersion,
   LyricsSourceId,
@@ -196,6 +198,8 @@ export function AiStudioPage() {
     takePreviewToLive,
     sendItemDirectlyToLive,
     updateLive,
+    safeLiveGuardActive,
+    markSafeLivePendingChange,
     playlist,
     setPlaylistAndSync,
     addToPlaylist,
@@ -212,9 +216,6 @@ export function AiStudioPage() {
   const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [showDesktopLogin, setShowDesktopLogin] = useState(() => isTauriDesktop());
-  const [desktopEmailInput, setDesktopEmailInput] = useState('');
-  const [desktopNameInput, setDesktopNameInput] = useState('');
 
   const [mode, setMode] = useState<AiChatMode>('auto');
   const [rightPanelTab, setRightPanelTab] = useState<'preview' | 'settings'>('preview');
@@ -233,26 +234,15 @@ export function AiStudioPage() {
   const [themeBackdropMode, setThemeBackdropMode] =
     useState<NonNullable<AiThemeFromImagePayload['backdropMode']>>('motion_ai');
   const [sending, setSending] = useState(false);
+  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
   const [selectedSourceByMsgId, setSelectedSourceByMsgId] = useState<Record<string, LyricsSourceId>>({});
   const [savedSourceKeys, setSavedSourceKeys] = useState<Record<string, string>>({});
   const [listening, setListening] = useState(false);
   const [bibleVersionId, setBibleVersionId] = useState(settings.bible.defaultVersionId || 'tb-id');
   const [bibleVersions, setBibleVersions] = useState<BibleVersion[]>([]);
-  const [activeModelLabel, setActiveModelLabel] = useState(() =>
-    isTauriDesktop() ? 'Pollinations AI (Gratis · Non-Google)' : 'gemini-4-hydrogen'
-  );
+  const [activeModelLabel, setActiveModelLabel] = useState('gemini-4-hydrogen');
   const [geminiConfigured, setGeminiConfigured] = useState(false);
-
-  // Local / LAN Providers inside Settings tab
-  const [providers, setProviders] = useState<AIProviderConfig[]>([]);
-  const [newProvider, setNewProvider] = useState({
-    name: '',
-    providerType: 'ollama' as AIProviderConfig['providerType'],
-    endpoint: 'http://127.0.0.1:11434',
-    model: 'llama3.1:8b',
-    requiresInternet: false,
-  });
 
   const googleEmail = googleUser?.email ?? null;
 
@@ -328,57 +318,60 @@ export function AiStudioPage() {
     try {
       const profile = await signInWithGoogle();
       setGoogleUser(profile);
-      notify(`Berhasil masuk sebagai ${profile.email}. Akun tersimpan untuk Chatbot AI.`);
+      notify(`Berhasil masuk dengan akun Google ${profile.email}.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.';
       setAuthError(msg);
-      setShowDesktopLogin(true);
       notify(msg);
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleDesktopProfileLogin = async (presetEmail?: string, presetName?: string) => {
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const profile = await signInWithDesktopProfile(
-        presetEmail ?? desktopEmailInput,
-        presetName ?? desktopNameInput
-      );
-      setGoogleUser(profile);
-      notify(`Masuk mode laptop sebagai ${profile.email}. Riwayat Chatbot AI tersimpan otomatis.`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal masuk ke profil Chatbot AI.';
-      setAuthError(msg);
-    } finally {
-      setAuthBusy(false);
-    }
+  const handleCancelGoogleLogin = async () => {
+    await cancelGoogleSignIn();
+    setAuthBusy(false);
+    setAuthError('Proses login Google di browser dibatalkan.');
   };
 
   const handleGoogleLogout = async () => {
+    streamAbortRef.current?.abort();
     setAuthBusy(true);
     setAuthError(null);
     try {
       await signOutGoogle();
       setGoogleUser(null);
       setInputText('');
-      notify('Berhasil logout dari akun Google Chatbot AI.');
+      notify('Berhasil keluar dari akun Google Chatbot AI.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal logout dari akun Google.');
+      notify(err instanceof Error ? err.message : 'Gagal keluar dari akun Google.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleQuickSwitchModel = async (modelId: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite') => {
+    if (activeModelLabel === modelId) return;
+    setActiveModelLabel(modelId);
+    try {
+      await api.setActiveGeminiModel(modelId);
+      notify(
+        modelId === 'gemini-3.5-flash-lite'
+          ? 'Mode Ultra Cepat aktif (Gemini 3.5 Flash Lite).'
+          : 'Model Utama aktif (Gemini 4 Flash).'
+      );
+    } catch {
+      // Keep local selection even if backend sync fails momentarily
     }
   };
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const themeImageInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     api.getBibleVersions().then(setBibleVersions).catch(() => {});
-    api.getAiProviders().then(setProviders).catch(() => {});
     api
       .getGeminiModels()
       .then((res) => {
@@ -386,6 +379,9 @@ export function AiStudioPage() {
         setGeminiConfigured(res.configured);
       })
       .catch(() => {});
+    return () => {
+      streamAbortRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -539,20 +535,34 @@ export function AiStudioPage() {
       setPreviewState((p) => (p.item ? { ...p, item: applyTo(p.item) } : p));
       setRightPanelTab('preview');
       notify('Latar belakang dipasang di Preview.');
-    } else if (target === 'live' && liveState.item) {
-      void updateLive({ item: applyTo(liveState.item), activeMediaUrl: null, activeMediaType: null });
-      notify('Latar belakang dipasang langsung ke Live Proyektor.');
+    } else if (target === 'live') {
+      if (safeLiveGuardActive) {
+        setPreviewState((p) => (p.item ? { ...p, item: applyTo(p.item) } : p));
+        setRightPanelTab('preview');
+        markSafeLivePendingChange('Latar Belakang AI');
+        notify('Mode Aman Ibadah: Latar dipasang ke Preview saja. Klik "Kirim Gaya ke Live" jika siap.');
+        return;
+      }
+      if (liveState.item) {
+        void updateLive({ item: applyTo(liveState.item), activeMediaUrl: null, activeMediaType: null });
+        notify('Latar belakang dipasang langsung ke Live Proyektor.');
+      }
     } else if (target === 'all') {
       const updated = playlist.map(applyTo);
       void setPlaylistAndSync(updated);
       setPreviewState((p) => (p.item ? { ...p, item: applyTo(p.item) } : p));
+      if (safeLiveGuardActive) {
+        markSafeLivePendingChange('Latar Belakang Jadwal');
+        notify(`Latar diterapkan ke Preview & ${updated.length} item Schedule (Mode Aman Ibadah: Live aman).`);
+        return;
+      }
       if (liveState.item) void updateLive({ item: applyTo(liveState.item) });
       notify(`Latar diterapkan ke seluruh ${updated.length} item Schedule.`);
     }
   };
 
   const applyGeneratedThemeToTarget = (theme: WorshipTheme, target: 'preview' | 'live' | 'all') => {
-    if (target === 'preview') {
+    if (target === 'preview' || (target === 'live' && safeLiveGuardActive)) {
       if (previewState.item) {
         const updated = applyThemeToPlaylistItem(previewState.item, theme, {
           inheritGlobalTypography: false,
@@ -592,7 +602,14 @@ export function AiStudioPage() {
         sendPlaylistItemToPreview(sampleItem, 0);
       }
       setRightPanelTab('preview');
-      notify(`Tema "${theme.name}" diterapkan di Preview.`);
+      if (target === 'live' && safeLiveGuardActive) {
+        markSafeLivePendingChange(`Tema "${theme.name}"`);
+        notify(
+          `Mode Aman Ibadah: Tema "${theme.name}" diterapkan ke Preview saja agar Live tidak terganggu.`
+        );
+      } else {
+        notify(`Tema "${theme.name}" diterapkan di Preview.`);
+      }
     } else if (target === 'live') {
       if (liveState.item) {
         const updatedLive = applyThemeToPlaylistItem(liveState.item, theme, {
@@ -742,52 +759,114 @@ export function AiStudioPage() {
       .slice(-12)
       .map((m) => ({ role: m.role, text: m.text }));
 
-    setMessages((prev) => [...prev, userMsg]);
+    const aiMsgId = `ai-${Date.now() + 1}`;
+    const placeholderMsg: ChatMessage = {
+      id: aiMsgId,
+      role: 'assistant',
+      text: '',
+      timestamp: nowTimeStr(),
+      activeModel: activeModelLabel,
+    };
+
+    setMessages((prev) => [...prev, userMsg, placeholderMsg]);
     if (!overrideText) setInputText('');
     setSending(true);
+    setStreamingMsgId(aiMsgId);
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
 
     try {
-      const res = await api.sendAiChat({
-        message: rawText,
-        mode: activeMode,
-        versionId: bibleVersionId,
-        history: historyPayload,
-        userEmail: googleUser.email,
-        userName: googleUser.displayName,
-      });
+      const res = await api.streamAiChat(
+        {
+          message: rawText,
+          mode: activeMode,
+          model: activeModelLabel,
+          versionId: bibleVersionId,
+          history: historyPayload,
+          userEmail: googleUser.email,
+          userName: googleUser.displayName,
+        },
+        {
+          signal: controller.signal,
+          onMeta: (meta) => {
+            if (meta.activeModel) setActiveModelLabel(meta.activeModel);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === aiMsgId
+                  ? {
+                      ...m,
+                      activeModel: meta.activeModel || m.activeModel,
+                      intent: (meta.intent as ChatMessage['intent']) || m.intent,
+                    }
+                  : m
+              )
+            );
+          },
+          onDelta: (chunk) => {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + chunk } : m))
+            );
+          },
+        }
+      );
 
-      const assistantMsg: ChatMessage = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        text: res.reply,
-        timestamp: nowTimeStr(),
-        intent: res.intent,
-        activeModel: res.activeModel,
-        offlineFallback: res.offlineFallback,
-        songResult: res.songResult,
-        songCandidates: res.songCandidates,
-        sourceStatuses: res.sourceStatuses,
-        bibleResult: res.bibleResult,
-        sermonResult: res.sermonResult,
-        announcementResult: res.announcementResult,
-        backdropResult: res.backdropResult,
-        savedSongId: res.songResult?.existingSongId || null,
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === aiMsgId
+            ? {
+                ...m,
+                text: res.reply || m.text,
+                intent: res.intent,
+                activeModel: res.activeModel || m.activeModel,
+                offlineFallback: res.offlineFallback,
+                latencyMs: res.latencyMs,
+                songResult: res.songResult,
+                songCandidates: res.songCandidates,
+                sourceStatuses: res.sourceStatuses,
+                bibleResult: res.bibleResult,
+                sermonResult: res.sermonResult,
+                announcementResult: res.announcementResult,
+                backdropResult: res.backdropResult,
+                savedSongId: res.songResult?.existingSongId || null,
+              }
+            : m
+        )
+      );
       if (res.activeModel) setActiveModelLabel(res.activeModel);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : 'Gagal menghubungi Chatbot AI.';
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'assistant',
-          text: `Terjadi kendala: ${errMsg}`,
-          timestamp: nowTimeStr(),
-        },
-      ]);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId
+              ? {
+                  ...m,
+                  text: m.text.trim()
+                    ? `${m.text.trim()}\n\n_(Dihentikan oleh pengguna)_`
+                    : 'Respons dihentikan oleh pengguna.',
+                }
+              : m
+          )
+        );
+      } else {
+        const errMsg = err instanceof Error ? err.message : 'Gagal menghubungi Google Gemini.';
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId
+              ? {
+                  ...m,
+                  text: `Terjadi kendala: ${errMsg}`,
+                }
+              : m
+          )
+        );
+      }
     } finally {
+      if (streamAbortRef.current === controller) {
+        streamAbortRef.current = null;
+      }
       setSending(false);
+      setStreamingMsgId(null);
     }
   };
 
@@ -833,22 +912,8 @@ export function AiStudioPage() {
     rec.start();
   };
 
-  const handleAddProvider = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await api.addAiProvider({ ...newProvider, parameters: {}, isDefault: false });
-      setProviders(await api.getAiProviders());
-      setNewProvider({
-        name: '',
-        providerType: 'ollama',
-        endpoint: 'http://127.0.0.1:11434',
-        model: 'llama3.1:8b',
-        requiresInternet: false,
-      });
-      notify('Provider AI lokal ditambahkan.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menambah provider.');
-    }
+  const handleStopStreaming = () => {
+    streamAbortRef.current?.abort();
   };
 
   const previewSlides = previewState.item?.slides ?? [];
@@ -863,24 +928,51 @@ export function AiStudioPage() {
         <div className="px-4 py-3 border-b border-violet-400/20 bg-[#100A24]/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h1 className="font-display text-base font-bold text-white leading-tight">
-              Chatbot AI
+              Chatbot AI Google Gemini
             </h1>
             <p className="text-xs text-violet-200/75 truncate mt-0.5">
               <span>Model: {activeModelLabel}</span>
               <span aria-hidden="true"> · </span>
               <span className="text-emerald-300">
                 {googleUser
-                  ? googleUser.authMode === 'desktop_local'
-                    ? `Profil Operator: ${googleUser.email}`
-                    : `Akun Google: ${googleUser.email}`
+                  ? `Akun Google: ${googleUser.email}`
                   : geminiConfigured
-                  ? 'Perlu Login'
-                  : 'Mode Gratis Siap'}
+                  ? 'Wajib Login Google'
+                  : 'Wajib Login Google'}
               </span>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {googleUser && (
+              <div
+                className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#0B071B]/90 p-0.5"
+                title="Pilih kecepatan respon Google Gemini"
+              >
+                <button
+                  type="button"
+                  onClick={() => void handleQuickSwitchModel('gemini-3.5-flash-lite')}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    activeModelLabel === 'gemini-3.5-flash-lite'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-violet-200/75 hover:text-white'
+                  }`}
+                >
+                  <Zap className="h-3 w-3" /> Cepat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleQuickSwitchModel('gemini-4-hydrogen')}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    activeModelLabel === 'gemini-4-hydrogen'
+                      ? 'bg-violet-600 text-white'
+                      : 'text-violet-200/75 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" /> Cerdas
+                </button>
+              </div>
+            )}
             {googleUser && (
               <div
                 className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/10 pl-1.5 pr-2.5 py-1 max-w-[240px]"
@@ -955,12 +1047,12 @@ export function AiStudioPage() {
           </div>
         </div>
 
-        {/* Auth Loading or Google Sign-In Gate */}
+        {/* Auth Loading or Mandatory Google Sign-In Gate */}
         {!authReady ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-3">
             <Loader2 className="h-7 w-7 animate-spin text-violet-400" />
             <p className="text-sm font-medium text-violet-100">
-              Memeriksa akun Google yang tersimpan...
+              Memeriksa sesi akun Google Anda...
             </p>
           </div>
         ) : !googleUser ? (
@@ -970,193 +1062,101 @@ export function AiStudioPage() {
                 <Sparkles className="h-6 w-6 text-violet-300" />
               </div>
 
-              {isTauriDesktop() ? (
-                <>
-                  <div className="space-y-2">
-                    <h2 className="font-display text-lg font-bold text-white">
-                      Masuk Chatbot AI (Mode Laptop)
-                    </h2>
-                    <p className="text-xs text-violet-200/80 leading-relaxed">
-                      Aplikasi desktop Windows memakai AI gratis non-Google (<strong>Pollinations AI</strong>, <strong>Ollama lokal</strong> di PC Anda, dan <strong>Alkitab TB 66 kitab offline</strong>) sehingga tidak memakai kuota Google AI pengembang.
-                    </p>
-                  </div>
-
-                  {authError && (
-                    <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200 text-left">
-                      {authError}
-                    </div>
+              <div className="space-y-2">
+                <h2 className="font-display text-lg font-bold text-white">
+                  Masuk dengan Akun Google (Wajib)
+                </h2>
+                <p className="text-xs text-violet-200/80 leading-relaxed">
+                  {isTauriDesktop() ? (
+                    <>
+                      Setiap pengguna wajib login menggunakan akun Google pribadi masing-masing untuk memakai{' '}
+                      <strong>Chatbot AI Google Gemini</strong>. Tombol di bawah akan membuka{' '}
+                      <strong>browser bawaan laptop Anda</strong> untuk memilih akun Google, lalu otomatis kembali ke{' '}
+                      <strong>GENDEV WORSHIPME</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Setiap pengguna wajib login menggunakan akun Google pribadi masing-masing untuk mengakses{' '}
+                      <strong>Chatbot AI Google Gemini</strong> dengan respon cepat real-time. Riwayat chat tersimpan terpisah per akun Google Anda.
+                    </>
                   )}
+                </p>
+              </div>
 
-                  <div className="rounded-xl border border-violet-400/25 bg-[#0B071C]/90 p-4 text-left space-y-3">
-                    <p className="text-xs font-semibold text-white">
-                      Profil Operator Laptop (Tanpa Popup Browser)
-                    </p>
-                    <div className="space-y-2">
-                      <Input
-                        type="email"
-                        value={desktopEmailInput}
-                        onChange={(e) => setDesktopEmailInput(e.target.value)}
-                        placeholder="Email Anda untuk pisahkan riwayat (opsional)"
-                        className="h-9 text-xs"
-                      />
-                      <Input
-                        type="text"
-                        value={desktopNameInput}
-                        onChange={(e) => setDesktopNameInput(e.target.value)}
-                        placeholder="Nama tampilan (opsional, mis. Multimedia Gereja)"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="live"
-                        disabled={authBusy}
-                        onClick={() => void handleDesktopProfileLogin()}
-                        className="flex-1"
-                      >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Masuk &amp; Simpan
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={authBusy}
-                        onClick={() =>
-                          void handleDesktopProfileLogin('operator@gendevworship.local', 'Operator Gereja')
-                        }
-                      >
-                        Masuk Cepat Operator
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="space-y-2">
-                    <h2 className="font-display text-lg font-bold text-white">
-                      Masuk dengan Akun Google
-                    </h2>
-                    <p className="text-xs text-violet-200/80 leading-relaxed">
-                      Login Google digunakan untuk menyimpan sesi dan riwayat chat per email pengguna (tidak menagih kuota akun Google Anda). Anda bisa logout kapan saja untuk berganti akun.
-                    </p>
-                  </div>
-
-                  {authError && (
-                    <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200 text-left">
-                      {authError}
-                    </div>
-                  )}
-
-                  <div className="flex flex-col items-center gap-3">
-                    <button
-                      type="button"
-                      className="gsi-material-button"
-                      disabled={authBusy}
-                      onClick={() => void handleGoogleLogin()}
-                    >
-                      <div className="gsi-material-button-state" />
-                      <div className="gsi-material-button-content-wrapper">
-                        <div className="gsi-material-button-icon">
-                          <svg
-                            version="1.1"
-                            xmlns="http://www.w3.org/2000/svg"
-                            viewBox="0 0 48 48"
-                            style={{ display: 'block' }}
-                          >
-                            <path
-                              fill="#EA4335"
-                              d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                            />
-                            <path
-                              fill="#4285F4"
-                              d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                            />
-                            <path
-                              fill="#FBBC05"
-                              d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                            />
-                            <path
-                              fill="#34A853"
-                              d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                            />
-                            <path fill="none" d="M0 0h48v48H0z" />
-                          </svg>
-                        </div>
-                        <span className="gsi-material-button-contents">
-                          {authBusy ? 'Menghubungkan...' : 'Masuk dengan Google'}
-                        </span>
-                        <span style={{ display: 'none' }}>Sign in with Google</span>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowDesktopLogin((prev) => !prev)}
-                      className="text-xs font-medium text-violet-300/90 hover:text-white underline underline-offset-4 cursor-pointer"
-                    >
-                      {showDesktopLogin
-                        ? 'Sembunyikan Login Langsung'
-                        : 'Popup diblokir? Masuk Tanpa Popup'}
-                    </button>
-                  </div>
-
-                  {showDesktopLogin && (
-                    <div className="rounded-xl border border-violet-400/25 bg-[#0B071C]/90 p-4 text-left space-y-3">
-                      <div>
-                        <p className="text-xs font-semibold text-white">
-                          Masuk Langsung (Tanpa Popup)
-                        </p>
-                        <p className="text-[11px] text-violet-200/75 mt-0.5 leading-relaxed">
-                          Simpan profil operator secara lokal tanpa membutuhkan popup browser.
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <Input
-                          type="email"
-                          value={desktopEmailInput}
-                          onChange={(e) => setDesktopEmailInput(e.target.value)}
-                          placeholder="Email akun Anda (mis. operator@gmail.com)"
-                          className="h-9 text-xs"
-                        />
-                        <Input
-                          type="text"
-                          value={desktopNameInput}
-                          onChange={(e) => setDesktopNameInput(e.target.value)}
-                          placeholder="Nama tampilan (opsional, mis. Multimedia Gereja)"
-                          className="h-9 text-xs"
-                        />
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="live"
-                          disabled={authBusy}
-                          onClick={() => void handleDesktopProfileLogin()}
-                          className="flex-1"
-                        >
-                          <UserCheck className="w-3.5 h-3.5" />
-                          Masuk &amp; Simpan
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={authBusy}
-                          onClick={() =>
-                            void handleDesktopProfileLogin('operator@gendevworship.local', 'Operator Gereja')
-                          }
-                        >
-                          Masuk Cepat Operator
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </>
+              {authError && (
+                <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200 text-left leading-relaxed">
+                  {authError}
+                </div>
               )}
+
+              <div className="flex flex-col items-center gap-3">
+                <button
+                  type="button"
+                  className="gsi-material-button"
+                  disabled={authBusy}
+                  onClick={() => void handleGoogleLogin()}
+                >
+                  <div className="gsi-material-button-state" />
+                  <div className="gsi-material-button-content-wrapper">
+                    <div className="gsi-material-button-icon">
+                      <svg
+                        version="1.1"
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 48 48"
+                        style={{ display: 'block' }}
+                      >
+                        <path
+                          fill="#EA4335"
+                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                        />
+                        <path
+                          fill="#4285F4"
+                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                        />
+                        <path fill="none" d="M0 0h48v48H0z" />
+                      </svg>
+                    </div>
+                    <span className="gsi-material-button-contents">
+                      {authBusy
+                        ? isTauriDesktop()
+                          ? 'Menunggu Login di Browser...'
+                          : 'Menghubungkan ke Google...'
+                        : 'Masuk dengan Google'}
+                    </span>
+                    <span style={{ display: 'none' }}>Sign in with Google</span>
+                  </div>
+                </button>
+
+                {authBusy && isTauriDesktop() && (
+                  <div className="w-full rounded-xl border border-violet-400/25 bg-[#0B071C]/90 p-3 space-y-2.5 text-xs text-violet-200/85">
+                    <div className="flex items-center justify-center gap-2 text-violet-100 font-medium">
+                      <ExternalLink className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>Selesaikan pilihan akun Google di browser bawaan laptop Anda...</span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleCancelGoogleLogin()}
+                      className="h-7 text-[11px]"
+                    >
+                      Batalkan Login
+                    </Button>
+                  </div>
+                )}
+
+                <p className="text-[11px] text-violet-300/70">
+                  Khusus Google Gemini AI · Anda bisa keluar kapan saja untuk berganti akun Google.
+                </p>
+              </div>
             </div>
           </div>
         ) : (
@@ -1254,36 +1254,60 @@ export function AiStudioPage() {
                   >
                     <div className="flex items-center gap-2 text-[11px] text-violet-300/70">
                       <span className="font-medium text-violet-200">
-                        {isUser ? googleUser.displayName || googleUser.email : 'Chatbot AI'}
+                        {isUser ? googleUser.displayName || googleUser.email : 'Gemini AI'}
                       </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{msg.timestamp}</span>
-                  {!isUser && msg.activeModel && (
-                    <>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[10px] text-violet-300/80">{msg.activeModel}</span>
-                    </>
-                  )}
-                </div>
-
-                <div
-                  className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-line space-y-2 ${
-                    isUser
-                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-[0_6px_20px_rgba(139,92,246,0.35)]'
-                      : 'border border-violet-400/20 bg-[#0D0822]/85 text-violet-50'
-                  }`}
-                >
-                  {msg.imagePreviewUrl && (
-                    <div className="rounded-xl overflow-hidden border border-white/20 bg-black/50 max-w-[260px]">
-                      <img
-                        src={msg.imagePreviewUrl}
-                        alt="Gambar Referensi Tema"
-                        className="w-full max-h-40 object-contain"
-                      />
+                      <span className="tabular-nums">{msg.timestamp}</span>
+                      {!isUser && msg.activeModel && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono text-[10px] text-violet-300/80">{msg.activeModel}</span>
+                        </>
+                      )}
+                      {!isUser && typeof msg.latencyMs === 'number' && msg.latencyMs > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono text-[10px] text-emerald-300/85 tabular-nums">
+                            {msg.latencyMs < 1000
+                              ? `${msg.latencyMs} ms`
+                              : `${(msg.latencyMs / 1000).toFixed(1)} dtk`}
+                          </span>
+                        </>
+                      )}
                     </div>
-                  )}
-                  <div>{msg.text}</div>
-                </div>
+
+                    <div
+                      className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-line space-y-2 ${
+                        isUser
+                          ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-[0_6px_20px_rgba(139,92,246,0.35)]'
+                          : 'border border-violet-400/20 bg-[#0D0822]/85 text-violet-50'
+                      }`}
+                    >
+                      {msg.imagePreviewUrl && (
+                        <div className="rounded-xl overflow-hidden border border-white/20 bg-black/50 max-w-[260px]">
+                          <img
+                            src={msg.imagePreviewUrl}
+                            alt="Gambar Referensi Tema"
+                            className="w-full max-h-40 object-contain"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        {msg.text ? (
+                          <>
+                            {msg.text}
+                            {streamingMsgId === msg.id && (
+                              <span className="inline-block w-1.5 h-4 ml-1 align-middle bg-violet-400 animate-pulse rounded-sm" />
+                            )}
+                          </>
+                        ) : streamingMsgId === msg.id ? (
+                          <span className="inline-flex items-center gap-2 text-xs text-violet-200/85">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />
+                            Menghubungkan ke Google Gemini...
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
 
                 {/* RICH RESULT 1: MULTI-SOURCE SONG LYRICS (USER CHOOSES SOURCE FREELY) */}
                 {msg.songResult && (() => {
@@ -1881,10 +1905,10 @@ export function AiStudioPage() {
             );
           })}
 
-          {sending && (
+          {sending && !streamingMsgId && (
             <div className="flex items-center gap-2 text-xs text-violet-200">
               <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
-              <span>Chatbot AI sedang memproses...</span>
+              <span>Google Gemini sedang memproses...</span>
             </div>
           )}
           <div ref={chatEndRef} />
@@ -2039,16 +2063,29 @@ export function AiStudioPage() {
             >
               {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             </Button>
-            <Button
-              type="submit"
-              size="sm"
-              variant="live"
-              disabled={sending || (!inputText.trim() && !pendingRefImage)}
-              className="h-11 px-4 text-xs whitespace-nowrap shrink-0"
-            >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              Kirim
-            </Button>
+            {sending && streamingMsgId ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                onClick={handleStopStreaming}
+                className="h-11 px-4 text-xs whitespace-nowrap shrink-0"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                Hentikan
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="sm"
+                variant="live"
+                disabled={sending || (!inputText.trim() && !pendingRefImage)}
+                className="h-11 px-4 text-xs whitespace-nowrap shrink-0"
+              >
+                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                Kirim
+              </Button>
+            )}
           </form>
         </div>
           </>
@@ -2223,121 +2260,13 @@ export function AiStudioPage() {
               </select>
             </div>
 
-            {/* Live Gemini Models & Server-Managed API Key Status */}
+            {/* Google Gemini Models & Connection Test (Gemini Only) */}
             <GeminiModelsPanel
               compact
               onModelChanged={(modelId) => {
                 setActiveModelLabel(modelId);
-                api.getAiProviders().then(setProviders).catch(() => {});
               }}
             />
-
-            {/* Local / LAN AI Providers */}
-            <div className="rounded-2xl border border-violet-400/20 bg-[#0D0822]/80 p-3.5 space-y-3">
-              <div>
-                <h3 className="font-semibold text-white text-xs">
-                  Provider AI Terdaftar (Cloud &amp; Offline Lokal)
-                </h3>
-                <p className="text-[11px] text-violet-200/70 mt-0.5">
-                  Tambahkan Ollama atau server AI lokal LAN gereja jika dibutuhkan.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                {providers.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-xl border border-violet-400/15 bg-[#120B2B]/80 p-2.5 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-white flex items-center gap-1.5 truncate">
-                        <span className="truncate">{p.name}</span>
-                        {p.isDefault && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
-                      </p>
-                      <p className="text-[11px] text-violet-200/70 font-mono truncate">
-                        {p.model} · {p.providerType}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {!p.isDefault && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 px-2 text-[11px]"
-                          onClick={async () => {
-                            await api.setDefaultAiProvider(p.id);
-                            setProviders(await api.getAiProviders());
-                            notify(`${p.name} dijadikan default.`);
-                          }}
-                        >
-                          Default
-                        </Button>
-                      )}
-                      {p.id !== 'prov-gemini' && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 w-7 p-0"
-                          onClick={async () => {
-                            await api.deleteAiProvider(p.id);
-                            setProviders(await api.getAiProviders());
-                          }}
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-rose-400" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <form onSubmit={handleAddProvider} className="space-y-2 pt-2 border-t border-violet-400/15">
-                <p className="font-semibold text-white text-[11px]">
-                  Tambah Provider Lokal / LAN
-                </p>
-                <Input
-                  value={newProvider.name}
-                  onChange={(e) => setNewProvider({ ...newProvider, name: e.target.value })}
-                  placeholder="Nama Provider (mis. Ollama Gereja)"
-                  className="h-8 text-xs"
-                  required
-                />
-                <select
-                  value={newProvider.providerType}
-                  onChange={(e) =>
-                    setNewProvider({
-                      ...newProvider,
-                      providerType: e.target.value as AIProviderConfig['providerType'],
-                    })
-                  }
-                  className="w-full h-8 rounded-xl border border-violet-400/25 bg-[#0D0822]/90 text-white px-2.5 text-xs outline-none focus:border-violet-400"
-                >
-                  <option value="ollama" className="bg-[#140E2C]">Ollama (Offline Lokal)</option>
-                  <option value="stable_diffusion" className="bg-[#140E2C]">Stable Diffusion WebUI (Offline)</option>
-                  <option value="comfyui" className="bg-[#140E2C]">ComfyUI Lokal</option>
-                  <option value="openai_compatible" className="bg-[#140E2C]">OpenAI-Compatible Endpoint</option>
-                </select>
-                <Input
-                  value={newProvider.endpoint}
-                  onChange={(e) => setNewProvider({ ...newProvider, endpoint: e.target.value })}
-                  placeholder="http://127.0.0.1:11434"
-                  className="h-8 text-xs"
-                  required
-                />
-                <Input
-                  value={newProvider.model}
-                  onChange={(e) => setNewProvider({ ...newProvider, model: e.target.value })}
-                  placeholder="Nama Model"
-                  className="h-8 text-xs"
-                  required
-                />
-                <Button type="submit" size="sm" variant="outline" className="w-full h-8 text-xs">
-                  <Plus className="h-3.5 w-3.5" /> Tambah Provider
-                </Button>
-              </form>
-            </div>
           </div>
         )}
       </aside>

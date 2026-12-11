@@ -298,26 +298,25 @@ pub fn ensure_all_storage_dirs_sync(paths: &StoragePathsInfo) -> Result<(), Stri
         if !key_file.exists() {
             let _ = std::fs::write(
                 &key_file,
-                "# Opsional: Tempel API Key Google AI Studio (Gemini Gratis) pribadi Anda di baris baru di bawah ini.\n\
+                "# Opsional: Tempel API Key Google Gemini (AI Studio) pribadi Anda di baris baru di bawah ini.\n\
                  # Dapatkan gratis di: https://aistudio.google.com/apikey\n\
-                 # Simpan file ini lalu klik \"Cek Ulang Status AI\" di Chatbot AI -> Pengaturan & Model.\n\
-                 # Tanpa file ini pun aplikasi tetap online gratis via Pollinations AI / Ollama Lokal.\n",
+                 # Simpan file ini lalu klik \"Cek Ulang Status AI\" di Chatbot AI -> Pengaturan AI.\n",
             );
         }
         let guide_file = root_path.join("CARA-PAKAI-GEMINI-GRATIS.txt");
         if !guide_file.exists() {
             let _ = std::fs::write(
                 &guide_file,
-                "PANDUAN AI GRATIS — GENDEV WORSHIPME\r\n\
-                 =====================================\r\n\
-                 1. MODE OTOMATIS GRATIS (LANGSUNG PAKAI):\r\n\
-                    Aplikasi otomatis memakai Ollama Lokal (jika terpasang di PC), Pollinations AI Publik (Gratis),\r\n\
-                    LRCLIB Lirik Online, dan Alkitab TB 66 Kitab Offline.\r\n\r\n\
-                 2. OPSIONAL — GEMINI GRATIS PRIBADI ANDA SENDIRI:\r\n\
-                    - Buat key gratis di https://aistudio.google.com/apikey dengan akun Google Anda sendiri.\r\n\
+                "PANDUAN GOOGLE GEMINI AI — GENDEV WORSHIPME\r\n\
+                 ===========================================\r\n\
+                 1. LOGIN AKUN GOOGLE ANDA:\r\n\
+                    Klik \"Masuk dengan Google\" di menu Chatbot AI. Browser bawaan laptop akan terbuka\r\n\
+                    agar Anda bisa masuk menggunakan akun Google Anda sendiri, lalu otomatis kembali ke aplikasi.\r\n\r\n\
+                 2. OPSIONAL — GEMINI PRIBADI (KUOTA AKUN ANDA SENDIRI):\r\n\
+                    - Buat API Key Google Gemini gratis di https://aistudio.google.com/apikey dengan akun Google Anda.\r\n\
                     - Buka file \"gemini-personal.key\" di folder ini menggunakan Notepad.\r\n\
                     - Tempel kunci tersebut di baris paling bawah (tanpa tanda #), lalu Save.\r\n\
-                    - Klik \"Cek Ulang Status AI\" di menu Chatbot AI -> Pengaturan & Model.\r\n",
+                    - Klik \"Cek Ulang Status AI\" di menu Chatbot AI -> Pengaturan AI.\r\n",
             );
         }
     }
@@ -983,6 +982,15 @@ pub async fn call_personal_gemini_chat(
         let mut payload = serde_json::json!({
             "contents": contents_val,
         });
+        if clean_model.starts_with("gemini-3.5-flash-lite") {
+            payload["generationConfig"] = serde_json::json!({
+                "thinkingConfig": { "thinkingLevel": "MINIMAL" }
+            });
+        } else if clean_model.starts_with("gemini-3") || clean_model.starts_with("gemini-4") {
+            payload["generationConfig"] = serde_json::json!({
+                "thinkingConfig": { "thinkingLevel": "LOW" }
+            });
+        }
         if let Some(sys) = system_instruction {
             if !sys.trim().is_empty() {
                 payload["systemInstruction"] = serde_json::json!({
@@ -1078,5 +1086,543 @@ pub async fn call_personal_gemini_chat(
     .await
     .map_err(|e| e.to_string())?
 }
+
+// ==================== SYSTEM-BROWSER GOOGLE LOGIN (RFC 8252 LOOPBACK) ====================
+
+const GOOGLE_SESSION_KEYRING_NAME: &str = "google_oauth_session_v1";
+
+static GOOGLE_LOGIN_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopGoogleSession {
+    pub uid: String,
+    pub email: String,
+    pub display_name: String,
+    pub photo_url: Option<String>,
+    pub id_token: Option<String>,
+    pub access_token: Option<String>,
+}
+
+fn generate_loopback_state_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::with_capacity(48);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for round in 0..3u64 {
+        let rs = RandomState::new();
+        let mut h = rs.build_hasher();
+        h.write_u128(now);
+        h.write_u64(round);
+        h.write_u32(std::process::id());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+fn bring_main_window_to_front(app: &AppHandle) {
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app_clone.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    });
+}
+
+fn write_loopback_response(
+    stream: &mut std::net::TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &[u8],
+) {
+    use std::io::Write;
+    let header = format!(
+        "HTTP/1.1 {}\r\n\
+         Content-Type: {}\r\n\
+         Content-Length: {}\r\n\
+         Cache-Control: no-store, no-cache, must-revalidate\r\n\
+         Connection: close\r\n\r\n",
+        status,
+        content_type,
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn build_browser_google_login_html(firebase_config_json: &str, state: &str, port: u16) -> String {
+    let safe_cfg = firebase_config_json.replace("</", "<\\/");
+    let safe_state = state.replace('"', "").replace('\'', "");
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login Google — GENDEV WORSHIPME</title>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at top, #1f1247 0%, #090617 65%);
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      padding: 20px;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 440px;
+      background: rgba(16, 10, 38, 0.94);
+      border: 1px solid rgba(167, 139, 250, 0.32);
+      border-radius: 20px;
+      padding: 32px 28px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }}
+    .badge {{
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(139, 92, 246, 0.2);
+      border: 1px solid rgba(167, 139, 250, 0.4);
+      color: #ddd6fe;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }}
+    h1 {{ font-size: 20px; font-weight: 800; margin-bottom: 8px; }}
+    p {{ font-size: 13px; color: #cbd5e1; line-height: 1.6; margin-bottom: 18px; }}
+    .btn {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+    .btn:disabled {{ opacity: 0.6; cursor: wait; }}
+    .status {{
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #e2e8f0;
+    }}
+    .status.ok {{
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #a7f3d0;
+    }}
+    .status.err {{
+      background: rgba(244, 63, 94, 0.16);
+      border-color: rgba(251, 113, 133, 0.45);
+      color: #fecdd3;
+    }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">GENDEV WORSHIPME · GOOGLE AI</div>
+    <h1>Masuk dengan Akun Google Anda</h1>
+    <p id="desc">Pilih akun Google pribadi Anda di browser ini. Setelah berhasil, Anda akan langsung kembali ke aplikasi GENDEV WORSHIPME.</p>
+    <button id="loginBtn" class="btn" type="button">Lanjutkan Masuk dengan Google</button>
+    <div id="status" class="status">Menyiapkan koneksi Google Sign-In...</div>
+  </div>
+  <script type="module">
+    import {{ initializeApp }} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
+    import {{
+      getAuth,
+      GoogleAuthProvider,
+      signInWithRedirect,
+      signInWithPopup,
+      getRedirectResult,
+    }} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+
+    const STATE = "{safe_state}";
+    const CALLBACK_URL = "http://localhost:{port}/google-callback";
+    const FIREBASE_CONFIG = {safe_cfg};
+    const statusEl = document.getElementById('status');
+    const btn = document.getElementById('loginBtn');
+    const desc = document.getElementById('desc');
+
+    function setStatus(msg, cls = '') {{
+      statusEl.textContent = msg;
+      statusEl.className = 'status' + (cls ? ' ' + cls : '');
+    }}
+
+    const app = initializeApp(FIREBASE_CONFIG);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.addScope('openid');
+    provider.addScope('https://www.googleapis.com/auth/userinfo.email');
+    provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
+    provider.setCustomParameters({{ prompt: 'select_account' }});
+
+    async function completeSession(user, accessToken) {{
+      setStatus('Login berhasil! Mengembalikan Anda ke aplikasi GENDEV WORSHIPME...', 'ok');
+      btn.disabled = true;
+      const idToken = await user.getIdToken();
+      const resp = await fetch(CALLBACK_URL, {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{
+          state: STATE,
+          uid: user.uid,
+          email: user.email || '',
+          displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Pengguna Google'),
+          photoUrl: user.photoURL || null,
+          idToken,
+          accessToken: accessToken || null,
+        }}),
+      }});
+      if (!resp.ok) {{
+        throw new Error('Gagal mengirim sesi ke aplikasi desktop.');
+      }}
+      sessionStorage.removeItem('gw_oauth_started_' + STATE);
+      desc.textContent = 'Akun Google (' + (user.email || '') + ') sudah terhubung ke GENDEV WORSHIPME.';
+      setStatus('Berhasil terhubung! Tab browser ini bisa ditutup dan jendela GENDEV WORSHIPME telah dibuka kembali.', 'ok');
+      setTimeout(() => {{ try {{ window.close(); }} catch {{}} }}, 1400);
+    }}
+
+    async function triggerLogin(usePopupFirst) {{
+      btn.disabled = true;
+      setStatus('Membuka halaman pemilihan akun Google...');
+      try {{
+        if (usePopupFirst) {{
+          const res = await signInWithPopup(auth, provider);
+          const cred = GoogleAuthProvider.credentialFromResult(res);
+          await completeSession(res.user, cred?.accessToken || null);
+          return;
+        }}
+        sessionStorage.setItem('gw_oauth_started_' + STATE, '1');
+        await signInWithRedirect(auth, provider);
+      }} catch (err) {{
+        const code = err?.code || '';
+        if (usePopupFirst && (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')) {{
+          sessionStorage.setItem('gw_oauth_started_' + STATE, '1');
+          await signInWithRedirect(auth, provider);
+          return;
+        }}
+        btn.disabled = false;
+        setStatus('Login dibatalkan atau gagal: ' + (err?.message || code || 'Silakan klik tombol di atas untuk mencoba lagi.'), 'err');
+      }}
+    }}
+
+    btn.addEventListener('click', () => triggerLogin(true));
+
+    (async () => {{
+      try {{
+        const redir = await getRedirectResult(auth);
+        if (redir && redir.user) {{
+          const cred = GoogleAuthProvider.credentialFromResult(redir);
+          await completeSession(redir.user, cred?.accessToken || null);
+          return;
+        }}
+        const alreadyStarted = sessionStorage.getItem('gw_oauth_started_' + STATE);
+        if (!alreadyStarted) {{
+          await triggerLogin(false);
+        }} else {{
+          btn.disabled = false;
+          setStatus('Klik tombol "Lanjutkan Masuk dengan Google" di atas untuk memilih akun Google Anda.');
+        }}
+      }} catch (err) {{
+        btn.disabled = false;
+        setStatus('Gagal menyelesaikan login: ' + (err?.message || 'Coba klik tombol di atas.'), 'err');
+      }}
+    }})();
+  </script>
+</body>
+</html>"#
+    )
+}
+
+#[tauri::command]
+pub async fn cancel_google_browser_login() -> Result<(), String> {
+    GOOGLE_LOGIN_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_saved_google_session() -> Result<Option<DesktopGoogleSession>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let raw = security::get_keyring_secret(GOOGLE_SESSION_KEYRING_NAME).ok().flatten();
+        let Some(json_str) = raw else {
+            return Ok(None);
+        };
+        match serde_json::from_str::<DesktopGoogleSession>(&json_str) {
+            Ok(sess) if !sess.email.trim().is_empty() => Ok(Some(sess)),
+            _ => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn clear_saved_google_session() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let _ = security::save_keyring_secret(GOOGLE_SESSION_KEYRING_NAME, "");
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn start_google_browser_login(
+    app: AppHandle,
+    firebase_config_json: String,
+) -> Result<DesktopGoogleSession, String> {
+    GOOGLE_LOGIN_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Read;
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| format!("Gagal membuka port lokal untuk login Google: {}", e))?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| format!("Gagal membaca port lokal: {}", e))?
+            .port();
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| format!("Gagal mengatur listener login: {}", e))?;
+
+        let expected_state = generate_loopback_state_token();
+        let login_url = format!("http://localhost:{}/google-login?state={}", port, expected_state);
+
+        // Open laptop's default web browser
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            let mut rd = std::process::Command::new("rundll32");
+            rd.args(["url.dll,FileProtocolHandler", &login_url]);
+            rd.creation_flags(0x08000000);
+            if rd.spawn().is_err() {
+                let mut cmd = std::process::Command::new("cmd");
+                cmd.args(["/C", "start", "", &login_url]);
+                cmd.creation_flags(0x08000000);
+                cmd.spawn()
+                    .map_err(|e| format!("Gagal membuka browser bawaan laptop: {}", e))?;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&login_url)
+                .spawn()
+                .map_err(|e| format!("Gagal membuka browser bawaan: {}", e))?;
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&login_url)
+                .spawn()
+                .map_err(|e| format!("Gagal membuka browser bawaan: {}", e))?;
+        }
+
+        let html_page = build_browser_google_login_html(&firebase_config_json, &expected_state, port);
+        let deadline = Instant::now() + Duration::from_secs(180);
+
+        while Instant::now() < deadline {
+            if GOOGLE_LOGIN_CANCEL.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("Login Google dibatalkan.".to_string());
+            }
+
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+                    let mut req_buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => {
+                                req_buf.extend_from_slice(&chunk[..n]);
+                                if req_buf.len() > 65536 {
+                                    break;
+                                }
+                                if let Some(hdr_end) = req_buf
+                                    .windows(4)
+                                    .position(|w| w == b"\r\n\r\n")
+                                {
+                                    let hdr_str = String::from_utf8_lossy(&req_buf[..hdr_end]);
+                                    let content_len = hdr_str
+                                        .lines()
+                                        .find_map(|l| {
+                                            let lower = l.to_ascii_lowercase();
+                                            lower
+                                                .strip_prefix("content-length:")
+                                                .and_then(|v| v.trim().parse::<usize>().ok())
+                                        })
+                                        .unwrap_or(0);
+                                    if req_buf.len() >= hdr_end + 4 + content_len {
+                                        break;
+                                    }
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+
+                    let req_str = String::from_utf8_lossy(&req_buf);
+                    let first_line = req_str.lines().next().unwrap_or("");
+                    let mut parts = first_line.split_whitespace();
+                    let method = parts.next().unwrap_or("GET");
+                    let raw_target = parts.next().unwrap_or("/");
+                    let path_only = raw_target.split('?').next().unwrap_or("/");
+
+                    if method == "GET" && path_only == "/google-login" {
+                        write_loopback_response(
+                            &mut stream,
+                            "200 OK",
+                            "text/html; charset=utf-8",
+                            html_page.as_bytes(),
+                        );
+                    } else if method == "POST" && path_only == "/google-callback" {
+                        let body_bytes = req_buf
+                            .windows(4)
+                            .position(|w| w == b"\r\n\r\n")
+                            .map(|pos| &req_buf[pos + 4..])
+                            .unwrap_or(&[]);
+                        let parsed = serde_json::from_slice::<serde_json::Value>(body_bytes);
+                        match parsed {
+                            Ok(val) => {
+                                let state_ok = val
+                                    .get("state")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s == expected_state)
+                                    .unwrap_or(false);
+                                let email = val
+                                    .get("email")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_string();
+                                let uid = val
+                                    .get("uid")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_string();
+
+                                if !state_ok || email.is_empty() || uid.is_empty() {
+                                    write_loopback_response(
+                                        &mut stream,
+                                        "400 Bad Request",
+                                        "application/json; charset=utf-8",
+                                        b"{\"error\":\"State atau akun Google tidak valid\"}",
+                                    );
+                                    continue;
+                                }
+
+                                let display_name = val
+                                    .get("displayName")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| {
+                                        email.split('@').next().unwrap_or("Pengguna Google").to_string()
+                                    });
+                                let photo_url = val
+                                    .get("photoUrl")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string());
+                                let id_token = val
+                                    .get("idToken")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string());
+                                let access_token = val
+                                    .get("accessToken")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string());
+
+                                let session = DesktopGoogleSession {
+                                    uid,
+                                    email,
+                                    display_name,
+                                    photo_url,
+                                    id_token,
+                                    access_token,
+                                };
+                                if let Ok(serialized) = serde_json::to_string(&session) {
+                                    let _ = security::save_keyring_secret(
+                                        GOOGLE_SESSION_KEYRING_NAME,
+                                        &serialized,
+                                    );
+                                }
+
+                                write_loopback_response(
+                                    &mut stream,
+                                    "200 OK",
+                                    "application/json; charset=utf-8",
+                                    b"{\"ok\":true}",
+                                );
+
+                                bring_main_window_to_front(&app);
+                                return Ok(session);
+                            }
+                            Err(_) => {
+                                write_loopback_response(
+                                    &mut stream,
+                                    "400 Bad Request",
+                                    "application/json; charset=utf-8",
+                                    b"{\"error\":\"Payload JSON tidak valid\"}",
+                                );
+                            }
+                        }
+                    } else if path_only == "/favicon.ico" {
+                        write_loopback_response(&mut stream, "204 No Content", "image/x-icon", b"");
+                    } else {
+                        write_loopback_response(
+                            &mut stream,
+                            "404 Not Found",
+                            "text/plain; charset=utf-8",
+                            b"Not Found",
+                        );
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(80));
+                }
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+            }
+        }
+
+        Err("Waktu login Google di browser habis (3 menit). Silakan klik tombol Masuk dengan Google kembali.".to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 
 

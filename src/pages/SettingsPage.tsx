@@ -4,6 +4,7 @@ import {
   AlignLeft,
   AlignRight,
   BookOpen,
+  Clock,
   Download,
   ExternalLink,
   FolderCheck,
@@ -20,6 +21,8 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -127,6 +130,9 @@ export function SettingsPage() {
     autoSaveEnabled,
     setAutoSaveEnabled,
     refreshAllState,
+    safeLiveGuardActive,
+    pushPreviewStyleToLive,
+    activateSafeLiveOverride,
   } = useWorshipStore();
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [monitors, setMonitors] = useState<DisplayMonitorInfo[]>([]);
@@ -325,6 +331,38 @@ export function SettingsPage() {
           </Button>
         </div>
       </div>
+
+      {safeLiveGuardActive && (
+        <div className="rounded-2xl border border-emerald-400/35 bg-emerald-950/55 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="h-4 w-4 text-emerald-300 shrink-0" />
+            <p className="leading-relaxed">
+              <span className="font-semibold text-white">Mode Aman Ibadah Aktif:</span>{' '}
+              Semua perubahan pengaturan, tema, font, dan gaya Alkitab di halaman ini hanya mengubah Preview &amp; tersimpan aman tanpa mengganggu layar Live proyektor.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              variant="live"
+              className="h-8 text-xs"
+              onClick={() => void pushPreviewStyleToLive()}
+            >
+              <Send className="h-3.5 w-3.5" /> Kirim Gaya ke Live
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs border-amber-400/40 text-amber-200 hover:bg-amber-500/20"
+              onClick={() => activateSafeLiveOverride(60)}
+            >
+              <Clock className="h-3.5 w-3.5" /> Edit Darurat 60d
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Category Tabs */}
       <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[#120B2B]/80 border border-violet-400/20 w-fit">

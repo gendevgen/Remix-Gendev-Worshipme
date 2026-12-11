@@ -754,46 +754,26 @@ function seedInitialData(db: DatabaseSync) {
     ).run('seed_services_done_v1', JSON.stringify(true), now);
   }
 
-  // 6. AI Providers
-  const providerCount = (db.prepare('SELECT COUNT(*) as c FROM ai_providers').get() as { c: number }).c;
-  if (providerCount === 0) {
-    const insertProv = db.prepare(
+  // 6. AI Providers (Google Gemini Only — prune any legacy non-Gemini providers such as Ollama/SD/ComfyUI)
+  db.prepare(`DELETE FROM ai_providers WHERE provider_type != 'gemini'`).run();
+  const geminiProv = db.prepare(`SELECT id FROM ai_providers WHERE provider_type = 'gemini' LIMIT 1`).get() as { id: string } | undefined;
+  if (!geminiProv) {
+    db.prepare(
       `INSERT INTO ai_providers (id, name, provider_type, endpoint, model, parameters_json, is_default, requires_internet, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    insertProv.run(
+    ).run(
       'prov-gemini',
-      'Gemini AI Studio (Server Managed)',
+      'Google Gemini AI',
       'gemini',
       '/api/ai',
       'gemini-4-hydrogen',
-      JSON.stringify({ imageModel: 'gemini-3.1-flash-lite-image', videoModel: 'gemini-omni-1.2-flash', aspectRatio: '16:9' }),
+      JSON.stringify({ fastModel: 'gemini-3.5-flash-lite', thinkingLevel: 'LOW' }),
       1,
       1,
       now
     );
-    insertProv.run(
-      'prov-ollama',
-      'Ollama Local (Offline LLM)',
-      'ollama',
-      'http://127.0.0.1:11434',
-      'llama3.1:8b',
-      JSON.stringify({ temperature: 0.7, num_ctx: 4096 }),
-      0,
-      0,
-      now
-    );
-    insertProv.run(
-      'prov-sd-local',
-      'Automatic1111 / ComfyUI Local (Offline Image)',
-      'stable_diffusion',
-      'http://127.0.0.1:7860',
-      'sdxl-base-1.0',
-      JSON.stringify({ width: 1280, height: 720, steps: 25, cfg_scale: 7 }),
-      0,
-      0,
-      now
-    );
+  } else {
+    db.prepare(`UPDATE ai_providers SET is_default = 1 WHERE id = ?`).run(geminiProv.id);
   }
 
   // 7. Voice Models

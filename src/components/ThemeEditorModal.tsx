@@ -687,7 +687,7 @@ export function ThemeEditorModal({
                         <span
                           className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
                           style={{
-                            background: `linear-gradient(135deg, ${customMotionPalette.base}, ${customMotionPalette.glow1}, ${customMotionPalette.glow2})`,
+                            background: customMotionPalette.base,
                           }}
                         />
                         Palet Motion AI Kustom Aktif

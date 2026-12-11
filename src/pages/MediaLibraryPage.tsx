@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   FileAudio,
+  FileUp,
   Film,
   FolderOpen,
   Heart,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/src/services/api';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
+import { DocumentImportModal } from '@/src/components/DocumentImportModal';
 import { formatBytes, formatDuration } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
@@ -41,6 +43,7 @@ export function MediaLibraryPage() {
   const [favOnly, setFavOnly] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState('');
+  const [docImportOpen, setDocImportOpen] = useState(false);
 
   const loadMedia = useCallback(async () => {
     const list = await api.getMedia(category === 'Semua' ? '' : category, query, sort);
@@ -157,10 +160,19 @@ export function MediaLibraryPage() {
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 h-9 px-4 rounded-full gw-btn-live text-white text-sm font-medium cursor-pointer transition-all">
-          <Upload className="h-4 w-4" /> Impor Media Lokal
-          <input type="file" accept="image/*,video/*,audio/*" onChange={handleUploadFile} className="hidden" />
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDocImportOpen(true)}
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-full border border-violet-400/40 bg-violet-600/25 hover:bg-violet-600/40 text-white text-sm font-medium cursor-pointer transition-all"
+          >
+            <FileUp className="h-4 w-4 text-fuchsia-300" /> Import PDF / PPT / Doc → Slide
+          </button>
+          <label className="inline-flex items-center gap-2 h-9 px-4 rounded-full gw-btn-live text-white text-sm font-medium cursor-pointer transition-all">
+            <Upload className="h-4 w-4" /> Impor Media Lokal
+            <input type="file" accept="image/*,video/*,audio/*" onChange={handleUploadFile} className="hidden" />
+          </label>
+        </div>
       </div>
 
       {/* Filters */}
@@ -354,6 +366,14 @@ export function MediaLibraryPage() {
           ))}
         </div>
       )}
+
+      <DocumentImportModal
+        open={docImportOpen}
+        onClose={() => setDocImportOpen(false)}
+        onImported={() => {
+          setActivePage('easyworship');
+        }}
+      />
     </div>
   );
 }

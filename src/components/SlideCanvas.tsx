@@ -215,7 +215,122 @@ const MOTION_PALETTES: Record<
     ray: 'repeating-linear-gradient(90deg, rgba(199, 210, 254, 0.09) 0 3px, transparent 3px 136px)',
     accent: 'linear-gradient(110deg, transparent 40%, rgba(199, 210, 254, 0.15) 50%, transparent 60%)',
   },
+  heavenly_gold_clouds: {
+    base: 'radial-gradient(ellipse at 50% 34%, #8d7b52 0%, #4e4126 38%, #282112 72%, #130f07 100%)',
+    glow1: 'radial-gradient(ellipse at 50% 30%, rgba(235, 224, 186, 0.48), transparent 52%)',
+    glow2: 'radial-gradient(circle at 22% 78%, rgba(120, 88, 42, 0.45), transparent 54%)',
+    ray: 'repeating-linear-gradient(126deg, rgba(254, 243, 199, 0.12) 0%, transparent 8%, rgba(217, 179, 108, 0.16) 15%, transparent 24%)',
+    accent: 'linear-gradient(180deg, rgba(245, 232, 196, 0.14) 0%, transparent 46%, rgba(18, 12, 5, 0.42) 100%)',
+  },
+  celestial_amber_clouds: {
+    base: 'linear-gradient(180deg, #0b1c31 0%, #1d3958 34%, #3d566d 54%, #1b3652 78%, #091524 100%)',
+    glow1: 'radial-gradient(ellipse at 58% 22%, rgba(253, 212, 148, 0.62), rgba(245, 158, 11, 0.22) 38%, transparent 64%)',
+    glow2: 'radial-gradient(circle at 82% 76%, rgba(249, 115, 22, 0.56), transparent 48%)',
+    ray: 'radial-gradient(ellipse at 48% 82%, rgba(125, 190, 235, 0.34), transparent 54%)',
+    accent: 'linear-gradient(125deg, rgba(15, 28, 48, 0.32) 0%, transparent 42%, rgba(251, 146, 60, 0.18) 76%, rgba(9, 20, 36, 0.42) 100%)',
+  },
+  twilight_magenta_sky: {
+    base: 'linear-gradient(178deg, #db2777 0%, #e855a8 26%, #d966d0 50%, #c084fc 74%, #9333ea 92%, #2e1042 100%)',
+    glow1: 'radial-gradient(ellipse at 32% 24%, rgba(251, 182, 206, 0.48), transparent 56%)',
+    glow2: 'radial-gradient(ellipse at 74% 62%, rgba(216, 180, 254, 0.42), transparent 58%)',
+    ray: 'linear-gradient(156deg, rgba(244, 114, 182, 0.24) 0%, transparent 40%, rgba(168, 85, 247, 0.26) 72%, transparent 100%)',
+    accent: 'linear-gradient(180deg, rgba(131, 24, 67, 0.18) 0%, transparent 42%, rgba(59, 7, 100, 0.28) 100%)',
+  },
+  cathedral_arch_gold: {
+    base: 'radial-gradient(ellipse at 50% 34%, #1a1732 0%, #0d0d1c 56%, #05050b 100%)',
+    glow1: 'radial-gradient(ellipse at 50% 24%, rgba(212, 175, 55, 0.28), transparent 52%)',
+    glow2: 'radial-gradient(circle at 50% 88%, rgba(161, 98, 7, 0.22), transparent 50%)',
+    ray: 'repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.055) 0 1px, transparent 1px 160px)',
+    accent: 'linear-gradient(180deg, rgba(253, 224, 71, 0.1) 0%, transparent 48%, rgba(5, 5, 11, 0.52) 100%)',
+  },
+  topo_relief_sage: {
+    base: 'linear-gradient(152deg, #13211b 0%, #1d352a 52%, #0c1712 100%)',
+    glow1: 'linear-gradient(130deg, rgba(134, 239, 172, 0.14) 0%, transparent 48%)',
+    glow2: 'linear-gradient(312deg, rgba(74, 222, 128, 0.12) 0%, transparent 45%)',
+    ray: 'repeating-linear-gradient(35deg, rgba(209, 250, 229, 0.05) 0 1px, transparent 1px 128px)',
+    accent: 'linear-gradient(115deg, transparent 42%, rgba(167, 243, 208, 0.11) 50%, transparent 58%)',
+  },
+  bauhaus_warm_sand: {
+    base: 'linear-gradient(154deg, #F5EFE6 0%, #EAE0D0 56%, #DDD0BA 100%)',
+    glow1: 'linear-gradient(125deg, rgba(194, 65, 12, 0.08) 0%, transparent 46%)',
+    glow2: 'linear-gradient(315deg, rgba(15, 118, 110, 0.08) 0%, transparent 46%)',
+    ray: 'repeating-linear-gradient(90deg, rgba(24, 24, 27, 0.04) 0 1px, transparent 1px 140px)',
+    accent: 'linear-gradient(118deg, transparent 40%, rgba(255, 255, 255, 0.3) 50%, transparent 60%)',
+  },
+  kinetic_vinyl_noir: {
+    base: 'radial-gradient(circle at 50% 50%, #18181b 0%, #09090b 62%, #030304 100%)',
+    glow1: 'radial-gradient(circle at 82% 24%, rgba(228, 228, 231, 0.12), transparent 44%)',
+    glow2: 'radial-gradient(circle at 18% 78%, rgba(244, 63, 94, 0.16), transparent 46%)',
+    ray: 'repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 110px)',
+    accent: 'linear-gradient(118deg, transparent 42%, rgba(255, 255, 255, 0.1) 50%, transparent 58%)',
+  },
+  aurora_jade_silk: {
+    base: 'linear-gradient(158deg, #041d24 0%, #0a3c42 46%, #062834 78%, #020e14 100%)',
+    glow1: 'radial-gradient(ellipse at 26% 32%, rgba(45, 212, 191, 0.34), transparent 56%)',
+    glow2: 'radial-gradient(ellipse at 78% 70%, rgba(16, 185, 129, 0.3), transparent 58%)',
+    ray: 'linear-gradient(124deg, transparent 22%, rgba(94, 234, 212, 0.16) 50%, transparent 78%)',
+    accent: 'linear-gradient(180deg, rgba(204, 251, 241, 0.08) 0%, transparent 46%, rgba(2, 14, 20, 0.42) 100%)',
+  },
+  stained_glass_prism: {
+    base: 'linear-gradient(142deg, #101736 0%, #1e1338 48%, #2a1026 78%, #080914 100%)',
+    glow1: 'linear-gradient(120deg, rgba(59, 130, 246, 0.24) 0%, transparent 48%)',
+    glow2: 'linear-gradient(300deg, rgba(245, 158, 11, 0.22) 0%, transparent 48%)',
+    ray: 'repeating-linear-gradient(128deg, rgba(255, 255, 255, 0.055) 0 2px, transparent 2px 150px)',
+    accent: 'linear-gradient(114deg, transparent 36%, rgba(253, 224, 71, 0.14) 50%, transparent 64%)',
+  },
+  desert_dunes_copper: {
+    base: 'linear-gradient(176deg, #160d18 0%, #3d1c16 42%, #7c381a 76%, #241008 100%)',
+    glow1: 'radial-gradient(ellipse at 72% 24%, rgba(251, 191, 36, 0.34), transparent 52%)',
+    glow2: 'radial-gradient(ellipse at 24% 82%, rgba(234, 88, 12, 0.3), transparent 56%)',
+    ray: 'linear-gradient(180deg, rgba(254, 215, 170, 0.08) 0%, transparent 55%, rgba(20, 8, 4, 0.45) 100%)',
+    accent: 'linear-gradient(120deg, transparent 38%, rgba(253, 186, 116, 0.14) 50%, transparent 62%)',
+  },
+  nordic_frost_minimal: {
+    base: 'linear-gradient(150deg, #F8FAFC 0%, #E2E8F0 54%, #CBD5E1 100%)',
+    glow1: 'linear-gradient(125deg, rgba(37, 99, 235, 0.08) 0%, transparent 46%)',
+    glow2: 'linear-gradient(315deg, rgba(14, 165, 233, 0.09) 0%, transparent 44%)',
+    ray: 'repeating-linear-gradient(0deg, rgba(15, 23, 42, 0.04) 0 1px, transparent 1px 124px)',
+    accent: 'linear-gradient(116deg, transparent 40%, rgba(255, 255, 255, 0.45) 50%, transparent 60%)',
+  },
+  cyber_grid_cobalt: {
+    base: 'linear-gradient(180deg, #040717 0%, #09153b 48%, #0c235c 76%, #030612 100%)',
+    glow1: 'radial-gradient(ellipse at 50% 62%, rgba(56, 189, 248, 0.34), transparent 54%)',
+    glow2: 'radial-gradient(circle at 80% 24%, rgba(99, 102, 241, 0.28), transparent 46%)',
+    ray: 'repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.065) 0 1px, transparent 1px 120px)',
+    accent: 'linear-gradient(112deg, transparent 38%, rgba(125, 211, 252, 0.16) 50%, transparent 62%)',
+  },
+  olive_parchment_cross: {
+    base: 'linear-gradient(156deg, #1b2217 0%, #2b3524 54%, #121710 100%)',
+    glow1: 'radial-gradient(ellipse at 36% 32%, rgba(217, 249, 157, 0.14), transparent 52%)',
+    glow2: 'radial-gradient(circle at 78% 76%, rgba(163, 230, 53, 0.1), transparent 48%)',
+    ray: 'repeating-linear-gradient(180deg, rgba(236, 252, 203, 0.045) 0 1px, transparent 1px 112px)',
+    accent: 'linear-gradient(118deg, transparent 42%, rgba(254, 249, 195, 0.11) 50%, transparent 58%)',
+  },
+  solar_eclipse_obsidian: {
+    base: 'radial-gradient(circle at 50% 50%, #141008 0%, #060608 56%, #010102 100%)',
+    glow1: 'radial-gradient(circle at 50% 50%, rgba(253, 224, 71, 0.32) 0%, rgba(245, 158, 11, 0.14) 36%, transparent 60%)',
+    glow2: 'radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.12), transparent 42%)',
+    ray: 'linear-gradient(135deg, transparent 36%, rgba(254, 240, 138, 0.12) 50%, transparent 64%)',
+    accent: 'linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, transparent 50%, rgba(0, 0, 0, 0.45) 100%)',
+  },
+  coral_horizon_bloom: {
+    base: 'linear-gradient(164deg, #2b102c 0%, #6d1f44 38%, #c24155 68%, #eb7a53 94%, #2e1120 100%)',
+    glow1: 'radial-gradient(ellipse at 74% 72%, rgba(254, 215, 170, 0.42), transparent 54%)',
+    glow2: 'radial-gradient(circle at 22% 26%, rgba(244, 114, 182, 0.32), transparent 52%)',
+    ray: 'linear-gradient(132deg, transparent 28%, rgba(255, 237, 213, 0.16) 50%, transparent 72%)',
+    accent: 'linear-gradient(180deg, rgba(43, 16, 44, 0.22) 0%, transparent 45%, rgba(43, 16, 44, 0.35) 100%)',
+  },
 };
+
+function isHexDarkColor(hex?: string): boolean {
+  if (!hex || typeof hex !== 'string') return false;
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.42;
+}
 
 function resolveFontStack(fontFamily?: string): string {
   const f = (fontFamily || 'Plus Jakarta Sans').trim();
@@ -350,6 +465,311 @@ function renderTemaProceduralArt(preset: MotionBackdropPreset, uid: string) {
         <rect x="1824" y="120" width="24" height="840" fill="#818CF8" opacity="0.76" />
         <polygon points="0,1080 560,1080 340,840 0,840" fill="#4F46E5" opacity="0.58" />
         <polygon points="1560,240 1920,240 1920,0 1340,0" fill="#4338CA" opacity="0.62" />
+      </svg>
+    );
+  }
+  if (preset === 'heavenly_gold_clouds') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <radialGradient id={`${uid}-heaven-halo`} cx="50%" cy="32%" r="44%">
+            <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.62" />
+            <stop offset="42%" stopColor="#d6c087" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#1e170a" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={`${uid}-heaven-cloud`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#b59d6b" stopOpacity="0.46" />
+            <stop offset="58%" stopColor="#5c4928" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#1a1308" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={`${uid}-heaven-dark`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#1c1409" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#1c1409" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* Central warm celestial sunlit halo */}
+        <ellipse cx="960" cy="360" rx="680" ry="420" fill={`url(#${uid}-heaven-halo)`} />
+        {/* Layered volumetric cloud banks on left & right */}
+        <ellipse cx="220" cy="240" rx="460" ry="280" fill={`url(#${uid}-heaven-cloud)`} />
+        <ellipse cx="1680" cy="260" rx="480" ry="300" fill={`url(#${uid}-heaven-cloud)`} />
+        <ellipse cx="340" cy="760" rx="520" ry="320" fill={`url(#${uid}-heaven-cloud)`} />
+        <ellipse cx="1600" cy="780" rx="540" ry="340" fill={`url(#${uid}-heaven-cloud)`} />
+        <ellipse cx="140" cy="960" rx="460" ry="260" fill={`url(#${uid}-heaven-dark)`} />
+        <ellipse cx="1780" cy="960" rx="480" ry="260" fill={`url(#${uid}-heaven-dark)`} />
+        <ellipse cx="960" cy="980" rx="760" ry="220" fill={`url(#${uid}-heaven-dark)`} opacity="0.65" />
+      </svg>
+    );
+  }
+  if (preset === 'celestial_amber_clouds') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <radialGradient id={`${uid}-amber-sun`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fef3c7" stopOpacity="0.86" />
+            <stop offset="35%" stopColor="#f59e0b" stopOpacity="0.46" />
+            <stop offset="100%" stopColor="#1e3a5f" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={`${uid}-blue-cloud`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#5d7c9c" stopOpacity="0.62" />
+            <stop offset="60%" stopColor="#1c3554" stopOpacity="0.52" />
+            <stop offset="100%" stopColor="#091526" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={`${uid}-warm-cloud`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fb923c" stopOpacity="0.58" />
+            <stop offset="55%" stopColor="#9a3412" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#0b1829" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id={`${uid}-water-shimmer`} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.28" />
+            <stop offset="55%" stopColor="#1e3a5f" stopOpacity="0.42" />
+            <stop offset="100%" stopColor="#07111e" stopOpacity="0.85" />
+          </linearGradient>
+        </defs>
+        {/* Warm golden sun behind upper clouds */}
+        <ellipse cx="1140" cy="210" rx="520" ry="340" fill={`url(#${uid}-amber-sun)`} />
+        {/* Shimmering calm water horizon in lower center */}
+        <rect x="340" y="640" width="1240" height="440" fill={`url(#${uid}-water-shimmer)`} />
+        <g stroke="#bae6fd" strokeOpacity="0.26" strokeWidth="2.5">
+          <line x1="680" y1="730" x2="1240" y2="730" />
+          <line x1="560" y1="790" x2="1360" y2="790" />
+          <line x1="620" y1="855" x2="1280" y2="855" />
+          <line x1="500" y1="925" x2="1420" y2="925" />
+        </g>
+        {/* Towering cumulus cloud banks left & right */}
+        <ellipse cx="210" cy="540" rx="470" ry="440" fill={`url(#${uid}-blue-cloud)`} />
+        <ellipse cx="480" cy="280" rx="380" ry="300" fill={`url(#${uid}-blue-cloud)`} />
+        <ellipse cx="1710" cy="520" rx="470" ry="450" fill={`url(#${uid}-blue-cloud)`} />
+        <ellipse cx="1560" cy="790" rx="450" ry="320" fill={`url(#${uid}-warm-cloud)`} />
+        <ellipse cx="430" cy="820" rx="340" ry="260" fill={`url(#${uid}-warm-cloud)`} opacity="0.72" />
+        {/* Warm floating ember particles */}
+        <g fill="#fed7aa">
+          <circle cx="320" cy="420" r="4.5" opacity="0.85" />
+          <circle cx="510" cy="610" r="3.5" opacity="0.75" />
+          <circle cx="740" cy="310" r="3" opacity="0.7" />
+          <circle cx="1390" cy="370" r="4" opacity="0.82" />
+          <circle cx="1580" cy="760" r="6" opacity="0.92" fill="#fb923c" />
+          <circle cx="1670" cy="640" r="3.5" opacity="0.78" />
+          <circle cx="1450" cy="890" r="4" opacity="0.8" />
+          <circle cx="280" cy="850" r="4.5" opacity="0.78" />
+        </g>
+      </svg>
+    );
+  }
+  if (preset === 'twilight_magenta_sky') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <linearGradient id={`${uid}-mag-streak`} x1="0%" y1="0%" x2="100%" y2="28%">
+            <stop offset="0%" stopColor="#fbcfe8" stopOpacity="0.42" />
+            <stop offset="50%" stopColor="#f472b6" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#a855f7" stopOpacity="0.06" />
+          </linearGradient>
+          <linearGradient id={`${uid}-mag-cloud-dark`} x1="0%" y1="0%" x2="100%" y2="40%">
+            <stop offset="0%" stopColor="#831843" stopOpacity="0.34" />
+            <stop offset="60%" stopColor="#6b21a8" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#3b0764" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {/* Diagonal sweeping sunset cloud streaks */}
+        <path d="M-80,180 C440,90 980,290 2000,110 L2000,320 C1120,440 520,250 -80,380 Z" fill={`url(#${uid}-mag-streak)`} />
+        <path d="M-80,460 C560,340 1220,540 2000,400 L2000,590 C1240,680 540,510 -80,620 Z" fill={`url(#${uid}-mag-cloud-dark)`} />
+        <path d="M-80,680 C500,620 1160,760 2000,660 L2000,820 C1200,870 460,760 -80,820 Z" fill={`url(#${uid}-mag-streak)`} opacity="0.65" />
+        {/* Distant calm twilight hillside horizon silhouette */}
+        <path d="M0,1010 Q420,975 840,992 T1640,956 L1920,932 L1920,1080 L0,1080 Z" fill="#2e1042" opacity="0.82" />
+        <path d="M0,1045 Q620,1020 1220,1034 T1920,994 L1920,1080 L0,1080 Z" fill="#1b0729" opacity="0.88" />
+      </svg>
+    );
+  }
+  if (preset === 'cathedral_arch_gold') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <linearGradient id={`${uid}-cath-gold`} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.68" />
+            <stop offset="55%" stopColor="#D97706" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#78350F" stopOpacity="0.06" />
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke={`url(#${uid}-cath-gold)`} strokeWidth="3">
+          <path d="M 380 1080 L 380 460 Q 380 110 960 64 Q 1540 110 1540 460 L 1540 1080" />
+          <path d="M 460 1080 L 460 480 Q 460 180 960 132 Q 1460 180 1460 480 L 1460 1080" opacity="0.65" />
+          <path d="M 140 1080 L 140 430 Q 140 160 420 96" opacity="0.4" />
+          <path d="M 1780 1080 L 1780 430 Q 1780 160 1500 96" opacity="0.4" />
+          <circle cx="960" cy="240" r="88" opacity="0.42" />
+          <polygon points="960,172 1028,240 960,308 892,240" opacity="0.48" />
+        </g>
+        <line x1="960" y1="0" x2="960" y2="128" stroke="#FDE68A" strokeOpacity="0.42" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (preset === 'topo_relief_sage') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <g fill="none" stroke="#86EFAC" strokeWidth="2.2">
+          <path d="M-80,260 C280,140 520,380 900,250 C1300,110 1580,310 2000,170" opacity="0.28" />
+          <path d="M-80,320 C300,200 540,440 920,310 C1320,170 1600,370 2000,230" opacity="0.22" />
+          <path d="M-80,820 C340,680 680,940 1120,760 C1480,610 1720,830 2000,700" opacity="0.32" />
+          <path d="M-80,890 C360,750 700,1010 1140,830 C1500,680 1740,900 2000,770" opacity="0.24" />
+          <path d="M-80,960 C380,820 720,1080 1160,900 C1520,750 1760,970 2000,840" opacity="0.18" />
+        </g>
+        <rect x="64" y="56" width="1792" height="968" fill="none" stroke="#BBF7D0" strokeOpacity="0.18" strokeWidth="2" />
+        <rect x="64" y="56" width="220" height="8" fill="#4ADE80" opacity="0.72" />
+      </svg>
+    );
+  }
+  if (preset === 'bauhaus_warm_sand') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <circle cx="1720" cy="180" r="290" fill="#C2410C" opacity="0.14" />
+        <path d="M 0 1080 L 0 740 A 340 340 0 0 1 340 1080 Z" fill="#0F766E" opacity="0.14" />
+        <rect x="78" y="68" width="1764" height="944" fill="none" stroke="#18181B" strokeOpacity="0.18" strokeWidth="2.5" />
+        <line x1="78" y1="138" x2="1842" y2="138" stroke="#18181B" strokeOpacity="0.14" strokeWidth="1.5" />
+        <rect x="78" y="68" width="28" height="70" fill="#C2410C" opacity="0.82" />
+        <rect x="1760" y="960" width="82" height="52" fill="#18181B" opacity="0.78" />
+      </svg>
+    );
+  }
+  if (preset === 'kinetic_vinyl_noir') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <g fill="none" stroke="#E4E4E7">
+          <circle cx="960" cy="540" r="760" strokeWidth="1.5" opacity="0.1" />
+          <circle cx="960" cy="540" r="640" strokeWidth="1.5" opacity="0.13" />
+          <circle cx="960" cy="540" r="520" strokeWidth="2" opacity="0.16" />
+          <circle cx="960" cy="540" r="400" strokeWidth="1.5" opacity="0.13" />
+          <circle cx="960" cy="540" r="280" strokeWidth="1.2" opacity="0.1" />
+        </g>
+        <path d="M 0 1080 L 420 1080 L 0 660 Z" fill="#F43F5E" opacity="0.18" />
+        <rect x="92" y="88" width="110" height="6" fill="#F43F5E" opacity="0.88" />
+        <rect x="1718" y="986" width="110" height="6" fill="#E4E4E7" opacity="0.65" />
+      </svg>
+    );
+  }
+  if (preset === 'aurora_jade_silk') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <linearGradient id={`${uid}-jade-ribbon`} x1="0%" y1="0%" x2="100%" y2="60%">
+            <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.42" />
+            <stop offset="50%" stopColor="#10B981" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#0F766E" stopOpacity="0.04" />
+          </linearGradient>
+        </defs>
+        <path d="M-120,260 C380,60 880,440 1440,220 C1680,125 1840,180 2040,120 L2040,380 C1620,460 1280,260 860,460 C460,640 140,420 -120,520 Z" fill={`url(#${uid}-jade-ribbon)`} />
+        <path d="M-120,760 C420,580 940,940 1480,720 C1720,625 1860,680 2040,620 L2040,920 C1580,1020 1180,820 740,980 C360,1100 100,920 -120,980 Z" fill={`url(#${uid}-jade-ribbon)`} opacity="0.72" />
+        <path d="M-120,260 C380,60 880,440 1440,220 C1680,125 1840,180 2040,120" fill="none" stroke="#99F6E4" strokeOpacity="0.4" strokeWidth="2.5" />
+      </svg>
+    );
+  }
+  if (preset === 'stained_glass_prism') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <polygon points="0,0 560,0 240,560 0,420" fill="#2563EB" opacity="0.28" />
+        <polygon points="560,0 1120,0 820,320 240,560" fill="#7C3AED" opacity="0.18" />
+        <polygon points="1360,0 1920,0 1920,480 1540,360" fill="#D97706" opacity="0.26" />
+        <polygon points="0,680 420,1080 0,1080" fill="#BE123C" opacity="0.32" />
+        <polygon points="1460,1080 1920,560 1920,1080" fill="#0891B2" opacity="0.28" />
+        <g stroke="#FDE68A" strokeOpacity="0.24" strokeWidth="2" fill="none">
+          <line x1="560" y1="0" x2="240" y2="560" />
+          <line x1="1540" y1="360" x2="1920" y2="480" />
+          <line x1="0" y1="680" x2="420" y2="1080" />
+          <line x1="1460" y1="1080" x2="1920" y2="560" />
+        </g>
+      </svg>
+    );
+  }
+  if (preset === 'desert_dunes_copper') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <radialGradient id={`${uid}-dune-moon`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#FEF3C7" stopOpacity="0.72" />
+            <stop offset="45%" stopColor="#F59E0B" stopOpacity="0.26" />
+            <stop offset="100%" stopColor="#3D1C16" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="1440" cy="240" r="240" fill={`url(#${uid}-dune-moon)`} />
+        <circle cx="1440" cy="240" r="64" fill="#FEF3C7" opacity="0.65" />
+        <path d="M0,780 Q460,640 960,760 T1920,690 L1920,1080 L0,1080 Z" fill="#9A3412" opacity="0.58" />
+        <path d="M0,870 Q520,760 1080,865 T1920,810 L1920,1080 L0,1080 Z" fill="#6B210B" opacity="0.74" />
+        <path d="M0,960 Q640,890 1280,960 T1920,925 L1920,1080 L0,1080 Z" fill="#2A0E06" opacity="0.9" />
+        <path d="M0,780 Q460,640 960,760 T1920,690" fill="none" stroke="#FDBA74" strokeOpacity="0.45" strokeWidth="2.5" />
+      </svg>
+    );
+  }
+  if (preset === 'nordic_frost_minimal') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <polygon points="0,0 640,0 380,1080 0,1080" fill="#FFFFFF" opacity="0.52" />
+        <polygon points="1540,0 1920,0 1920,1080 1320,1080" fill="#94A3B8" opacity="0.16" />
+        <rect x="72" y="64" width="1776" height="952" fill="none" stroke="#0F172A" strokeOpacity="0.14" strokeWidth="2" />
+        <rect x="72" y="64" width="160" height="8" fill="#2563EB" opacity="0.82" />
+        <line x1="640" y1="0" x2="380" y2="1080" stroke="#0F172A" strokeOpacity="0.1" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (preset === 'cyber_grid_cobalt') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <g stroke="#38BDF8" fill="none">
+          <line x1="0" y1="680" x2="1920" y2="680" strokeWidth="2.5" strokeOpacity="0.5" />
+          <line x1="0" y1="740" x2="1920" y2="740" strokeWidth="1.8" strokeOpacity="0.36" />
+          <line x1="0" y1="820" x2="1920" y2="820" strokeWidth="1.6" strokeOpacity="0.3" />
+          <line x1="0" y1="930" x2="1920" y2="930" strokeWidth="1.5" strokeOpacity="0.24" />
+          <line x1="960" y1="680" x2="960" y2="1080" strokeWidth="1.8" strokeOpacity="0.36" />
+          <line x1="760" y1="680" x2="480" y2="1080" strokeWidth="1.6" strokeOpacity="0.32" />
+          <line x1="560" y1="680" x2="40" y2="1080" strokeWidth="1.5" strokeOpacity="0.26" />
+          <line x1="1160" y1="680" x2="1440" y2="1080" strokeWidth="1.6" strokeOpacity="0.32" />
+          <line x1="1360" y1="680" x2="1880" y2="1080" strokeWidth="1.5" strokeOpacity="0.26" />
+        </g>
+        <rect x="84" y="72" width="140" height="6" fill="#38BDF8" opacity="0.85" />
+        <rect x="1696" y="72" width="140" height="6" fill="#818CF8" opacity="0.85" />
+      </svg>
+    );
+  }
+  if (preset === 'olive_parchment_cross') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <g stroke="#D9F99D" fill="none">
+          <line x1="340" y1="0" x2="340" y2="1080" strokeWidth="2.5" strokeOpacity="0.22" />
+          <line x1="0" y1="340" x2="1920" y2="340" strokeWidth="2.5" strokeOpacity="0.2" />
+          <rect x="84" y="76" width="1752" height="928" strokeWidth="2" strokeOpacity="0.16" />
+        </g>
+        <circle cx="340" cy="340" r="14" fill="#D9F99D" opacity="0.4" />
+        <polygon points="1540,1080 1920,760 1920,1080" fill="#365314" opacity="0.42" />
+      </svg>
+    );
+  }
+  if (preset === 'solar_eclipse_obsidian') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <radialGradient id={`${uid}-eclipse-corona`} cx="50%" cy="50%" r="50%">
+            <stop offset="68%" stopColor="#020203" stopOpacity="1" />
+            <stop offset="76%" stopColor="#FEF08A" stopOpacity="0.86" />
+            <stop offset="84%" stopColor="#F59E0B" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#020203" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="960" cy="540" r="460" fill={`url(#${uid}-eclipse-corona)`} />
+        <circle cx="960" cy="540" r="326" fill="#030305" />
+        <circle cx="960" cy="540" r="330" fill="none" stroke="#FEF9C3" strokeOpacity="0.72" strokeWidth="2.5" />
+      </svg>
+    );
+  }
+  if (preset === 'coral_horizon_bloom') {
+    return (
+      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <defs>
+          <linearGradient id={`${uid}-coral-wave`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.34" />
+            <stop offset="50%" stopColor="#FB7185" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#A855F7" stopOpacity="0.18" />
+          </linearGradient>
+        </defs>
+        <path d="M-80,720 C420,560 980,860 2000,620 L2000,1080 L-80,1080 Z" fill={`url(#${uid}-coral-wave)`} />
+        <path d="M-80,860 C520,740 1120,960 2000,790 L2000,1080 L-80,1080 Z" fill="#4A1032" opacity="0.56" />
+        <circle cx="1520" cy="240" r="190" fill="#FED7AA" opacity="0.16" />
       </svg>
     );
   }
@@ -793,7 +1213,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     [isYoutubeLive, resolvedYoutubeId, activeMediaType, activeMediaUrl]
   );
 
-  const isScriptureSlide = Boolean(slide && (slide.sectionType === 'scripture' || Boolean(slide.reference)));
+  const isScriptureSlide = Boolean(
+    slide &&
+      !slide.isVisualSlide &&
+      (slide.sectionType === 'scripture' ||
+        (Boolean(slide.reference) &&
+          slide.sectionType !== 'sermon' &&
+          slide.sectionType !== 'announcement' &&
+          slide.sectionType !== 'roster' &&
+          slide.sectionType !== 'prayer'))
+  );
   const resolvedBibleTyp: BibleTypographyConfig = useMemo(
     () => ({ ...DEFAULT_BIBLE_TYPOGRAPHY, ...(bibleTypography || {}) }),
     [bibleTypography]
@@ -1054,7 +1483,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
         }
       }
     });
-  }, [activeSyncKey, isRoutedVideo, isYoutubeLive, mediaIsPlaying, ytDirectStreamUrl]);
+  }, [activeSyncKey, isRoutedVideo, isYoutubeLive, mediaIsPlaying, thumbnailMode, ytDirectStreamUrl]);
 
   // Listen for YouTube onReady / infoDelivery / onError + reliable listening handshake loop
   React.useEffect(() => {
@@ -1457,7 +1886,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   // Ignore pre-seek timing
                 }
               }
-              if (activeSyncKey) {
+              if (!thumbnailMode && activeSyncKey) {
                 postMediaSyncMessage({ type: 'query_preview_time', mediaKey: activeSyncKey });
               }
             }}
@@ -1537,12 +1966,12 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 // Ignore pre-seek timing
               }
             }
-            if (activeSyncKey) {
+            if (!thumbnailMode && activeSyncKey) {
               postMediaSyncMessage({ type: 'query_preview_time', mediaKey: activeSyncKey });
             }
           }}
           onCanPlay={() => {
-            if (isRoutedVideo && activeSyncKey) {
+            if (!thumbnailMode && isRoutedVideo && activeSyncKey) {
               postMediaSyncMessage({ type: 'query_preview_time', mediaKey: activeSyncKey });
             }
           }}
@@ -1562,23 +1991,35 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           referrerPolicy="no-referrer"
           decoding="async"
           onError={() => setImgFailed(true)}
-          className="absolute inset-0 w-full h-full object-cover"
+          className={`absolute inset-0 w-full h-full ${
+            slide?.imageFit === 'contain' || slide?.isVisualSlide
+              ? 'object-contain bg-black'
+              : 'object-cover'
+          }`}
         />
       ) : null}
 
-      {/* Contrast Overlay Scrim (suppressed during Live Video Saja & YouTube so video plays at 100% clarity) */}
-      {!isYoutubeLive && !(isRoutedVideo && isClearScreen) && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            backgroundColor: `rgba(5, 7, 15, ${
-              isScriptureSlide
-                ? resolvedBibleTyp.backgroundOverlayOpacity ?? 0.44
-                : typography.backgroundOverlayOpacity ?? 0.38
-            })`,
-          }}
-        />
-      )}
+      {/* Contrast Overlay Scrim (skipped for pure visual presentation slides so PDF/PPTX graphics keep 100% original brightness) */}
+      {!isYoutubeLive &&
+        !(isRoutedVideo && isClearScreen) &&
+        !(slide?.isVisualSlide && !slide?.text?.trim()) &&
+        (() => {
+          const isDarkLyricInk = !isScriptureSlide && isHexDarkColor(typography.textColor);
+          const scrimOpacity = isScriptureSlide
+            ? resolvedBibleTyp.backgroundOverlayOpacity ?? 0.44
+            : typography.backgroundOverlayOpacity ?? 0.38;
+          if (scrimOpacity <= 0.001) return null;
+          return (
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                backgroundColor: isDarkLyricInk
+                  ? `rgba(250, 246, 238, ${Math.min(0.45, scrimOpacity)})`
+                  : `rgba(5, 7, 15, ${scrimOpacity})`,
+              }}
+            />
+          );
+        })()}
 
       {/* Layer Tengah: Editable Logo / Emergency Screen OR Foreground Slide Text */}
       {isLogoScreen || isEmergencyScreen ? (
@@ -1889,6 +2330,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           ) : (() => {
             const effect = typography.textEffect || 'none';
             const accentHex = typography.accentColor || '#F43F5E';
+            const isDarkInk = isHexDarkColor(typography.textColor);
+            const isPureWhiteHeroEffect =
+              effect === 'blockbuster_clean_stack' ||
+              effect === 'script_celestial_ink' ||
+              effect === 'brush_swoosh_underline';
             const neonGlowShadow = `0 0 ${Math.max(2, Math.round(10 * effectiveScale))}px rgba(255,255,255,0.9), 0 0 ${Math.max(4, Math.round(24 * effectiveScale))}px ${typography.accentColor || '#2563EB'}, 0 0 ${Math.max(8, Math.round(48 * effectiveScale))}px #1D4ED8`;
             const neonStrokeWidth = Math.max(1.1, Number((3.4 * effectiveScale).toFixed(2)));
             const ruleWidth = textAlign === 'center' ? '76%' : '88%';
@@ -1896,6 +2342,36 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             const alignItemsClass =
               textAlign === 'left' ? 'items-start' : textAlign === 'right' ? 'items-end' : 'items-center';
             const activeAnimType = typography.textAnimation || 'none';
+
+            const resolveProgressiveKineticRole = (
+              idx: number,
+              total: number
+            ): 'lead' | 'hero' | 'tail' | 'normal' => {
+              if (total < 2) return 'normal';
+              if (motionStyle === 'poster_hero_stack') {
+                const heroIdx = total === 2 ? 1 : Math.floor(total / 2);
+                return idx === heroIdx ? 'hero' : idx < heroIdx ? 'lead' : 'tail';
+              }
+              if (motionStyle === 'magazine_spread') {
+                return idx === 0 ? 'lead' : 'hero';
+              }
+              if (motionStyle === 'concert_billboard') {
+                return idx === 0 ? 'hero' : 'tail';
+              }
+              if (motionStyle === 'kinetic_hero' || motionStyle === 'spotlight_emphasis') {
+                return idx === total - 1 ? 'hero' : 'lead';
+              }
+              if (motionStyle === 'editorial_stack' || motionStyle === 'split_cadence') {
+                return idx % 2 === 1 ? 'hero' : 'lead';
+              }
+              if (motionStyle === 'stanza_contrast' || motionStyle === 'asymmetric_poster') {
+                return idx === 0 ? 'hero' : 'tail';
+              }
+              if (motionStyle === 'monolith_column') {
+                return idx === 0 ? 'hero' : idx === total - 1 ? 'tail' : 'normal';
+              }
+              return 'normal';
+            };
 
             const renderLineWordsForAnim = (node: React.ReactNode, lineText: string, baseDelayMs: number) => {
               // For staircase_cascade or split_converge on a single-line block, stagger words horizontally so motion is unmistakably kinetic!
@@ -1986,7 +2462,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               totalLines: number,
               baseLinePx: number,
               roleOverride?: 'lead' | 'hero' | 'tail' | 'normal'
-            ): { text: string; style: React.CSSProperties } => {
+            ): { text: string; style: React.CSSProperties; gradientCss?: React.CSSProperties } => {
               const isLastLine = i === totalLines - 1;
               const isMixedItalicLine = effect === 'mixed_serif_italic' && isLastLine && totalLines >= 2;
               const isSerifContrastLead = effect === 'serif_sans_contrast' && totalLines >= 2 && i === 0;
@@ -1996,6 +2472,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const isGoldHero = effect === 'gold_leaf_glow' && (isLastLine || totalLines === 1);
               const isHollowEchoLine = effect === 'outline_echo' && totalLines >= 2 && !isLastLine;
               const isCrispOutlineInk = effect === 'outline_crisp_ink';
+              const isScriptCelestialInk = effect === 'script_celestial_ink';
+              const isBlockbusterStack = effect === 'blockbuster_clean_stack';
+              const isBrushSwoosh = effect === 'brush_swoosh_underline';
+              const isHighlightTapeLine =
+                effect === 'editorial_highlight_tape' && (isLastLine || totalLines === 1);
+              const isStackedEcho = effect === 'stacked_echo_ghost';
+              const isCathedralCrest = effect === 'cathedral_crest_divider';
               const isGradientText = effect === 'gradient_aurora';
               const lineText = isMixedItalicLine
                 ? line.toLowerCase()
@@ -2006,7 +2489,21 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               let fontPx = baseLinePx;
               if (roleOverride && roleOverride !== 'normal') {
                 const roleScale =
-                  motionStyle === 'asymmetric_poster'
+                  motionStyle === 'poster_hero_stack'
+                    ? roleOverride === 'hero'
+                      ? 1.28
+                      : roleOverride === 'lead'
+                      ? 0.88
+                      : 0.92
+                    : motionStyle === 'magazine_spread'
+                    ? roleOverride === 'hero'
+                      ? 1.26
+                      : 0.56
+                    : motionStyle === 'concert_billboard'
+                    ? roleOverride === 'hero'
+                      ? 1.3
+                      : 0.84
+                    : motionStyle === 'asymmetric_poster'
                     ? roleOverride === 'hero'
                       ? 1.24
                       : roleOverride === 'lead'
@@ -2028,6 +2525,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     ? 0.68
                     : 0.66;
                 fontPx = Math.max(6.5, Number((baseLinePx * roleScale).toFixed(2)));
+              } else if (isBrushSwoosh && totalLines >= 2) {
+                fontPx = Number((baseLinePx * (i === 0 ? 1.14 : 0.68)).toFixed(2));
               } else if (isEditorialHero) {
                 fontPx = Number((baseLinePx * (totalLines >= 2 ? 1.26 : 1.06)).toFixed(2));
               } else if ((effect === 'editorial_serif' || effect === 'serif_sans_contrast') && totalLines >= 2) {
@@ -2038,6 +2537,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
               const weight = isMixedItalicLine
                 ? 600
+                : isBlockbusterStack || motionStyle === 'concert_billboard'
+                ? 900
                 : isSerifContrastLead
                 ? 700
                 : roleOverride === 'hero' || isEditorialHero
@@ -2052,8 +2553,18 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const inkShadowOffset = Math.max(1.5, Math.round(5 * effectiveScale));
               const glowTextShadow = isCrispOutlineInk
                 ? `${inkShadowOffset}px ${inkShadowOffset}px 0px ${accentHex}`
+                : isScriptCelestialInk
+                ? `0 ${Math.max(1.5, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(10, 6, 2, 0.88)`
+                : isBlockbusterStack
+                ? `0 ${Math.max(2, Math.round(6 * effectiveScale))}px ${Math.max(6, Math.round(22 * effectiveScale))}px rgba(4, 12, 24, 0.72)`
+                : isBrushSwoosh
+                ? `${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(2, Math.round(6 * effectiveScale))}px ${Math.max(5, Math.round(16 * effectiveScale))}px rgba(28, 4, 44, 0.78)`
                 : isGradientText ||
                   isHollowEchoLine ||
+                  isHighlightTapeLine ||
+                  isStackedEcho ||
+                  isCathedralCrest ||
+                  effect === 'kinetic_corner_brackets' ||
                   effect === 'duotone_clean' ||
                   effect === 'architectural_block' ||
                   effect === 'editorial_badge' ||
@@ -2073,6 +2584,12 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const color =
                 isGradientText || isHollowEchoLine
                   ? 'transparent'
+                  : isHighlightTapeLine
+                  ? isHexDarkColor(accentHex)
+                    ? '#FFFFFF'
+                    : '#09090B'
+                  : isPureWhiteHeroEffect
+                  ? typography.textColor || '#FFFFFF'
                   : effect === 'neon_blue_outline'
                   ? typography.textColor || '#091E54'
                   : effect === 'gold_leaf_glow' && isGoldHero && totalLines >= 2
@@ -2084,10 +2601,12 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   : typography.textColor;
 
               const computedLetterSpacing =
-                effect === 'cinematic_tracking'
-                  ? `${Math.max(typography.letterSpacingEm || 0.14, 0.12)}em`
-                  : isSerifContrastLead
-                  ? '0.14em'
+                effect === 'cinematic_tracking' || isCathedralCrest
+                  ? `${Math.max(typography.letterSpacingEm || 0.1, 0.08)}em`
+                  : isBlockbusterStack || motionStyle === 'concert_billboard'
+                  ? `${typography.letterSpacingEm ?? 0.01}em`
+                  : isSerifContrastLead || (motionStyle === 'magazine_spread' && roleOverride === 'lead')
+                  ? '0.16em'
                   : isMixedItalicLine
                   ? '0.02em'
                   : typography.letterSpacingEm
@@ -2095,6 +2614,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   : undefined;
 
               const crispInkWidth = Math.max(1.2, Number((3.4 * effectiveScale).toFixed(2)));
+              const scriptInkWidth = Math.max(1.4, Number((4.8 * effectiveScale).toFixed(2)));
               const specialEffectsCss: React.CSSProperties = isHollowEchoLine
                 ? {
                     WebkitTextFillColor: 'transparent',
@@ -2106,30 +2626,41 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       ? `drop-shadow(0 ${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(3, Math.round(12 * effectiveScale))}px rgba(0,0,0,0.85))`
                       : undefined,
                   }
+                : isScriptCelestialInk
+                ? {
+                    WebkitTextStroke: `${scriptInkWidth}px ${typography.outlineColor || '#140E06'}`,
+                    paintOrder: 'stroke fill',
+                  }
                 : isCrispOutlineInk
                 ? {
                     WebkitTextStroke: `${crispInkWidth}px ${typography.outlineColor || '#000000'}`,
                     paintOrder: 'stroke fill',
-                  }
-                : isGradientText
-                ? {
-                    backgroundImage: `linear-gradient(135deg, ${typography.textColor || '#FFFFFF'} 12%, ${accentHex} 90%)`,
-                    WebkitBackgroundClip: 'text',
-                    backgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                    filter: typography.textShadow
-                      ? `drop-shadow(0 ${Math.max(1, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(0,0,0,0.88))`
-                      : undefined,
                   }
                 : effect === 'neon_blue_outline'
                 ? {
                     WebkitTextStroke: `${neonStrokeWidth}px ${typography.outlineColor || '#FFFFFF'}`,
                     paintOrder: 'stroke fill',
                   }
+                : isBlockbusterStack || isBrushSwoosh
+                ? {}
                 : textStrokeExtras;
+
+              const gradientCss: React.CSSProperties | undefined = isGradientText
+                ? {
+                    backgroundImage: `linear-gradient(135deg, ${typography.textColor || '#FFFFFF'} 12%, ${accentHex} 90%)`,
+                    WebkitBackgroundClip: 'text',
+                    backgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    color: 'transparent',
+                    filter: typography.textShadow
+                      ? `drop-shadow(0 ${Math.max(1, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(0,0,0,0.88))`
+                      : undefined,
+                  }
+                : undefined;
 
               return {
                 text: lineText,
+                gradientCss,
                 style: {
                   fontFamily: isMixedItalicLine
                     ? resolveFontStack('Playfair Display')
@@ -2138,9 +2669,14 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     : resolveFontStack(typography.fontFamily),
                   fontWeight: weight,
                   fontStyle: isMixedItalicLine ? 'italic' : 'normal',
+                  transform: isBrushSwoosh ? 'skewX(-5deg)' : undefined,
                   lineHeight:
-                    motionStyle === 'monolith_column'
+                    isBlockbusterStack || motionStyle === 'poster_hero_stack'
+                      ? 0.94
+                      : motionStyle === 'monolith_column'
                       ? 0.98
+                      : isScriptCelestialInk
+                      ? 1.08
                       : isEditorialHero
                       ? 1.04
                       : effect === 'editorial_serif'
@@ -2150,39 +2686,100 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   letterSpacing: computedLetterSpacing,
                   color,
                   textShadow: glowTextShadow,
-                  opacity: roleOverride && roleOverride !== 'hero' && roleOverride !== 'normal' ? 0.95 : 1,
+                  opacity:
+                    !isPureWhiteHeroEffect && roleOverride && roleOverride !== 'hero' && roleOverride !== 'normal'
+                      ? 0.95
+                      : 1,
                   animationDuration: `${animDurationMs}ms`,
                   animationDelay: `${i * 105}ms`,
-                  backgroundColor: effect === 'strip_bars' ? 'rgba(6, 5, 4, 0.78)' : undefined,
+                  backgroundColor:
+                    effect === 'strip_bars'
+                      ? isDarkInk
+                        ? 'rgba(255, 252, 245, 0.88)'
+                        : 'rgba(6, 5, 4, 0.78)'
+                      : isHighlightTapeLine
+                      ? accentHex
+                      : undefined,
                   padding:
                     effect === 'strip_bars'
                       ? `${Math.max(2, Math.round(10 * effectiveScale))}px ${Math.max(8, Math.round(40 * effectiveScale))}px`
+                      : isHighlightTapeLine
+                      ? `${Math.max(2, Math.round(8 * effectiveScale))}px ${Math.max(8, Math.round(30 * effectiveScale))}px`
                       : undefined,
                   width: effect === 'strip_bars' ? '88%' : undefined,
-                  borderRadius: effect === 'strip_bars' ? `${Math.max(2, Math.round(6 * effectiveScale))}px` : undefined,
+                  borderRadius:
+                    effect === 'strip_bars'
+                      ? `${Math.max(2, Math.round(6 * effectiveScale))}px`
+                      : isHighlightTapeLine
+                      ? `${Math.max(2, Math.round(4 * effectiveScale))}px`
+                      : undefined,
+                  display: isHighlightTapeLine ? 'inline-block' : undefined,
                   ...hdFontCrispCss,
                   ...specialEffectsCss,
                 },
               };
             };
 
+            const bracketArm = Math.max(10, Math.round(44 * effectiveScale));
+            const bracketThick = Math.max(2, Math.round(5 * effectiveScale));
             const activeFrameStyle: React.CSSProperties = {
               backgroundColor:
                 effect === 'glass_pill'
-                  ? 'rgba(10, 8, 28, 0.56)'
+                  ? isDarkInk
+                    ? 'rgba(255, 252, 245, 0.8)'
+                    : 'rgba(10, 8, 28, 0.56)'
                   : effect === 'architectural_block'
-                  ? 'rgba(7, 17, 24, 0.78)'
+                  ? isDarkInk
+                    ? 'rgba(255, 252, 245, 0.9)'
+                    : 'rgba(7, 17, 24, 0.78)'
                   : typography.textBackgroundOpacity > 0 && effect !== 'strip_bars' && effect !== 'accent_left_bar'
-                  ? `rgba(0, 0, 0, ${typography.textBackgroundOpacity})`
+                  ? isDarkInk
+                    ? `rgba(255, 252, 245, ${typography.textBackgroundOpacity})`
+                    : `rgba(0, 0, 0, ${typography.textBackgroundOpacity})`
                   : 'transparent',
               backgroundImage:
-                effect === 'accent_left_bar'
-                  ? 'linear-gradient(90deg, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0.12) 82%, transparent 100%)'
+                effect === 'kinetic_corner_brackets'
+                  ? [
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                      `linear-gradient(${accentHex}, ${accentHex})`,
+                    ].join(', ')
+                  : effect === 'accent_left_bar'
+                  ? isDarkInk
+                    ? 'linear-gradient(90deg, rgba(255,252,245,0.72) 0%, rgba(255,252,245,0.2) 82%, transparent 100%)'
+                    : 'linear-gradient(90deg, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0.12) 82%, transparent 100%)'
+                  : undefined,
+              backgroundRepeat: effect === 'kinetic_corner_brackets' ? 'no-repeat' : undefined,
+              backgroundPosition:
+                effect === 'kinetic_corner_brackets'
+                  ? 'top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right'
+                  : undefined,
+              backgroundSize:
+                effect === 'kinetic_corner_brackets'
+                  ? [
+                      `${bracketArm}px ${bracketThick}px`,
+                      `${bracketThick}px ${bracketArm}px`,
+                      `${bracketArm}px ${bracketThick}px`,
+                      `${bracketThick}px ${bracketArm}px`,
+                      `${bracketArm}px ${bracketThick}px`,
+                      `${bracketThick}px ${bracketArm}px`,
+                      `${bracketArm}px ${bracketThick}px`,
+                      `${bracketThick}px ${bracketArm}px`,
+                    ].join(', ')
                   : undefined,
               backdropFilter: effect === 'glass_pill' && !thumbnailMode ? 'blur(10px)' : undefined,
               padding:
-                effect === 'square_frame' || effect === 'glass_pill' || effect === 'architectural_block' || effect === 'editorial_badge'
-                  ? `${Math.max(6, Math.round(28 * effectiveScale))}px ${Math.max(10, Math.round(44 * effectiveScale))}px`
+                effect === 'square_frame' ||
+                effect === 'glass_pill' ||
+                effect === 'architectural_block' ||
+                effect === 'editorial_badge' ||
+                effect === 'kinetic_corner_brackets'
+                  ? `${Math.max(6, Math.round(30 * effectiveScale))}px ${Math.max(10, Math.round(48 * effectiveScale))}px`
                   : effect === 'accent_left_bar'
                   ? `${Math.max(4, Math.round(18 * effectiveScale))}px ${Math.max(8, Math.round(36 * effectiveScale))}px`
                   : typography.textBackgroundOpacity > 0 && effect !== 'strip_bars'
@@ -2190,11 +2787,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   : '0',
               border:
                 effect === 'square_frame'
-                  ? `${Math.max(1.2, Number((5 * effectiveScale).toFixed(1)))}px solid rgba(255,255,255,0.92)`
+                  ? `${Math.max(1.2, Number((5 * effectiveScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.82)' : 'rgba(255,255,255,0.92)'}`
                   : effect === 'architectural_block'
-                  ? `${Math.max(1, Number((2.5 * effectiveScale).toFixed(1)))}px solid rgba(255,255,255,0.28)`
+                  ? `${Math.max(1, Number((2.5 * effectiveScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.22)' : 'rgba(255,255,255,0.28)'}`
                   : effect === 'glass_pill'
-                  ? `${Math.max(1, Number((2 * effectiveScale).toFixed(1)))}px solid rgba(255,255,255,0.24)`
+                  ? `${Math.max(1, Number((2 * effectiveScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.18)' : 'rgba(255,255,255,0.24)'}`
                   : undefined,
               borderTop:
                 effect === 'architectural_block'
@@ -2221,7 +2818,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               borderRadius:
                 effect === 'glass_pill'
                   ? `${Math.max(6, Math.round(26 * effectiveScale))}px`
-                  : effect === 'architectural_block' || effect === 'editorial_badge'
+                  : effect === 'architectural_block' || effect === 'editorial_badge' || effect === 'kinetic_corner_brackets'
                   ? '2px'
                   : effect === 'accent_left_bar'
                   ? `0 ${Math.max(4, Math.round(16 * effectiveScale))}px ${Math.max(4, Math.round(16 * effectiveScale))}px 0`
@@ -2229,47 +2826,123 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   ? `${Math.max(4, Math.round(20 * effectiveScale))}px`
                   : undefined,
               width:
-                effect === 'square_frame' || effect === 'glass_pill' || effect === 'architectural_block' || effect === 'editorial_badge'
+                effect === 'square_frame' ||
+                effect === 'glass_pill' ||
+                effect === 'architectural_block' ||
+                effect === 'editorial_badge' ||
+                effect === 'kinetic_corner_brackets'
                   ? 'fit-content'
                   : '100%',
               maxWidth: '100%',
               marginLeft:
                 textAlign === 'center' &&
-                (effect === 'square_frame' || effect === 'glass_pill' || effect === 'architectural_block' || effect === 'editorial_badge')
+                (effect === 'square_frame' ||
+                  effect === 'glass_pill' ||
+                  effect === 'architectural_block' ||
+                  effect === 'editorial_badge' ||
+                  effect === 'kinetic_corner_brackets')
                   ? 'auto'
                   : undefined,
               marginRight:
                 textAlign === 'center' &&
-                (effect === 'square_frame' || effect === 'glass_pill' || effect === 'architectural_block' || effect === 'editorial_badge')
+                (effect === 'square_frame' ||
+                  effect === 'glass_pill' ||
+                  effect === 'architectural_block' ||
+                  effect === 'editorial_badge' ||
+                  effect === 'kinetic_corner_brackets')
                   ? 'auto'
                   : undefined,
               rowGap:
                 effect === 'strip_bars'
                   ? `${Math.max(2, Math.round(12 * effectiveScale))}px`
-                  : motionStyle === 'split_cadence'
-                  ? `${Math.max(3, Math.round(18 * effectiveScale))}px`
+                  : effect === 'blockbuster_clean_stack' ||
+                    motionStyle === 'poster_hero_stack' ||
+                    motionStyle === 'concert_billboard'
+                  ? `${Math.max(0.5, Math.round(2 * effectiveScale))}px`
+                  : motionStyle === 'split_cadence' || motionStyle === 'magazine_spread'
+                  ? `${Math.max(3, Math.round(16 * effectiveScale))}px`
                   : motionStyle === 'monolith_column'
                   ? `${Math.max(1, Math.round(4 * effectiveScale))}px`
                   : `${Math.max(2, Math.round(8 * effectiveScale))}px`,
             };
 
+            const renderBrushSwooshSvg = (isBetweenLines = false) => (
+              <svg
+                viewBox="0 0 800 54"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+                style={{
+                  width: textAlign === 'center' ? '74%' : '82%',
+                  height: `${Math.max(4, Math.round(26 * effectiveScale))}px`,
+                  marginTop: `${Math.max(1, Math.round((isBetweenLines ? 4 : 10) * effectiveScale))}px`,
+                  marginBottom: isBetweenLines ? `${Math.max(2, Math.round(8 * effectiveScale))}px` : 0,
+                  filter: `drop-shadow(0 ${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(3, Math.round(10 * effectiveScale))}px rgba(32, 4, 48, 0.72))`,
+                }}
+              >
+                <path
+                  d="M 18 46 Q 400 -4 782 42 Q 400 18 18 46 Z"
+                  fill={typography.textColor || '#FFFFFF'}
+                />
+              </svg>
+            );
+
+            const renderCathedralCrest = (position: 'top' | 'bottom') => (
+              <div
+                className="flex items-center justify-center"
+                style={{
+                  width: textAlign === 'center' ? '44%' : '52%',
+                  gap: `${Math.max(4, Math.round(16 * effectiveScale))}px`,
+                  marginBottom: position === 'top' ? `${Math.max(3, Math.round(20 * effectiveScale))}px` : 0,
+                  marginTop: position === 'bottom' ? `${Math.max(3, Math.round(20 * effectiveScale))}px` : 0,
+                }}
+              >
+                <div
+                  style={{
+                    flex: 1,
+                    height: `${Math.max(1, Math.round(2 * effectiveScale))}px`,
+                    background: `linear-gradient(90deg, transparent 0%, ${accentHex} 100%)`,
+                    opacity: 0.85,
+                  }}
+                />
+                <div
+                  style={{
+                    width: `${Math.max(4, Math.round(12 * effectiveScale))}px`,
+                    height: `${Math.max(4, Math.round(12 * effectiveScale))}px`,
+                    backgroundColor: accentHex,
+                    transform: 'rotate(45deg)',
+                    flexShrink: 0,
+                  }}
+                />
+                <div
+                  style={{
+                    flex: 1,
+                    height: `${Math.max(1, Math.round(2 * effectiveScale))}px`,
+                    background: `linear-gradient(90deg, ${accentHex} 0%, transparent 100%)`,
+                    opacity: 0.85,
+                  }}
+                />
+              </div>
+            );
+
             const renderDoubleRuleTop = () =>
               effect === 'double_rule' ? (
                 <div
-                  className="bg-white/95 rounded-full"
+                  className={isDarkInk ? 'bg-zinc-900/85 rounded-full' : 'bg-white/95 rounded-full'}
                   style={{
                     width: ruleWidth,
                     height: `${ruleHeight}px`,
                     marginBottom: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
-                    boxShadow: '0 2px 10px rgba(0,0,0,0.55)',
+                    boxShadow: isDarkInk ? 'none' : '0 2px 10px rgba(0,0,0,0.55)',
                   }}
                 />
+              ) : effect === 'cathedral_crest_divider' ? (
+                renderCathedralCrest('top')
               ) : effect === 'editorial_badge' ? (
                 <div
                   className="inline-flex items-center font-mono uppercase tracking-[0.22em] font-bold"
                   style={{
                     backgroundColor: accentHex,
-                    color: '#09090B',
+                    color: isHexDarkColor(accentHex) ? '#FFFFFF' : '#09090B',
                     fontSize: `${Math.max(5.5, Math.round(22 * effectiveScale))}px`,
                     padding: `${Math.max(2, Math.round(7 * effectiveScale))}px ${Math.max(6, Math.round(20 * effectiveScale))}px`,
                     borderRadius: '2px',
@@ -2291,17 +2964,21 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 />
               ) : null;
 
-            const renderDoubleRuleBottom = () =>
+            const renderDoubleRuleBottom = (renderedTotalLines = 1) =>
               effect === 'double_rule' ? (
                 <div
-                  className="bg-white/95 rounded-full"
+                  className={isDarkInk ? 'bg-zinc-900/85 rounded-full' : 'bg-white/95 rounded-full'}
                   style={{
                     width: ruleWidth,
                     height: `${ruleHeight}px`,
                     marginTop: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
-                    boxShadow: '0 2px 10px rgba(0,0,0,0.55)',
+                    boxShadow: isDarkInk ? 'none' : '0 2px 10px rgba(0,0,0,0.55)',
                   }}
                 />
+              ) : effect === 'cathedral_crest_divider' ? (
+                renderCathedralCrest('bottom')
+              ) : effect === 'brush_swoosh_underline' && renderedTotalLines <= 1 ? (
+                renderBrushSwooshSvg(false)
               ) : effect === 'lower_band_rule' ? (
                 <div
                   className={`flex items-center gap-2 ${textAlign === 'center' ? 'justify-center' : ''}`}
@@ -2345,14 +3022,20 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               lineStyle: React.CSSProperties,
               lineIdx: number,
               totalLines: number,
-              extraClass = ''
+              extraClass = '',
+              gradientCss?: React.CSSProperties
             ) => {
               const styledContent = renderStyledLineContent(formattedLine, lineIdx, totalLines);
               const isWordCascade =
                 typeof styledContent === 'string' &&
+                !gradientCss &&
                 (activeAnimType === 'staircase_cascade' || activeAnimType === 'split_converge') &&
                 totalLines === 1 &&
                 formattedLine.trim().split(/\s+/).length >= 2;
+              const showBetweenSwoosh =
+                effect === 'brush_swoosh_underline' && totalLines >= 2 && lineIdx === 0;
+              const showEchoGhost =
+                effect === 'stacked_echo_ghost' && (lineIdx === 0 || (totalLines > 1 && lineIdx === totalLines - 1));
 
               if (effect === 'strip_bars') {
                 return (
@@ -2367,21 +3050,44 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               }
 
               const { animationDuration, animationDelay, ...textCss } = lineStyle;
+              const echoShiftY = Math.max(2, Math.round(12 * effectiveScale));
+              const echoShiftX = Math.max(2, Math.round(10 * effectiveScale));
               return (
-                <div key={keyId} className="ew-anim-line-wrap max-w-full">
-                  <p className={`whitespace-pre-wrap break-words ${extraClass}`} style={textCss}>
-                    {isWordCascade ? (
-                      renderLineWordsForAnim(styledContent, formattedLine, lineIdx * 105)
-                    ) : (
-                      <span
-                        className={`ew-anim-inner inline-block max-w-full ${transitionClass}`}
-                        style={{ animationDuration, animationDelay }}
+                <React.Fragment key={keyId}>
+                  <div className="ew-anim-line-wrap max-w-full relative">
+                    {showEchoGhost && (
+                      <p
+                        aria-hidden="true"
+                        className={`whitespace-pre-wrap break-words pointer-events-none select-none absolute inset-0 ${extraClass}`}
+                        style={{
+                          ...textCss,
+                          color: 'transparent',
+                          WebkitTextFillColor: 'transparent',
+                          WebkitTextStroke: `${Math.max(1, Number((2 * effectiveScale).toFixed(2)))}px ${accentHex}`,
+                          opacity: 0.28,
+                          transform: `translate(${echoShiftX}px, ${echoShiftY}px)`,
+                          textShadow: 'none',
+                          backgroundColor: 'transparent',
+                        }}
                       >
-                        {styledContent}
-                      </span>
+                        {formattedLine}
+                      </p>
                     )}
-                  </p>
-                </div>
+                    <p className={`whitespace-pre-wrap break-words relative z-[1] ${extraClass}`} style={textCss}>
+                      {isWordCascade ? (
+                        renderLineWordsForAnim(styledContent, formattedLine, lineIdx * 105)
+                      ) : (
+                        <span
+                          className={`ew-anim-inner inline-block max-w-full ${transitionClass}`}
+                          style={{ animationDuration, animationDelay, ...(gradientCss || {}) }}
+                        >
+                          {styledContent}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {showBetweenSwoosh && renderBrushSwooshSvg(true)}
+                </React.Fragment>
               );
             };
 
@@ -2409,22 +3115,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   >
                     {renderDoubleRuleTop()}
                     {twoWordsData.activeLines.map((line, i) => {
-                      const kineticRole: 'lead' | 'hero' | 'tail' | 'normal' =
-                        (motionStyle === 'kinetic_hero' || motionStyle === 'spotlight_emphasis') &&
-                        twoWordsData.activeLines.length >= 2
-                          ? i === twoWordsData.activeLines.length - 1
-                            ? 'hero'
-                            : 'lead'
-                          : motionStyle === 'editorial_stack' && twoWordsData.activeLines.length >= 2
-                          ? i % 2 === 1
-                            ? 'hero'
-                            : 'lead'
-                          : motionStyle === 'stanza_contrast' && twoWordsData.activeLines.length >= 2
-                          ? i % 2 === 0
-                            ? 'hero'
-                            : 'tail'
-                          : 'normal';
-                      const { text: formattedLine, style: lineStyle } = getLineStyleForEffect(
+                      const kineticRole = resolveProgressiveKineticRole(i, twoWordsData.activeLines.length);
+                      const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
                         line,
                         i,
                         twoWordsData.activeLines.length,
@@ -2437,10 +3129,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                         lineStyle,
                         i,
                         twoWordsData.activeLines.length,
-                        'tracking-[-0.015em]'
+                        'tracking-[-0.015em]',
+                        gradientCss
                       );
                     })}
-                    {renderDoubleRuleBottom()}
+                    {renderDoubleRuleBottom(twoWordsData.activeLines.length)}
                   </div>
 
                   {twoWordsData.previewLines.length > 0 && (
@@ -2498,22 +3191,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   >
                     {renderDoubleRuleTop()}
                     {layout.lines.map((line, i) => {
-                      const kineticRole: 'lead' | 'hero' | 'tail' | 'normal' =
-                        (motionStyle === 'kinetic_hero' || motionStyle === 'spotlight_emphasis') &&
-                        layout.lines.length >= 2
-                          ? i === layout.lines.length - 1
-                            ? 'hero'
-                            : 'lead'
-                          : motionStyle === 'editorial_stack' && layout.lines.length >= 2
-                          ? i % 2 === 1
-                            ? 'hero'
-                            : 'lead'
-                          : motionStyle === 'stanza_contrast' && layout.lines.length >= 2
-                          ? i % 2 === 0
-                            ? 'hero'
-                            : 'tail'
-                          : 'normal';
-                      const { text: formattedLine, style: lineStyle } = getLineStyleForEffect(
+                      const kineticRole = resolveProgressiveKineticRole(i, layout.lines.length);
+                      const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
                         line,
                         i,
                         layout.lines.length,
@@ -2526,10 +3205,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                         lineStyle,
                         i,
                         layout.lines.length,
-                        'tracking-[-0.01em]'
+                        'tracking-[-0.01em]',
+                        gradientCss
                       );
                     })}
-                    {renderDoubleRuleBottom()}
+                    {renderDoubleRuleBottom(layout.lines.length)}
                   </div>
 
                   {progressivePair.previewLine && (
@@ -2693,7 +3373,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 >
                   {renderDoubleRuleTop()}
                   {kineticRows.map((row, idx) => {
-                    const { text: formattedLine, style: lineStyle } = getLineStyleForEffect(
+                    const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
                       row.text,
                       idx,
                       kineticRows.length,
@@ -2705,10 +3385,12 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       formattedLine,
                       lineStyle,
                       idx,
-                      kineticRows.length
+                      kineticRows.length,
+                      '',
+                      gradientCss
                     );
                   })}
-                  {renderDoubleRuleBottom()}
+                  {renderDoubleRuleBottom(kineticRows.length)}
                   {slide.reference && (
                     <p
                       className="font-medium text-amber-200/95 tracking-wide"
@@ -2736,7 +3418,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 {renderDoubleRuleTop()}
 
                 {layout.lines.map((line, i) => {
-                  const { text: formattedLine, style: lineStyle } = getLineStyleForEffect(
+                  const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
                     line,
                     i,
                     layout.lines.length,
@@ -2747,11 +3429,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     formattedLine,
                     lineStyle,
                     i,
-                    layout.lines.length
+                    layout.lines.length,
+                    '',
+                    gradientCss
                   );
                 })}
 
-                {renderDoubleRuleBottom()}
+                {renderDoubleRuleBottom(layout.lines.length)}
 
                 {slide.reference && (
                   <p

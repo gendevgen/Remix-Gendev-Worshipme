@@ -25,7 +25,36 @@ import {
   buildYouTubeWatchUrl,
   extractYouTubeVideoId,
   getYouTubeThumbnailUrl,
+  resolveYouTubeDirectStream,
 } from '../src/utils/youtube.js';
+
+const ALLOWED_MEDIA_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.bmp',
+  '.mp4',
+  '.webm',
+  '.mov',
+  '.mkv',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.m4a',
+  '.flac',
+  '.aac',
+]);
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 function getLocalLanIps(): string[] {
   const nets = os.networkInterfaces();
@@ -42,7 +71,7 @@ function getLocalLanIps(): string[] {
 
 function safeResolveInDir(baseDir: string, unsafeFilename: string): string | null {
   const cleanName = path.basename(unsafeFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
-  if (!cleanName) return null;
+  if (!cleanName || cleanName === '.' || cleanName === '..') return null;
   const resolved = path.resolve(baseDir, cleanName);
   if (!resolved.startsWith(baseDir + path.sep)) return null;
   return resolved;
@@ -52,8 +81,10 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   const router = express.Router();
 
   const mediaUploadDir = path.resolve(process.cwd(), 'public/uploads');
+  const generatedMediaDir = path.resolve(process.cwd(), 'public/generated');
   const backupDir = path.resolve(process.cwd(), 'data/backups');
   fs.mkdirSync(mediaUploadDir, { recursive: true });
+  fs.mkdirSync(generatedMediaDir, { recursive: true });
   fs.mkdirSync(backupDir, { recursive: true });
 
   router.get('/health', (_req, res) => {
@@ -388,9 +419,24 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       res.status(400).json({ error: 'versionId wajib diisi.' });
       return;
     }
-    db.prepare('UPDATE bible_versions SET is_default = 0').run();
-    db.prepare('UPDATE bible_versions SET is_default = 1 WHERE id = ?').run(String(versionId));
-    res.json({ ok: true });
+    const targetId = String(versionId);
+    const exists = db.prepare('SELECT id FROM bible_versions WHERE id = ?').get(targetId) as
+      | { id: string }
+      | undefined;
+    if (!exists) {
+      res.status(404).json({ error: 'Versi Alkitab tidak ditemukan.' });
+      return;
+    }
+    db.exec('BEGIN');
+    try {
+      db.prepare('UPDATE bible_versions SET is_default = 0').run();
+      db.prepare('UPDATE bible_versions SET is_default = 1 WHERE id = ?').run(targetId);
+      db.exec('COMMIT');
+      res.json({ ok: true });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengubah versi Alkitab default.' });
+    }
   });
 
   router.delete('/bible/versions/:id', (req, res) => {
@@ -859,7 +905,11 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       ? path.join(os.tmpdir(), 'gendev-worshipme-test-models')
       : path.resolve(process.cwd(), 'data/models');
     fs.mkdirSync(localDir, { recursive: true });
-    const manifestPath = path.join(localDir, `${id}.manifest.json`);
+    const manifestPath = safeResolveInDir(localDir, `${id}.manifest.json`);
+    if (!manifestPath) {
+      res.status(400).json({ error: 'ID model suara tidak valid.' });
+      return;
+    }
     const now = new Date().toISOString();
     fs.writeFileSync(
       manifestPath,
@@ -1020,6 +1070,14 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       return;
     }
 
+    const ext = path.extname(String(filename)).toLowerCase();
+    if (!ext || !ALLOWED_MEDIA_EXTENSIONS.has(ext)) {
+      res.status(400).json({
+        error: 'Format file media tidak didukung. Gunakan JPG, PNG, WebP, GIF, BMP, MP4, WebM, MOV, MKV, MP3, WAV, OGG, M4A, FLAC, atau AAC.',
+      });
+      return;
+    }
+
     const safeTarget = safeResolveInDir(mediaUploadDir, `${Date.now()}_${String(filename)}`);
     if (!safeTarget) {
       res.status(400).json({ error: 'Nama file tidak valid.' });
@@ -1082,8 +1140,13 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     const existing = db.prepare('SELECT file_path FROM media_items WHERE id = ?').get(id) as
       | { file_path: string }
       | undefined;
-    if (existing?.file_path && existing.file_path.startsWith(mediaUploadDir + path.sep) && fs.existsSync(existing.file_path)) {
-      fs.unlinkSync(existing.file_path);
+    if (existing?.file_path) {
+      const resolvedFile = path.resolve(existing.file_path);
+      const isManagedUpload = resolvedFile.startsWith(mediaUploadDir + path.sep);
+      const isManagedGenerated = resolvedFile.startsWith(generatedMediaDir + path.sep);
+      if ((isManagedUpload || isManagedGenerated) && fs.existsSync(resolvedFile)) {
+        fs.unlinkSync(resolvedFile);
+      }
     }
     db.prepare('DELETE FROM media_items WHERE id = ?').run(id);
     res.json({ ok: true });
@@ -1261,7 +1324,6 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       res.json({ streamUrl: null });
       return;
     }
-    const { resolveYouTubeDirectStream } = await import('../src/utils/youtube');
     const streamUrl = await resolveYouTubeDirectStream(vid);
     res.json({ streamUrl });
   });
@@ -1381,11 +1443,11 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   });
 
   router.post('/presentation/live', (req, res) => {
-    const patch = req.body ?? {};
+    const rawPatch = req.body && typeof req.body === 'object' ? { ...req.body } : {};
     const current = hub.getLiveState();
 
     // Enforce Live Lock unless explicitly unlocking
-    if (current.isLiveLocked && patch.isLiveLocked !== false) {
+    if (current.isLiveLocked && rawPatch.isLiveLocked !== false) {
       res.status(423).json({
         error: 'Live Display sedang terkunci (Live Lock aktif). Buka kunci terlebih dahulu untuk mengubah tayangan.',
         liveState: current,
@@ -1393,17 +1455,41 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       return;
     }
 
+    if (rawPatch.slideIndex !== undefined) {
+      const idx = Number(rawPatch.slideIndex);
+      rawPatch.slideIndex = Number.isFinite(idx) ? Math.max(0, Math.floor(idx)) : current.slideIndex;
+    }
+    if (rawPatch.mediaVolume !== undefined) {
+      const vol = Number(rawPatch.mediaVolume);
+      rawPatch.mediaVolume = Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : current.mediaVolume;
+    }
+    if (rawPatch.activeMediaRate !== undefined) {
+      const rate = Number(rawPatch.activeMediaRate);
+      rawPatch.activeMediaRate = Number.isFinite(rate) ? Math.min(4, Math.max(0.25, rate)) : current.activeMediaRate;
+    }
+
     const updated = hub.updateLiveState((prev) => ({
       ...prev,
-      ...patch,
-      typography: patch.typography ? { ...prev.typography, ...patch.typography } : prev.typography,
+      ...rawPatch,
+      typography: rawPatch.typography ? { ...prev.typography, ...rawPatch.typography } : prev.typography,
+      bibleTypography: rawPatch.bibleTypography
+        ? { ...(prev.bibleTypography || {}), ...rawPatch.bibleTypography }
+        : prev.bibleTypography,
     }));
     res.json(updated);
   });
 
   router.post('/presentation/stage', (req, res) => {
-    const patch = req.body ?? {};
-    const updated = hub.updateStageState((prev) => ({ ...prev, ...patch }));
+    const rawPatch = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    if (rawPatch.countdownSeconds !== undefined) {
+      const sec = Number(rawPatch.countdownSeconds);
+      rawPatch.countdownSeconds = Number.isFinite(sec) ? Math.max(0, Math.floor(sec)) : 0;
+    }
+    if (rawPatch.serviceTimerSeconds !== undefined) {
+      const sec = Number(rawPatch.serviceTimerSeconds);
+      rawPatch.serviceTimerSeconds = Number.isFinite(sec) ? Math.max(0, Math.floor(sec)) : 0;
+    }
+    const updated = hub.updateStageState((prev) => ({ ...prev, ...rawPatch }));
     res.json(updated);
   });
 
@@ -1418,13 +1504,14 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     const settingsRow = db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('app_config') as
       | { value_json: string }
       | undefined;
-    const settings: AppSettings = settingsRow ? JSON.parse(settingsRow.value_json) : DEFAULT_SETTINGS;
+    const parsed = safeJsonParse<Partial<AppSettings>>(settingsRow?.value_json, {});
+    const network = { ...DEFAULT_SETTINGS.network, ...(parsed.network || {}) };
     res.json({
       pairingCode: hub.getPairingCode(),
       lanIps: getLocalLanIps(),
-      port: settings.network.remotePort || 3000,
-      bindLocalOnly: settings.network.bindLocalOnly,
-      enabled: settings.network.remoteServerEnabled,
+      port: network.remotePort || 3000,
+      bindLocalOnly: network.bindLocalOnly,
+      enabled: network.remoteServerEnabled,
     });
   });
 
@@ -1521,6 +1608,42 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
         res.json({ ok: true, liveState: updated });
         return;
       }
+      case 'toggle_logo': {
+        const updated = hub.updateLiveState((prev) => ({
+          ...prev,
+          isLogoScreen: !prev.isLogoScreen,
+          isBlackScreen: false,
+        }));
+        res.json({ ok: true, liveState: updated });
+        return;
+      }
+      case 'unlock': {
+        const updated = hub.updateLiveState((prev) => ({ ...prev, isLiveLocked: false }));
+        res.json({ ok: true, liveState: updated });
+        return;
+      }
+      case 'toggle_lock': {
+        const updated = hub.updateLiveState((prev) => ({ ...prev, isLiveLocked: !prev.isLiveLocked }));
+        res.json({ ok: true, liveState: updated });
+        return;
+      }
+      case 'jump_slide': {
+        const slides = live.item?.slides ?? [];
+        const rawIdx = Number(payload?.slideIndex);
+        if (!Number.isFinite(rawIdx)) {
+          res.status(400).json({ error: 'slideIndex tidak valid.' });
+          return;
+        }
+        const clamped = Math.min(Math.max(0, slides.length - 1), Math.max(0, Math.floor(rawIdx)));
+        const updated = hub.updateLiveState((prev) => ({
+          ...prev,
+          slideIndex: clamped,
+          isBlackScreen: false,
+          isClearScreen: false,
+        }));
+        res.json({ ok: true, liveState: updated });
+        return;
+      }
       case 'select_playlist_item': {
         const item = playlist.find((p) => p.id === payload?.itemId);
         if (!item) {
@@ -1543,7 +1666,8 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
         return;
       }
       case 'set_volume': {
-        const vol = Math.min(1, Math.max(0, Number(payload?.volume ?? 1)));
+        const rawVol = Number(payload?.volume ?? 1);
+        const vol = Number.isFinite(rawVol) ? Math.min(1, Math.max(0, rawVol)) : 1;
         const updated = hub.updateLiveState((prev) => ({ ...prev, mediaVolume: vol }));
         res.json({ ok: true, liveState: updated });
         return;
@@ -1574,24 +1698,68 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   });
 
   // ==================== SETTINGS & BACKUP / RESTORE ====================
+  const mergeSettingsWithDefaults = (raw: Partial<AppSettings> | null | undefined): AppSettings => {
+    const s = raw && typeof raw === 'object' ? raw : {};
+    return {
+      ...DEFAULT_SETTINGS,
+      ...s,
+      general: { ...DEFAULT_SETTINGS.general, ...(s.general || {}) },
+      appearance: { ...DEFAULT_SETTINGS.appearance, ...(s.appearance || {}) },
+      display: {
+        ...DEFAULT_SETTINGS.display,
+        ...(s.display || {}),
+        outputPosition: {
+          useCustomPosition: false,
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          ...(DEFAULT_SETTINGS.display.outputPosition || {}),
+          ...(s.display?.outputPosition || {}),
+        },
+      },
+      typography: { ...DEFAULT_SETTINGS.typography, ...(s.typography || {}) },
+      bibleTypography: {
+        ...(DEFAULT_SETTINGS.bibleTypography || {}),
+        ...(s.bibleTypography || {}),
+      } as AppSettings['bibleTypography'],
+      logo: {
+        ...(DEFAULT_SETTINGS.logo || {}),
+        ...(s.logo || {}),
+      } as AppSettings['logo'],
+      bible: { ...DEFAULT_SETTINGS.bible, ...(s.bible || {}) },
+      voice: { ...DEFAULT_SETTINGS.voice, ...(s.voice || {}) },
+      media: { ...DEFAULT_SETTINGS.media, ...(s.media || {}) },
+      storage: { ...DEFAULT_SETTINGS.storage, ...(s.storage || {}) },
+      network: { ...DEFAULT_SETTINGS.network, ...(s.network || {}) },
+      shortcuts: { ...DEFAULT_SETTINGS.shortcuts, ...(s.shortcuts || {}) },
+      updates: { ...DEFAULT_SETTINGS.updates, ...(s.updates || {}) },
+    };
+  };
+
   router.get('/settings', (_req, res) => {
     const row = db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('app_config') as
       | { value_json: string }
       | undefined;
-    res.json(row ? JSON.parse(row.value_json) : DEFAULT_SETTINGS);
+    res.json(mergeSettingsWithDefaults(safeJsonParse<Partial<AppSettings>>(row?.value_json, {})));
   });
 
   router.put('/settings', (req, res) => {
     const newSettings = req.body;
-    if (!newSettings || typeof newSettings !== 'object') {
+    if (!newSettings || typeof newSettings !== 'object' || Array.isArray(newSettings)) {
       res.status(400).json({ error: 'Payload pengaturan tidak valid.' });
       return;
     }
+    const existingRow = db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('app_config') as
+      | { value_json: string }
+      | undefined;
+    const current = mergeSettingsWithDefaults(safeJsonParse<Partial<AppSettings>>(existingRow?.value_json, {}));
+    const merged = mergeSettingsWithDefaults({ ...current, ...(newSettings as Partial<AppSettings>) });
     const now = new Date().toISOString();
     db.prepare(
       `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
-    ).run('app_config', JSON.stringify(newSettings), now);
+    ).run('app_config', JSON.stringify(merged), now);
     res.json({ ok: true, updatedAt: now });
   });
 
@@ -1627,26 +1795,41 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
 
   router.post('/backup/restore', (req, res) => {
     const data = req.body;
-    if (!data || !data.exportedAt) {
+    if (!data || typeof data !== 'object' || !data.exportedAt) {
       res.status(400).json({ error: 'Format file backup tidak valid.' });
       return;
     }
 
+    const now = new Date().toISOString();
+    let restoredBookmarks = 0;
     db.exec('BEGIN');
     try {
       if (Array.isArray(data.songs)) {
         const stmt = db.prepare(
-          `INSERT INTO songs (id, title, artist, author, year, language, category, theme, notes, raw_lyrics, slides_json, cues_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO songs (id, title, artist, author, year, language, category, theme, notes, raw_lyrics, slides_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
-             title = excluded.title, artist = excluded.artist, raw_lyrics = excluded.raw_lyrics,
-             slides_json = excluded.slides_json, cues_json = excluded.cues_json, updated_at = excluded.updated_at`
+             title = excluded.title, artist = excluded.artist, author = excluded.author,
+             year = excluded.year, language = excluded.language, category = excluded.category,
+             theme = excluded.theme, notes = excluded.notes, raw_lyrics = excluded.raw_lyrics,
+             slides_json = excluded.slides_json, updated_at = excluded.updated_at`
         );
         for (const s of data.songs) {
+          if (!s || typeof s.id !== 'string' || typeof s.title !== 'string') continue;
           stmt.run(
-            s.id, s.title, s.artist || '', s.author || '', s.year ?? null, s.language || 'Indonesia',
-            s.category || 'Pujian & Penyembahan', s.theme || '', s.notes || '', s.raw_lyrics,
-            s.slides_json, s.cues_json ?? null, s.created_at, s.updated_at
+            s.id,
+            s.title,
+            s.artist || '',
+            s.author || '',
+            s.year ?? null,
+            s.language || 'Indonesia',
+            s.category || 'Pujian & Penyembahan',
+            s.theme || '',
+            s.notes || '',
+            String(s.raw_lyrics || ''),
+            typeof s.slides_json === 'string' ? s.slides_json : '[]',
+            s.created_at || now,
+            s.updated_at || now
           );
         }
       }
@@ -1655,13 +1838,47 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
           `INSERT INTO worship_services (id, title, service_date, theme, is_template, notes, items_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
-             title = excluded.title, items_json = excluded.items_json, updated_at = excluded.updated_at`
+             title = excluded.title, service_date = excluded.service_date, theme = excluded.theme,
+             is_template = excluded.is_template, notes = excluded.notes,
+             items_json = excluded.items_json, updated_at = excluded.updated_at`
         );
         for (const srv of data.worship_services) {
+          if (!srv || typeof srv.id !== 'string' || typeof srv.title !== 'string') continue;
           stmt.run(
-            srv.id, srv.title, srv.service_date, srv.theme || '', srv.is_template ? 1 : 0,
-            srv.notes || '', srv.items_json, srv.created_at, srv.updated_at
+            srv.id,
+            srv.title,
+            srv.service_date || now.slice(0, 10),
+            srv.theme || '',
+            srv.is_template ? 1 : 0,
+            srv.notes || '',
+            typeof srv.items_json === 'string' ? srv.items_json : '[]',
+            srv.created_at || now,
+            srv.updated_at || now
           );
+        }
+      }
+      if (Array.isArray(data.bible_bookmarks)) {
+        const stmt = db.prepare(
+          `INSERT INTO bible_bookmarks (id, version_id, book_name, chapter, verse, highlight_color, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             version_id = excluded.version_id, book_name = excluded.book_name,
+             chapter = excluded.chapter, verse = excluded.verse,
+             highlight_color = excluded.highlight_color, note = excluded.note`
+        );
+        for (const bm of data.bible_bookmarks) {
+          if (!bm || typeof bm.id !== 'string' || !bm.book_name) continue;
+          stmt.run(
+            bm.id,
+            String(bm.version_id || 'tb-id'),
+            String(bm.book_name),
+            Number(bm.chapter || 1),
+            Number(bm.verse || 1),
+            String(bm.highlight_color || '#7c3aed'),
+            String(bm.note || ''),
+            bm.created_at || now
+          );
+          restoredBookmarks += 1;
         }
       }
       if (Array.isArray(data.app_settings)) {
@@ -1670,11 +1887,12 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
            ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
         );
         for (const st of data.app_settings) {
-          stmt.run(st.key, st.value_json, st.updated_at);
+          if (!st || typeof st.key !== 'string' || typeof st.value_json !== 'string') continue;
+          stmt.run(st.key, st.value_json, st.updated_at || now);
         }
       }
       db.exec('COMMIT');
-      res.json({ ok: true, restoredAt: new Date().toISOString() });
+      res.json({ ok: true, restoredBookmarks, restoredAt: new Date().toISOString() });
     } catch (err) {
       db.exec('ROLLBACK');
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal me-restore backup.' });
@@ -1698,15 +1916,32 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     };
   };
 
+  const getAllowedStorageRoots = (): string[] => {
+    const roots = [path.resolve(process.cwd(), 'data'), path.resolve(os.tmpdir())];
+    if (process.platform === 'win32') {
+      roots.push(path.resolve(process.env.PUBLIC || 'C:\\Users\\Public', 'Documents', 'GENDEV WORSHIPME'));
+    }
+    return roots;
+  };
+
+  const isPathInsideAllowedStorage = (resolved: string, requireSubdir = false): boolean => {
+    const normalized = path.resolve(resolved);
+    return getAllowedStorageRoots().some((root) =>
+      requireSubdir
+        ? normalized.startsWith(root + path.sep)
+        : normalized === root || normalized.startsWith(root + path.sep)
+    );
+  };
+
   const loadServerSettings = (): AppSettings => {
     const row = db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('app_config') as
       | { value_json: string }
       | undefined;
-    return row ? { ...DEFAULT_SETTINGS, ...(JSON.parse(row.value_json) as Partial<AppSettings>) } : DEFAULT_SETTINGS;
+    return mergeSettingsWithDefaults(safeJsonParse<Partial<AppSettings>>(row?.value_json, {}));
   };
 
   const resolveConfiguredPath = (p: string) =>
-    path.isAbsolute(p) ? p : path.resolve(process.cwd(), p);
+    path.isAbsolute(p) ? path.resolve(p) : path.resolve(process.cwd(), p);
 
   const inspectDirRecursiveNode = (dirPath: string, depth = 0): { files: number; bytes: number } => {
     if (depth > 3 || !fs.existsSync(dirPath)) return { files: 0, bytes: 0 };
@@ -1778,7 +2013,12 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     ];
     for (const d of dirs) {
       if (!d) continue;
-      fs.mkdirSync(resolveConfiguredPath(d), { recursive: true });
+      const resolved = resolveConfiguredPath(d);
+      if (!isPathInsideAllowedStorage(resolved, true)) {
+        res.status(400).json({ error: `Folder penyimpanan harus berada di dalam direktori data aplikasi: ${d}` });
+        return;
+      }
+      fs.mkdirSync(resolved, { recursive: true });
     }
     res.json(buildStorageStatus(storagePayload));
   });
@@ -1812,6 +2052,10 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       return;
     }
     const resolved = resolveConfiguredPath(folderPath);
+    if (!isPathInsideAllowedStorage(resolved, false)) {
+      res.status(400).json({ error: 'Akses folder di luar direktori penyimpanan aplikasi tidak diizinkan.' });
+      return;
+    }
     fs.mkdirSync(resolved, { recursive: true });
     res.json({ ok: true, resolvedPath: resolved, openedExternally: false });
   });
@@ -1823,6 +2067,10 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   router.post('/storage/sync-media', (req, res) => {
     const targetRaw = String(req.body?.folderPath || loadServerSettings().storage.mediaLibraryLocation || 'data/media');
     const resolved = resolveConfiguredPath(targetRaw);
+    if (!isPathInsideAllowedStorage(resolved, false)) {
+      res.status(400).json({ error: 'Folder sinkronisasi media harus berada di dalam direktori penyimpanan aplikasi.' });
+      return;
+    }
     fs.mkdirSync(resolved, { recursive: true });
 
     const mimeMap: Record<string, { type: 'image' | 'video' | 'audio'; mime: string }> = {
@@ -1892,7 +2140,7 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
           publicUrl,
           info.mime,
           size,
-          publicUrl,
+          info.type === 'image' ? publicUrl : '',
           'Public Documents',
           JSON.stringify({ syncedFrom: full }),
           now
@@ -1911,9 +2159,17 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     res.json({ importedCount, skippedCount, totalScanned, status: buildStorageStatus() });
   });
 
-  router.post('/storage/clear-cache', (_req, res) => {
-    const cacheRaw = loadServerSettings().storage.cacheLocation || 'data/cache';
+  router.post('/storage/clear-cache', (req, res) => {
+    const requestedPath =
+      typeof req.body?.folderPath === 'string' && req.body.folderPath.trim()
+        ? req.body.folderPath.trim()
+        : null;
+    const cacheRaw = requestedPath || loadServerSettings().storage.cacheLocation || 'data/cache';
     const resolved = resolveConfiguredPath(cacheRaw);
+    if (!isPathInsideAllowedStorage(resolved, true)) {
+      res.status(400).json({ error: 'Lokasi cache harus berada di dalam subfolder direktori data aplikasi agar aman dibersihkan.' });
+      return;
+    }
     const before = inspectDirRecursiveNode(resolved);
     if (fs.existsSync(resolved)) {
       for (const entry of fs.readdirSync(resolved)) {
