@@ -321,28 +321,29 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
   <style>
     :root {
       --bg: #000000;
-      --panel: rgba(16, 16, 24, 0.86);
-      --border: rgba(255, 255, 255, 0.12);
+      --panel: rgba(16, 16, 26, 0.9);
+      --border: rgba(255, 255, 255, 0.14);
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #22d3ee;
       --violet: #a78bfa;
+      --lyric-scale: 1;
     }
     body.theme-cyan {
       --bg: #060d1a;
-      --panel: rgba(10, 22, 42, 0.88);
-      --border: rgba(34, 211, 238, 0.22);
+      --panel: rgba(10, 22, 42, 0.92);
+      --border: rgba(34, 211, 238, 0.24);
       --text: #ecfeff;
     }
     body.theme-amber {
       --bg: #150d05;
-      --panel: rgba(30, 18, 8, 0.88);
-      --border: rgba(251, 191, 36, 0.22);
+      --panel: rgba(30, 18, 8, 0.92);
+      --border: rgba(251, 191, 36, 0.24);
       --text: #fffbeb;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      height: 100%;
+      min-height: 100%;
       width: 100%;
       background: var(--bg);
       color: var(--text);
@@ -353,20 +354,25 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       min-height: 100vh;
       display: flex;
       flex-direction: column;
-      padding: 14px 18px;
-      gap: 12px;
+      padding: 12px 16px;
+      gap: 10px;
     }
     @media (min-width: 1024px) {
       .app { height: 100vh; overflow: hidden; }
     }
     .topbar {
+      flex-shrink: 0;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding-bottom: 12px;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
+    }
+    .title-area {
+      min-width: 0;
+      flex: 1 1 260px;
     }
     .badge-row {
       display: flex;
@@ -392,62 +398,65 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       font-weight: 600;
     }
     .song-title {
-      font-size: clamp(20px, 2.5vw, 28px);
+      font-size: clamp(20px, 2.3vw, 28px);
       font-weight: 800;
       color: #ffffff;
       margin-top: 4px;
-      line-height: 1.15;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+    .topbar-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .toolbar-inline {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .btn {
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.08);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: rgba(255,255,255,0.18); }
+    .btn.active-violet { background: #7c3aed; border-color: #a78bfa; }
+    .btn.active-cyan { background: #0891b2; border-color: #22d3ee; }
+    .btn-amber { background: rgba(245, 158, 11, 0.2); border-color: rgba(251, 191, 36, 0.5); color: #fde68a; }
     .timers {
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 16px;
       flex-wrap: wrap;
     }
     .timer-box { text-align: right; }
     .timer-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .timer-val {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: clamp(18px, 2.2vw, 26px);
+      font-size: clamp(16px, 2vw, 24px);
       font-weight: 700;
       font-variant-numeric: tabular-nums;
+      line-height: 1.15;
     }
     .t-amber { color: #fbbf24; }
     .t-cyan { color: #67e8f9; }
     .t-white { color: #ffffff; }
 
-    .toolbar {
-      position: fixed;
-      top: 10px;
-      right: 12px;
-      z-index: 50;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(0, 0, 0, 0.85);
-      border: 1px solid rgba(255,255,255,0.2);
-      padding: 5px 8px;
-      border-radius: 12px;
-      backdrop-filter: blur(8px);
-      transition: opacity 0.25s ease;
-    }
-    .toolbar.hidden-idle { opacity: 0.12; }
-    .toolbar:hover { opacity: 1 !important; }
-    .btn {
-      border: 1px solid rgba(255,255,255,0.14);
-      background: rgba(255,255,255,0.1);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 5px 9px;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-    .btn.active-violet { background: #7c3aed; border-color: #a78bfa; }
-    .btn.active-cyan { background: #0891b2; border-color: #22d3ee; }
-
     .grid {
-      flex: 1;
+      flex: 1 1 0%;
       min-height: 0;
       display: grid;
       grid-template-columns: 1fr;
@@ -455,10 +464,10 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
     }
     @media (min-width: 1024px) {
       .grid {
-        grid-template-columns: 3fr 6fr 3fr;
+        grid-template-columns: 2.8fr 5.2fr 4fr;
         overflow: hidden;
       }
-      .grid.no-left { grid-template-columns: 8fr 4fr; }
+      .grid.no-left { grid-template-columns: 7fr 5fr; }
       .grid.no-right { grid-template-columns: 3fr 9fr; }
       .grid.only-center { grid-template-columns: 1fr; }
     }
@@ -466,36 +475,46 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 14px;
+      padding: 13px;
       display: flex;
       flex-direction: column;
-      min-height: 180px;
+      min-height: 0;
       overflow: hidden;
     }
+    @media (max-width: 1023px) {
+      .card { min-height: 210px; max-height: 62vh; }
+      .center-card { max-height: none; }
+    }
     .card-header {
+      flex-shrink: 0;
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.05em;
-      padding-bottom: 9px;
-      margin-bottom: 9px;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 6px;
     }
     .ch-violet { color: #c4b5fd; }
     .ch-cyan { color: #67e8f9; }
     .scroll-area {
-      flex: 1;
+      flex: 1 1 0%;
+      min-height: 0;
       overflow-y: auto;
       padding-right: 4px;
+      scroll-behavior: smooth;
     }
     .pl-item {
+      width: 100%;
+      text-align: left;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
+      padding: 9px 10px;
       border-radius: 10px;
       font-size: 13px;
       font-weight: 500;
@@ -503,18 +522,27 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       background: rgba(255,255,255,0.04);
       margin-bottom: 6px;
       border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease;
     }
+    .pl-item:hover { background: rgba(255,255,255,0.1); }
     .pl-item.active {
-      background: rgba(124, 58, 237, 0.38);
-      border-color: rgba(167, 139, 250, 0.7);
+      background: rgba(124, 58, 237, 0.36);
+      border-color: rgba(167, 139, 250, 0.8);
       color: #ffffff;
       font-weight: 700;
+    }
+    .pl-item.previewing {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(251, 191, 36, 0.7);
+      color: #fef3c7;
     }
     .pl-num {
       font-family: ui-monospace, monospace;
       font-size: 11px;
       color: #a78bfa;
       margin-right: 6px;
+      flex-shrink: 0;
     }
     .pl-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .live-pill {
@@ -526,18 +554,37 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       border-radius: 5px;
       flex-shrink: 0;
     }
+    .next-pill {
+      font-size: 9px;
+      font-weight: 800;
+      background: rgba(245, 158, 11, 0.24);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fcd34d;
+      padding: 2px 5px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
 
     .center-card {
-      background: rgba(0, 0, 0, 0.65);
-      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid rgba(255,255,255,0.18);
       justify-content: space-between;
     }
     .live-main {
-      flex: 1;
+      flex: 1 1 0%;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 12px 4px;
+      padding: 8px 4px;
+      overflow-y: auto;
+    }
+    .live-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
     }
     .live-label {
       font-size: 11px;
@@ -545,12 +592,25 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       color: #22d3ee;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      margin-bottom: 8px;
+    }
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 14px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #22d3ee, #8b5cf6);
+      border-radius: 999px;
+      transition: width 0.25s ease;
     }
     .live-text {
-      font-size: clamp(26px, 3.6vw, 48px);
+      font-size: calc(clamp(26px, 3.4vw, 46px) * var(--lyric-scale));
       font-weight: 800;
-      line-height: 1.2;
+      line-height: 1.22;
       color: #ffffff;
       white-space: pre-line;
     }
@@ -564,6 +624,7 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
     .status-black { color: #fb7185; }
     .status-clear { color: #fbbf24; }
     .center-bottom {
+      flex-shrink: 0;
       display: grid;
       grid-template-columns: 1fr;
       gap: 12px;
@@ -572,49 +633,75 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       margin-top: 8px;
     }
     @media (min-width: 768px) {
-      .center-bottom { grid-template-columns: 1fr 1fr; }
+      .center-bottom { grid-template-columns: 1.15fr 0.85fr; }
     }
-    .next-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-    .next-text { font-size: 15px; color: #cbd5e1; white-space: pre-line; line-height: 1.35; }
-    .notes-label { font-size: 11px; color: #a78bfa; margin-bottom: 4px; font-weight: 600; }
-    .notes-text { font-size: 14px; color: #ddd6fe; white-space: pre-line; line-height: 1.35; }
+    .next-label { font-size: 11px; color: #fcd34d; margin-bottom: 4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .next-text { font-size: calc(15px * var(--lyric-scale)); color: #f1f5f9; font-weight: 600; white-space: pre-line; line-height: 1.38; }
+    .next-song-sub { font-size: 12px; color: #94a3b8; margin-top: 3px; white-space: pre-line; }
+    .notes-label { font-size: 11px; color: #a78bfa; margin-bottom: 4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .notes-text { font-size: 13px; color: #ddd6fe; white-space: pre-line; line-height: 1.38; }
 
-    .full-lyrics-raw {
-      font-size: 14px;
-      line-height: 1.6;
-      color: #e2e8f0;
-      white-space: pre-line;
+    .preview-banner {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      margin-bottom: 8px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+      font-size: 11px;
+      font-weight: 600;
     }
     .lyric-slide-block {
-      padding: 8px 10px;
-      border-radius: 10px;
+      padding: 10px 12px;
+      border-radius: 11px;
       margin-bottom: 8px;
       background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
       color: #cbd5e1;
-      font-size: 13px;
-      line-height: 1.45;
+      font-size: calc(14px * var(--lyric-scale));
+      line-height: 1.5;
       white-space: pre-line;
+      transition: all 0.2s ease;
+    }
+    .lyric-slide-block.past {
+      opacity: 0.62;
     }
     .lyric-slide-block.active {
-      background: rgba(6, 182, 212, 0.22);
-      border: 1px solid rgba(34, 211, 238, 0.55);
+      background: rgba(6, 182, 212, 0.24);
+      border: 1.5px solid rgba(34, 211, 238, 0.85);
       color: #ffffff;
-      font-weight: 600;
+      font-weight: 700;
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.2);
+    }
+    .lyric-slide-block.upcoming {
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fef3c7;
     }
     .lyric-slide-tag {
       font-size: 10px;
       color: #22d3ee;
-      margin-bottom: 2px;
+      margin-bottom: 3px;
       font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
+    .lyric-slide-block.upcoming .lyric-slide-tag { color: #fbbf24; }
     .footer {
+      flex-shrink: 0;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
       border-top: 1px solid var(--border);
-      padding-top: 8px;
+      padding-top: 6px;
       font-size: 11px;
       color: var(--muted);
     }
@@ -631,53 +718,66 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <div id="toolbar" class="toolbar">
-    <button id="btn-theme" class="btn" type="button">Tema: OLED</button>
-    <button id="btn-playlist" class="btn active-violet" type="button">Playlist</button>
-    <button id="btn-lyrics" class="btn active-cyan" type="button">Lirik Lengkap</button>
-    <button id="btn-fs" class="btn" type="button">Layar Penuh</button>
-  </div>
-
   <div class="app">
     <div class="topbar">
-      <div style="min-width: 0; flex: 1;">
+      <div class="title-area">
         <div class="badge-row">
-          <span class="badge">STAGE DISPLAY (WL &amp; PEMUSIK)</span>
+          <span class="badge">STAGE DISPLAY (MC · WL · PEMUSIK)</span>
           <span id="item-meta" class="sub-info">SIAP</span>
         </div>
         <h1 id="song-title" class="song-title">Menunggu Tayangan Live dari Operator</h1>
       </div>
-      <div class="timers">
-        <div id="countdown-wrap" class="timer-box hidden">
-          <div id="countdown-label" class="timer-label">Countdown</div>
-          <div id="countdown-val" class="timer-val t-amber">05:00</div>
+
+      <div class="topbar-right">
+        <div class="toolbar-inline">
+          <button id="btn-font-dec" class="btn" type="button" title="Perkecil Teks">A-</button>
+          <button id="btn-font-inc" class="btn" type="button" title="Perbesar Teks">A+</button>
+          <button id="btn-theme" class="btn" type="button">Tema: OLED</button>
+          <button id="btn-playlist" class="btn active-violet" type="button">Playlist</button>
+          <button id="btn-lyrics" class="btn active-cyan" type="button">Lirik Lengkap</button>
+          <button id="btn-fs" class="btn" type="button">Layar Penuh</button>
         </div>
-        <div class="timer-box">
-          <div class="timer-label">Durasi Ibadah</div>
-          <div id="service-val" class="timer-val t-cyan">00:00:00</div>
-        </div>
-        <div id="clock-wrap" class="timer-box">
-          <div class="timer-label">Waktu Lokal</div>
-          <div id="clock-val" class="timer-val t-white">--:--:--</div>
+        <div class="timers">
+          <div id="countdown-wrap" class="timer-box hidden">
+            <div id="countdown-label" class="timer-label">Countdown</div>
+            <div id="countdown-val" class="timer-val t-amber">05:00</div>
+          </div>
+          <div class="timer-box">
+            <div class="timer-label">Durasi Ibadah</div>
+            <div id="service-val" class="timer-val t-cyan">00:00:00</div>
+          </div>
+          <div id="clock-wrap" class="timer-box">
+            <div class="timer-label">Waktu Lokal</div>
+            <div id="clock-val" class="timer-val t-white">--:--:--</div>
+          </div>
         </div>
       </div>
     </div>
 
     <div id="main-grid" class="grid">
       <div id="panel-playlist" class="card">
-        <div class="card-header ch-violet"><span>DAFTAR PLAYLIST (RUNDOWN)</span></div>
+        <div class="card-header ch-violet">
+          <span>DAFTAR PLAYLIST (KLIK UNTUK INTIP LIRIK)</span>
+        </div>
         <div id="playlist-list" class="scroll-area"></div>
       </div>
 
       <div class="card center-card">
         <div class="live-main">
-          <div class="live-label">Lirik Live Saat Ini (Proyektor)</div>
+          <div class="live-label-row">
+            <span class="live-label">Lirik Live Saat Ini (Proyektor)</span>
+            <span id="slide-counter" class="sub-info"></span>
+          </div>
           <div id="live-content"></div>
+          <div id="progress-track" class="progress-track hidden">
+            <div id="progress-fill" class="progress-fill" style="width:0%"></div>
+          </div>
         </div>
         <div class="center-bottom">
           <div id="next-wrap">
-            <div id="next-label" class="next-label">Slide Berikutnya</div>
+            <div id="next-label" class="next-label">Baris / Slide Berikutnya</div>
             <div id="next-text" class="next-text">Akhir bagian ini</div>
+            <div id="next-sub" class="next-song-sub hidden"></div>
           </div>
           <div id="notes-wrap">
             <div class="notes-label">Catatan Panggung / Operator</div>
@@ -687,13 +787,20 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       </div>
 
       <div id="panel-lyrics" class="card">
-        <div class="card-header ch-cyan"><span>LIRIK LENGKAP (TEKS SAJA)</span></div>
+        <div class="card-header ch-cyan">
+          <span id="lyrics-header-title">LIRIK LENGKAP &amp; PEMANDU MC</span>
+          <span id="lyrics-song-tag" style="font-size:10px;color:#94a3b8;font-weight:600;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+        </div>
+        <div id="preview-banner" class="preview-banner hidden">
+          <span id="preview-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Mode Intip Lirik</span>
+          <button id="btn-back-live" class="btn btn-amber" type="button">Kembali ke Live</button>
+        </div>
         <div id="full-lyrics" class="scroll-area"></div>
       </div>
     </div>
 
     <div class="footer">
-      <div><span id="conn-dot" class="conn-dot"></span><span id="conn-text">Terhubung ke Server Stage</span> · 💡 Gunakan tema OLED hitam untuk hemat daya &amp; kurangi silau panggung.</div>
+      <div><span id="conn-dot" class="conn-dot"></span><span id="conn-text">Terhubung ke Server Stage</span> · 💡 Klik lagu di Playlist untuk mengintip lirik lengkap sebelum lagu dimulai.</div>
       <div>GENDEV WORSHIPME STAGE DISPLAY</div>
     </div>
   </div>
@@ -704,20 +811,20 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
       var themeIdx = 0;
       var showPlaylist = true;
       var showLyrics = true;
+      var lyricScale = Number(localStorage.getItem('gw_stage_lyric_scale') || '1') || 1;
+      var previewItemId = null;
+      var lastData = null;
       var lastPlaylistSig = '';
       var lastCenterSig = '';
       var lastLyricsSig = '';
-      var idleTimer = null;
+      var lastLiveItemKey = '';
 
-      var toolbar = document.getElementById('toolbar');
-      function resetIdle() {
-        toolbar.classList.remove('hidden-idle');
-        if (idleTimer) clearTimeout(idleTimer);
-        idleTimer = setTimeout(function() { toolbar.classList.add('hidden-idle'); }, 3500);
+      function applyScale() {
+        lyricScale = Math.max(0.75, Math.min(1.6, lyricScale));
+        document.documentElement.style.setProperty('--lyric-scale', String(lyricScale));
+        localStorage.setItem('gw_stage_lyric_scale', String(lyricScale));
       }
-      document.addEventListener('mousemove', resetIdle);
-      document.addEventListener('touchstart', resetIdle);
-      resetIdle();
+      applyScale();
 
       function updateGridClasses() {
         var grid = document.getElementById('main-grid');
@@ -731,6 +838,14 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
         else if (!showLyrics) grid.classList.add('no-right');
       }
 
+      document.getElementById('btn-font-dec').onclick = function() {
+        lyricScale = Math.round((lyricScale - 0.1) * 10) / 10;
+        applyScale();
+      };
+      document.getElementById('btn-font-inc').onclick = function() {
+        lyricScale = Math.round((lyricScale + 0.1) * 10) / 10;
+        applyScale();
+      };
       document.getElementById('btn-theme').onclick = function() {
         themeIdx = (themeIdx + 1) % themes.length;
         var mode = themes[themeIdx];
@@ -753,6 +868,12 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
         } else {
           document.exitFullscreen && document.exitFullscreen().catch(function(){});
         }
+      };
+      document.getElementById('btn-back-live').onclick = function() {
+        previewItemId = null;
+        lastPlaylistSig = '';
+        lastLyricsSig = '';
+        if (lastData) renderData(lastData);
       };
 
       function fmtHMS(sec) {
@@ -777,7 +898,21 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
         while (el.firstChild) el.removeChild(el.firstChild);
       }
 
+      function normTitle(t) {
+        return String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      }
+
+      function findActivePlaylistIndex(playlist, item) {
+        if (!item || !Array.isArray(playlist)) return -1;
+        var idx = playlist.findIndex(function(p) { return p.id && item.id && p.id === item.id; });
+        if (idx !== -1) return idx;
+        var targetTitle = normTitle(item.title);
+        if (!targetTitle) return -1;
+        return playlist.findIndex(function(p) { return normTitle(p.title) === targetTitle; });
+      }
+
       function renderData(data) {
+        lastData = data;
         var live = data.liveState || {};
         var stage = data.stageState || {};
         var playlist = Array.isArray(data.playlist) ? data.playlist : [];
@@ -787,13 +922,22 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
         var curSlide = slides[slideIdx] || null;
         var nextSlide = slides[slideIdx + 1] || null;
 
+        var currentLiveKey = item ? (String(item.id || '') + '|' + normTitle(item.title)) : '';
+        if (currentLiveKey && currentLiveKey !== lastLiveItemKey) {
+          lastLiveItemKey = currentLiveKey;
+        }
+
+        var activePlIdx = findActivePlaylistIndex(playlist, item);
+        var nextSongInPlaylist = (activePlIdx >= 0 && activePlIdx + 1 < playlist.length) ? playlist[activePlIdx + 1] : null;
+
         // Top bar
         var meta = item ? String(item.type || '').toUpperCase() : 'SIAP';
-        if (item && item.type === 'song' && curSlide) {
+        if (slides.length > 0 && curSlide) {
           meta += ' · Slide ' + (slideIdx + 1) + '/' + slides.length;
         }
         document.getElementById('item-meta').textContent = meta;
         document.getElementById('song-title').textContent = (item && item.title) ? item.title : 'Menunggu Tayangan Live dari Operator';
+        document.getElementById('slide-counter').textContent = (slides.length > 0) ? ('Slide ' + (slideIdx + 1) + ' / ' + slides.length) : '';
 
         var cdSec = Number(stage.countdownSeconds) || 0;
         var cdWrap = document.getElementById('countdown-wrap');
@@ -807,8 +951,12 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
         document.getElementById('service-val').textContent = fmtHMS(stage.serviceTimerSeconds || 0);
         document.getElementById('clock-wrap').classList.toggle('hidden', stage.showClock === false);
 
-        // Left Playlist (titles only)
-        var plSig = JSON.stringify({ id: item ? item.id : null, titles: playlist.map(function(p){ return [p.id, p.title]; }) });
+        // Left Playlist (titles only + clickable preview + NEXT indicator)
+        var plSig = JSON.stringify({
+          activePlIdx: activePlIdx,
+          previewItemId: previewItemId,
+          titles: playlist.map(function(p){ return [p.id, p.title]; })
+        });
         if (plSig !== lastPlaylistSig) {
           lastPlaylistSig = plSig;
           var plBox = document.getElementById('playlist-list');
@@ -820,9 +968,18 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
             plBox.appendChild(empty);
           } else {
             playlist.forEach(function(pl, i) {
-              var isAct = item && pl.id === item.id;
-              var row = document.createElement('div');
-              row.className = 'pl-item' + (isAct ? ' active' : '');
+              var isAct = i === activePlIdx;
+              var isNextUp = activePlIdx >= 0 && i === activePlIdx + 1;
+              var isPrev = previewItemId && pl.id === previewItemId && !isAct;
+              var row = document.createElement('button');
+              row.type = 'button';
+              row.className = 'pl-item' + (isAct ? ' active' : (isPrev ? ' previewing' : ''));
+              row.onclick = function() {
+                previewItemId = isAct ? null : (pl.id || ('idx-' + i));
+                lastPlaylistSig = '';
+                lastLyricsSig = '';
+                renderData(lastData);
+              };
               var left = document.createElement('div');
               left.style.cssText = 'display:flex;align-items:center;min-width:0;';
               var num = document.createElement('span');
@@ -839,14 +996,28 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
                 badge.className = 'live-pill';
                 badge.textContent = 'LIVE';
                 row.appendChild(badge);
+              } else if (isNextUp) {
+                var nbadge = document.createElement('span');
+                nbadge.className = 'next-pill';
+                nbadge.textContent = 'NEXT';
+                row.appendChild(nbadge);
               }
               plBox.appendChild(row);
+              if (isAct) {
+                setTimeout(function() { row.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 30);
+              }
             });
           }
         }
 
         // Center Live
-        var centerSig = JSON.stringify({ live: live, showNext: stage.showNextSlide, showNotes: stage.showNotes, msg: stage.stageMessage });
+        var centerSig = JSON.stringify({
+          live: live,
+          showNext: stage.showNextSlide,
+          showNotes: stage.showNotes,
+          msg: stage.stageMessage,
+          nextSongTitle: nextSongInPlaylist ? nextSongInPlaylist.title : null
+        });
         if (centerSig !== lastCenterSig) {
           lastCenterSig = centerSig;
           var lc = document.getElementById('live-content');
@@ -879,57 +1050,135 @@ const EMBEDDED_STAGE_HTML: &str = r#"<!DOCTYPE html>
             lc.appendChild(idle);
           }
 
-          document.getElementById('next-wrap').classList.toggle('hidden', stage.showNextSlide === false);
-          document.getElementById('next-label').textContent =
-            (item && item.type === 'song' && nextSlide) ? ('Slide Berikutnya · ' + (slideIdx + 2)) : 'Slide Berikutnya';
-          document.getElementById('next-text').textContent = nextSlide ? (nextSlide.text || '') : 'Akhir bagian ini';
+          var track = document.getElementById('progress-track');
+          var fill = document.getElementById('progress-fill');
+          if (slides.length > 1) {
+            track.classList.remove('hidden');
+            var pct = Math.round(((slideIdx + 1) / slides.length) * 100);
+            fill.style.width = pct + '%';
+          } else {
+            track.classList.add('hidden');
+          }
+
+          var nextWrap = document.getElementById('next-wrap');
+          var nextLbl = document.getElementById('next-label');
+          var nextTxt = document.getElementById('next-text');
+          var nextSub = document.getElementById('next-sub');
+          nextWrap.classList.toggle('hidden', stage.showNextSlide === false);
+          if (nextSlide) {
+            nextLbl.textContent = 'Slide Berikutnya · ' + (slideIdx + 2);
+            nextTxt.textContent = nextSlide.text || '';
+            nextSub.classList.add('hidden');
+            nextSub.textContent = '';
+          } else if (nextSongInPlaylist) {
+            nextLbl.textContent = 'Lagu / Item Berikutnya di Rundown';
+            nextTxt.textContent = nextSongInPlaylist.title || 'Item Berikutnya';
+            var firstNextSlide = (Array.isArray(nextSongInPlaylist.slides) && nextSongInPlaylist.slides[0]) ? nextSongInPlaylist.slides[0].text : '';
+            if (firstNextSlide) {
+              nextSub.textContent = 'Awal lirik: "' + firstNextSlide.replace(/\n/g, ' / ') + '"';
+              nextSub.classList.remove('hidden');
+            } else {
+              nextSub.classList.add('hidden');
+            }
+          } else {
+            nextLbl.textContent = 'Slide Berikutnya';
+            nextTxt.textContent = 'Akhir lagu / bagian ini';
+            nextSub.classList.add('hidden');
+          }
 
           document.getElementById('notes-wrap').classList.toggle('hidden', stage.showNotes === false);
           document.getElementById('notes-text').textContent =
             stage.stageMessage || (curSlide && curSlide.operatorNotes) || (item && item.operatorNotes) || 'Tidak ada catatan khusus.';
         }
 
-        // Right Full Lyrics (text only)
+        // Right Full Lyrics (Live-synced & Auto-scroll, OR MC Preview from Playlist click)
+        var previewObj = null;
+        if (previewItemId) {
+          previewObj = playlist.find(function(p, idx) {
+            return (p.id && p.id === previewItemId) || ('idx-' + idx) === previewItemId;
+          }) || null;
+          if (previewObj && item && ((previewObj.id && previewObj.id === item.id) || normTitle(previewObj.title) === normTitle(item.title))) {
+            previewObj = null;
+            previewItemId = null;
+          }
+        }
+
+        var targetItem = previewObj || item;
+        var isPreviewMode = Boolean(previewObj);
+        var targetSlides = (targetItem && Array.isArray(targetItem.slides)) ? targetItem.slides : [];
+        var activeTargetSlideIdx = isPreviewMode ? -1 : slideIdx;
+
+        var banner = document.getElementById('preview-banner');
+        banner.classList.toggle('hidden', !isPreviewMode);
+        if (isPreviewMode && targetItem) {
+          document.getElementById('preview-label').textContent = 'INTIP LIRIK: ' + (targetItem.title || 'Lagu');
+        }
+        document.getElementById('lyrics-song-tag').textContent = targetItem && targetItem.title ? targetItem.title : '';
+
         var lyrSig = JSON.stringify({
-          id: item ? item.id : null,
-          type: item ? item.type : null,
-          raw: item ? item.rawLyrics : null,
-          slides: slides,
-          slideIdx: slideIdx
+          id: targetItem ? targetItem.id : null,
+          title: targetItem ? targetItem.title : null,
+          raw: targetItem ? targetItem.rawLyrics : null,
+          slides: targetSlides,
+          slideIdx: activeTargetSlideIdx,
+          isPreviewMode: isPreviewMode
         });
+
         if (lyrSig !== lastLyricsSig) {
           lastLyricsSig = lyrSig;
           var fl = document.getElementById('full-lyrics');
           clearEl(fl);
-          if (item && item.type === 'song') {
-            if (item.rawLyrics) {
-              var rawEl = document.createElement('div');
-              rawEl.className = 'full-lyrics-raw';
-              rawEl.textContent = item.rawLyrics;
-              fl.appendChild(rawEl);
-            } else if (slides.length > 0) {
-              slides.forEach(function(s, idx) {
+          if (targetItem && (targetSlides.length > 0 || targetItem.rawLyrics)) {
+            if (targetSlides.length > 0) {
+              var activeBlockEl = null;
+              targetSlides.forEach(function(s, idx) {
+                var isLiveLine = !isPreviewMode && idx === activeTargetSlideIdx;
+                var isNextLine = !isPreviewMode && idx === activeTargetSlideIdx + 1;
+                var isPastLine = !isPreviewMode && activeTargetSlideIdx >= 0 && idx < activeTargetSlideIdx;
                 var blk = document.createElement('div');
-                blk.className = 'lyric-slide-block' + (idx === slideIdx ? ' active' : '');
+                blk.className = 'lyric-slide-block'
+                  + (isLiveLine ? ' active' : '')
+                  + (isNextLine ? ' upcoming' : '')
+                  + (isPastLine ? ' past' : '');
                 var tag = document.createElement('div');
                 tag.className = 'lyric-slide-tag';
-                tag.textContent = s.label || ('Slide ' + (idx + 1));
+                var tagLeft = document.createElement('span');
+                tagLeft.textContent = s.label || ('Bagian ' + (idx + 1));
+                var tagRight = document.createElement('span');
+                tagRight.textContent = isLiveLine ? '▶ SEDANG DINYANYIKAN' : (isNextLine ? 'BERIKUTNYA' : '');
+                tag.appendChild(tagLeft);
+                tag.appendChild(tagRight);
                 var bd = document.createElement('div');
                 bd.textContent = s.text || '';
                 blk.appendChild(tag);
                 blk.appendChild(bd);
                 fl.appendChild(blk);
+                if (isLiveLine) activeBlockEl = blk;
               });
-            } else {
-              var noLyr = document.createElement('p');
-              noLyr.style.cssText = 'color:#64748b;text-align:center;padding:24px 0;font-size:12px;';
-              noLyr.textContent = 'Tidak ada lirik teks untuk lagu ini.';
-              fl.appendChild(noLyr);
+              if (activeBlockEl) {
+                setTimeout(function() {
+                  activeBlockEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 40);
+              }
+            } else if (targetItem.rawLyrics) {
+              var lines = String(targetItem.rawLyrics).split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+              lines.forEach(function(line, idx) {
+                var blk = document.createElement('div');
+                blk.className = 'lyric-slide-block';
+                var tag = document.createElement('div');
+                tag.className = 'lyric-slide-tag';
+                tag.textContent = 'Baris ' + (idx + 1);
+                var bd = document.createElement('div');
+                bd.textContent = line;
+                blk.appendChild(tag);
+                blk.appendChild(bd);
+                fl.appendChild(blk);
+              });
             }
           } else {
             var sel = document.createElement('p');
             sel.style.cssText = 'color:#64748b;text-align:center;padding:24px 0;font-size:12px;';
-            sel.textContent = 'Pilih lagu untuk melihat lirik lengkap.';
+            sel.textContent = 'Pilih atau klik judul lagu di Playlist untuk melihat lirik lengkap.';
             fl.appendChild(sel);
           }
         }
