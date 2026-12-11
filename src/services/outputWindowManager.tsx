@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { AppSettings, BibleTypographyConfig, LiveState, LogoScreenConfig, StageState, WorshipTheme } from '@/src/types';
+import type { AppSettings, BibleTypographyConfig, LiveState, LogoScreenConfig, StageState, WorshipTheme, PlaylistItem } from '@/src/types';
 import { DEFAULT_TYPOGRAPHY } from '@/src/utils/dynamicLyrics';
 import { getThemeById, mergeWithBuiltInThemes } from '@/src/utils/worshipThemes';
 import { ProjectorOutputContent } from '@/src/pages/ProjectorOutputView';
@@ -35,6 +35,7 @@ export interface OutputWindowStatusSnapshot {
 interface SnapshotState {
   liveState: LiveState;
   stageState: StageState;
+  playlist?: PlaylistItem[];
   churchName: string;
   logoConfig?: LogoScreenConfig;
   bibleTypography?: BibleTypographyConfig;
@@ -260,13 +261,15 @@ export function subscribeOutputWindowStatus(
 export function syncPopupOutputState(
   liveState: LiveState,
   stageState: StageState,
-  settings: AppSettings
+  settings: AppSettings,
+  playlist?: PlaylistItem[]
 ): void {
   const mergedThemes = mergeWithBuiltInThemes(settings.customThemes);
   const resolvedDefault = getThemeById(mergedThemes, settings.defaultThemeId) || mergedThemes[0];
   latestSnapshot = {
     liveState,
     stageState,
+    playlist,
     churchName: settings.logo?.title || settings.general.churchName || 'Gereja Kristen Modern',
     logoConfig: settings.logo,
     bibleTypography: settings.bibleTypography,
@@ -302,6 +305,7 @@ function PopupOutputHost({
       <StageDisplayContent
         liveState={snap.liveState}
         stageState={snap.stageState}
+        playlist={snap.playlist}
         standalone
         onClosePopup={onClosePopup}
       />

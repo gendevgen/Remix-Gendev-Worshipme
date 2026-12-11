@@ -670,8 +670,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
   // Keep zero-redirect browser HDMI popups synced instantaneously (<1ms)
   useEffect(() => {
-    syncPopupOutputState(liveState, stageState, settings);
-  }, [liveState, stageState, settings]);
+    syncPopupOutputState(liveState, stageState, settings, playlist);
+  }, [liveState, stageState, settings, playlist]);
 
   // Apply theme & low-spec mode classes to document root
   useEffect(() => {

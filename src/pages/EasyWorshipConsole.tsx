@@ -185,7 +185,7 @@ import type {
   YouTubeVideoItem,
 } from '@/src/types';
 
-type ResourceTab = 'songs' | 'bible' | 'media' | 'stage_remote';
+type ResourceTab = 'songs' | 'bible' | 'media' | 'stage_lan';
 
 function ResolvedMediaThumb({ item }: { item: MediaItem }) {
   const resolvedUrl = useResolvedMediaUrl(item.url);
@@ -4971,7 +4971,7 @@ export function EasyWorshipConsole() {
               ['songs', `Lagu (${totalSongCount})`, Music2],
               ['bible', 'Alkitab', BookOpen],
               ['media', 'Media & Tema', Film],
-              ['stage_remote', 'Stage & Remote', Tv2],
+              ['stage_lan', 'Stage HP (LAN)', Tv2],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -6770,8 +6770,8 @@ export function EasyWorshipConsole() {
           </div>
         )}
 
-        {/* TAB 4: STAGE & REMOTE LAN */}
-        {activeTab === 'stage_remote' && (
+        {/* TAB 4: STAGE DISPLAY LAN HP */}
+        {activeTab === 'stage_lan' && (
           <div className="flex-1 min-h-0 overflow-y-auto p-3 grid grid-cols-1 md:grid-cols-12 gap-3 text-xs content-start">
             <div className="md:col-span-6 rounded-xl border border-violet-400/20 bg-[#140E2C]/75 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -6841,42 +6841,30 @@ export function EasyWorshipConsole() {
               </div>
             </div>
 
-            <div className="md:col-span-6 rounded-xl border border-violet-400/20 bg-[#140E2C]/75 p-3 flex items-center gap-4">
-              <div className="bg-white p-2 rounded-xl border border-violet-300/40 shrink-0">
-                <QRCodeSVG value={primaryLanUrl} size={92} />
+            <div className="md:col-span-6 rounded-xl border border-cyan-400/20 bg-[#140E2C]/75 p-3 flex items-center gap-4">
+              <div className="bg-white p-2 rounded-xl border border-cyan-300/40 shrink-0">
+                <QRCodeSVG value={`http://${remoteInfo.lanIps[0] || '127.0.0.1'}:${remoteInfo.port}/?view=stage`} size={92} />
               </div>
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-white flex items-center gap-1">
-                    <Smartphone className="h-3.5 w-3.5 text-violet-300" /> LAN Remote HP
+                    <Smartphone className="h-3.5 w-3.5 text-cyan-300" /> Stage Display HP (LAN)
                   </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await api.regeneratePairingCode();
-                      setRemoteInfo((p) => ({ ...p, pairingCode: res.pairingCode }));
-                      notify('Kode pairing baru dibuat.');
-                    }}
-                    className="text-violet-300 hover:text-white hover:underline inline-flex items-center gap-1 text-[11px]"
-                  >
-                    <RefreshCw className="h-3 w-3" /> Reset Kode
-                  </button>
                 </div>
-                <p className="font-mono text-xl font-bold tracking-widest text-violet-200 tabular-nums">
-                  {remoteInfo.pairingCode}
+                <p className="text-[10px] font-mono text-cyan-200 truncate">
+                  {`http://${remoteInfo.lanIps[0] || '127.0.0.1'}:${remoteInfo.port}/?view=stage`}
                 </p>
-                <p className="text-[10px] text-violet-200/70 truncate">{primaryLanUrl}</p>
-                <div className="flex items-center justify-between text-[10px] text-violet-200/70">
-                  <span>Perangkat terhubung: {remoteDevices.length}</span>
-                  <a
-                    href="/?view=remote"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-violet-300 hover:text-white hover:underline inline-flex items-center gap-0.5"
-                  >
-                    Buka Remote <ExternalLink className="h-2.5 w-2.5" />
-                  </a>
-                </div>
+                <p className="text-[10px] text-violet-200/75 leading-relaxed">
+                  Scan dengan HP/Tablet di panggung untuk melihat lirik live, rundown playlist (judul saja), dan lirik lengkap.
+                </p>
+                <a
+                  href="/?view=stage"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-300 hover:text-white hover:underline inline-flex items-center gap-0.5 text-[11px] pt-0.5 font-semibold"
+                >
+                  Buka Tampilan Stage <ExternalLink className="h-2.5 w-2.5" />
+                </a>
               </div>
             </div>
           </div>
