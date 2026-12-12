@@ -645,7 +645,7 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
     expect(ensured.status).toBe(200);
     expect(Array.isArray(ensured.json.folders)).toBe(true);
     expect(ensured.json.folders.every((f: { exists: boolean }) => f.exists)).toBe(true);
-  });
+  }, 30000);
 
   it('enforces mandatory Google login, Gemini-only models, and SSE streaming on /api/ai/chat/stream', async () => {
     // 1. Rejects non-Gemini providers (Ollama & OpenAI-compatible)

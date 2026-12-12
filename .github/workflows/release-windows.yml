@@ -35,7 +35,7 @@ jobs:
         run: npm run lint
 
       - name: Run Vitest unit & integration suite
-        run: npm test
+        run: npm test -- --maxWorkers=2
 
       - name: Build production frontend bundle
         run: npm run build

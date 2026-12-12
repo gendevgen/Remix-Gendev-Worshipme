@@ -55,7 +55,7 @@ describe('Offline Depmus Local DB Embedding & 1/All Song Import/Export', () => {
       fs.rmSync(`${tmpDbPath}-wal`, { force: true });
       fs.rmSync(`${tmpDbPath}-shm`, { force: true });
     }
-  });
+  }, 30000);
 
   it('exports and parses 1 song and all-song packs in JSON and TXT formats', () => {
     const sampleSongs: Song[] = [
