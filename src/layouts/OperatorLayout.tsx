@@ -54,7 +54,7 @@ const StudioToast = React.memo(function StudioToast() {
   const toastMessage = useToastMessage();
   if (!toastMessage) return null;
   return (
-    <div className="fixed bottom-16 right-4 z-50 rounded-xl border border-violet-400/35 bg-[#171036]/96 px-4 py-2.5 text-xs font-medium text-white shadow-[0_10px_30px_rgba(8,4,28,0.85)]">
+    <div className="fixed bottom-16 right-4 z-[300] rounded-xl border border-violet-400/35 bg-[#171036]/96 px-4 py-2.5 text-xs font-medium text-white shadow-[0_10px_30px_rgba(8,4,28,0.85)]">
       {toastMessage}
     </div>
   );

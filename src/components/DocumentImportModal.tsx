@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowDown,
@@ -321,13 +322,13 @@ export function DocumentImportModal({ open, onClose, onImported }: DocumentImpor
 
   if (!open) return null;
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/78 backdrop-blur-sm p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[1160px] max-h-[92vh] rounded-2xl border border-violet-400/30 bg-[#0D0822] text-white shadow-[0_24px_80px_rgba(5,2,20,0.9)] flex flex-col overflow-hidden"
+        className="w-full max-w-[1160px] max-h-[90dvh] rounded-2xl border border-violet-400/30 bg-[#0D0822] text-white shadow-[0_24px_80px_rgba(5,2,20,0.9)] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -948,4 +949,6 @@ export function DocumentImportModal({ open, onClose, onImported }: DocumentImpor
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

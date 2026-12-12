@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronLeft,
@@ -311,9 +312,9 @@ export function AiThemeStudioModal({
     setAnimNonce((n) => n + 1);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
-      <div className="w-full max-w-6xl max-h-[94vh] rounded-3xl gw-glass-panel border border-violet-400/35 shadow-[0_24px_80px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden">
+  const modalContent = (
+    <div className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-6xl max-h-[90dvh] rounded-3xl gw-glass-panel border border-violet-400/35 shadow-[0_24px_80px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 border-b border-violet-400/20 bg-gradient-to-r from-[#19103c]/95 via-[#120b2d]/95 to-[#0b152a]/95 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -784,4 +785,6 @@ export function AiThemeStudioModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
