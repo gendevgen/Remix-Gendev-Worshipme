@@ -1,277 +1,379 @@
 <div align="center">
 
-<img src="docs/favicon.svg" alt="Ikon GENDEV WORSHIPME" width="72" height="72" />
+<img src="docs/favicon.svg" alt="Ikon GENDEV WORSHIPME" width="76" height="76" />
 
 # GENDEV WORSHIPME
 
-**Aplikasi Presentasi Ibadah Gereja Modern, Alkitab TB 66 Kitab Full Offline, Generator Tema Motion Offline Tanpa Glow & AI Asisten Ibadah untuk Desktop Windows & Web Operator**
+**Sistem Presentasi Multimedia Ibadah Gereja Berarsitektur *Offline-First*, Alkitab TB 66 Kitab Tertanam, 50 Tema Motion Bawaan, Mode Aman Ibadah, Konverter Dokumen Universal ke Slide, Stage Display Android & Asisten Ibadah Google Gemini**
 
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Situs%20Resmi%20%26%20Unduh-7C3AED?style=for-the-badge&logo=githubpages&logoColor=white)](https://gendevgen.github.io/Gendev-Worshipme-Full/)
-[![Windows Release](https://img.shields.io/badge/Unduh%20Windows-Installer%20x64%20(.exe)-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest)
-[![Tauri 2 + React](https://img.shields.io/badge/Stack-Tauri%202%20%E2%80%A2%20React%2019%20%E2%80%A2%20SQLite-1E1B4B?style=for-the-badge)](docs/ARCHITECTURE.md)
+[![Windows Release](https://img.shields.io/badge/Windows%20x64-Installer%20%26%20Portable%20(.exe)-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest)
+[![Architecture](https://img.shields.io/badge/Stack-Tauri%202%20%E2%80%A2%20React%2019%20%E2%80%A2%20SQLite%20FTS5-1E1B4B?style=for-the-badge)](docs/ARCHITECTURE.md)
+[![AI Engine](https://img.shields.io/badge/AI%20Engine-Google%20Gemini%20SSE-2563EB?style=for-the-badge&logo=googlegemini&logoColor=white)](#57-chatbot-ai-google-gemini-login-google-wajib-browser-bawaan-desktop--streaming-sse)
 [![License: MIT](https://img.shields.io/badge/Lisensi-MIT-10B981?style=for-the-badge)](LICENSE)
 
-[Situs & Download GitHub Pages](https://gendevgen.github.io/Gendev-Worshipme-Full/) • [Pembaruan Terbaru](#pembaruan-terbaru) • [Sumber Data Resmi](#sumber-data-resmi--referensi) • [11 Screenshot Asli Aplikasi](#dokumentasi-screenshot-ui) • [Penjelasan Rinci Fitur](#penjelasan-rinci-fitur-dan-fungsi) • [Unduh Windows (.exe)](#unduh-aplikasi-desktop-windows) • [Panduan Pengembangan](#menjalankan-secara-lokal)
+[Situs Resmi & Download](https://gendevgen.github.io/Gendev-Worshipme-Full/) • [Ringkasan Kapabilitas](#ringkasan-kapabilitas--pembaruan-arsitektur) • [16 Screenshot Asli](#dokumentasi-antarmuka-16-tangkapan-layar-asli) • [Dokumentasi Fitur End-to-End](#dokumentasi-fungsional-end-to-end) • [Pintasan & Multi-Layar](#pintasan-keyboard--alamat-multi-layar) • [Roadmap & Ide Tambahan](#rekomendasi-pengembangan-lanjutan-ide-tambahan) • [Unduh Windows](#unduh-aplikasi-desktop-windows)
 
 </div>
 
 ---
 
-## Mengapa GENDEV WORSHIPME?
+## Ikhtisar Sistem & Nilai Rekayasa
 
-**GENDEV WORSHIPME** adalah perangkat lunak presentasi multimedia ibadah gereja berarsitektur **offline-first**. Seluruh kebutuhan operasional ruang ibadah—mulai dari penayangan lirik pujian di proyektor HDMI, pembacaan Alkitab Terjemahan Baru (TB) 66 kitab, pembuatan tema motion modern tanpa glow, pemutaran video dan musik karaoke YouTube tersinkronisasi, monitor panggung (*Stage Display*) untuk Worship Leader & pemusik, hingga kendali jarak jauh lewat ponsel (*LAN Remote Controller*)—berjalan stabil **100% tanpa koneksi internet**, bahkan di laptop gereja berspesifikasi ringan.
+**GENDEV WORSHIPME** adalah perangkat lunak presentasi multimedia ibadah gereja kelas produksi yang dirancang dengan prinsip ***offline-first***, **isolasi status Live yang ketat**, serta **efisiensi tinggi pada perangkat keras standar**. Seluruh alur operasional ruang ibadah—mulai dari penyusunan liturgi, konversi materi khotbah (`PDF`, `PPTX`, `DOCX`, gambar) menjadi slide proyektor, penayangan lirik pujian dinamis dengan 50 tema motion bawaan, pembacaan Alkitab Terjemahan Baru (TB) 66 kitab, pemutaran video/audio/YouTube tersinkronisasi, tampilan panggung (*Stage Display*) untuk TV maupun ponsel Android, hingga kendali jarak jauh berbasis jaringan lokal (*LAN Remote Controller*)—dapat beroperasi secara deterministik **100% tanpa ketergantungan koneksi internet**.
 
-Seluruh perubahan jadwal ibadah, tema kustom lagu & Alkitab, lirik lengkap beserta penanda struktur lagu, riwayat pencarian ayat Alkitab, serta antrean Live tersimpan otomatis di database lokal **SQLite (FTS5)** dan mendukung pemulihan mendadak (*crash recovery*) saat aplikasi dibuka kembali.
-
----
-
-## Pembaruan Terbaru
-
-Berikut rangkuman lengkap peningkatan dan fitur terbaru di repositori **`gendevgen/Gendev-Worshipme-Full`**:
-
-1. **Pencarian Lirik Lagu 6 Sumber di Chatbot AI & Pencarian Lagu Online**:
-   - Kini mendukung pencarian lirik lintas **6 sumber utama**: **Depmus GBI Menorah (Offline & Online)**, **Kidung.com**, **LRCLIB**, **Alkitab.app Songs**, **UnlimitedWorship Resources**, dan **Google AI Search Grounding** (Gemini + Google Search).
-   - Di **Chatbot AI** maupun panel **Pencarian Lagu Online**, seluruh hasil dari tiap sumber ditampilkan berdampingan agar operator bebas memilih versi lirik yang paling sesuai sebelum mengirim ke **Preview**, **Go Live**, **Jadwal**, atau **Simpan ke Database Lokal**.
-2. **504+ Lagu Rohani Tertanam Langsung Offline (Termasuk 428 Lagu Depmus Tanpa Chord)**:
-   - Seluruh **428 lagu** dari direktori Depmus GBI Menorah kini disematkan langsung **murni lirik tanpa chord gitar** di dalam database SQLite lokal aplikasi (**total 504 lagu unik** tersedia 100% offline sejak pertama dijalankan).
-   - Katalog ini otomatis tersinkronisasi untuk pengguna upgrade tanpa mengembalikan lagu yang sudah sengaja dihapus, dan **tetap dapat dicari melalui sumber Depmus** meski salinan liriknya sudah tersimpan di pustaka lokal.
-3. **Ekspor & Impor 1 Lagu maupun Semua Lagu (`.json` & `.txt`)**:
-   - Pustaka lagu kini dilengkapi fitur **Ekspor 1 Lagu**, **Ekspor Semua / Terpilih**, serta **Impor Lagu** berformat `.json` maupun `.txt` agar tim multimedia mudah berbagi atau memindahkan bank lagu antar komputer gereja.
-4. **Perbaikan Live Alert Proyektor (Font Lebih Besar & Huruf Kapital Semua)**:
-   - Bilah pengumuman bawah proyektor (*Lower-Third Live Alert*) diperbesar secara proporsional mengikuti kanvas 1920×1080 dan otomatis ditampilkan dalam **HURUF KAPITAL PENUH** (*all-uppercase*), tebal, kontras tinggi, serta aman dari terpotong agar jelas terbaca oleh seluruh jemaat dari barisan paling belakang.
-5. **Aplikasi Jauh Lebih Ringan, Generator Motion Tanpa Glow & Ketahanan Offline AI**:
-   - Optimasi render kanvas, tombol bilah Preview ringkas bebas tumpang tindih, **Generator Tema Motion Offline Tanpa Glow** (*Tema 11–18*, **26 animasi masuk teks**, **21 efek tipografi**, **32 preset motion**, **31 font ibadah**), serta proteksi timeout & fallback offline pada layanan AI agar Chatbot selalu responsif.
-6. **Tema Alkitab Dapat Diedit, Penanda Lagu A/R/E, Alat Perapi & Storage `Public Documents`**:
-   - **5 tema bawaan Alkitab** bebas diedit/simpan ulang dengan ukuran huruf **Paskan ke Layar** & **Tetap Konsisten Antar Ayat**, **Riwayat Pencarian** persisten, penanda **`[Awal]` / `[Reff]` / `[Ending]`**, **Alat Perapi Lirik** (Hapus Pengulangan, chord, Enter Perbaris, AI Bilingual), kotak centang **Pilih Semua** akurat, **Ayat Harian Acak**, **Live Lock (`L`)** ketat, serta 5 folder terpusat di **`C:\Users\Public\Documents\GENDEV WORSHIPME`**.
+Seluruh data persisten—meliputi **500+ lagu rohani tertanam**, **66 kitab Alkitab TB (31.112 ayat)**, jadwal ibadah, riwayat pencarian ayat, bookmark, konfigurasi tema lagu & Alkitab, hingga status antrean Live—dikelola di dalam database lokal **SQLite dengan indeks pencarian teks penuh (FTS5)** dan dilengkapi penyimpanan otomatis (*Auto-Save*) serta pemulihan mendadak (*Crash Recovery*).
 
 ---
 
-## Sumber Data Resmi & Referensi
+## Ringkasan Kapabilitas & Pembaruan Arsitektur
 
-GENDEV WORSHIPME mengintegrasikan katalog lokal tertanam (*embedded offline*) dan pencarian daring resmi dari sumber-sumber berikut sebagai referensi pelayanan multimedia gereja:
+| Domain Sistem | Kapabilitas Teknis & Peningkatan Terkini |
+| :--- | :--- |
+| **Mode Aman Ibadah (*Worship Safe Mode*)** | Lapisan proteksi khusus saat ibadah berlangsung: mencegah perubahan tema, tipografi, gaya teks, dan pengaturan global bocor ke layar proyektor Live. Dilengkapi tombol eksplisit **Kirim Gaya ke Live**, jendela **Buka Darurat 60 Detik** untuk perbaikan teknis mendesak, serta **Undo Live (`Alt+Z`)** hingga 10 riwayat status terakhir. |
+| **50 Tema Bawaan & Generator Motion Offline** | Menyediakan **50 tema presentasi bawaan offline**, **41 preset latar motion**, **12 tata letak Motion Lyric**, **26 animasi masuk teks**, **28 efek tipografi** (termasuk varian bersih tanpa glow), dan **31 font ibadah**. Dilengkapi **Generator Tema Motion Offline** berbasis **10 Gaya Arsitektur Motion Modern** yang menghasilkan 4 variasi desain unik secara instan tanpa internet. |
+| **Konverter Dokumen Universal ke Slide** | Mengonversi berkas **PDF**, **PowerPoint (`.pptx`, `.odp`)**, **Word (`.docx`, `.doc`, `.rtf`)**, **Teks/Markdown/HTML (`.txt`, `.md`, `.html`, `.csv`)**, maupun **kumpulan gambar slide** secara offline menjadi slide proyektor siap tayang dengan pilihan mode PDF (*Slide HD Asli*, *Pintar*, *Teks Ber-Tema*) dan kepadatan teks dokumen (*Ringkas*, *Standar*, *Lengkap*). |
+| **Stage Display Desktop & Android OLED** | Monitor panggung real-time (`/?view=stage`) yang dirancang ulang secara khusus untuk **layar TV panggung** maupun **ponsel Android** bagi Worship Leader, penyanyi, dan pemusik. Menampilkan huruf kontras tinggi berlatar OLED Hitam, kontrol zoom `A-`/`A+`, pratinjau slide berikutnya, tab **Lirik Penuh**, **Daftar Playlist**, jam lokal, hitung mundur, durasi ibadah, dan catatan operator langsung. |
+| **Chatbot AI Google Gemini (*Strict Gemini-Only*)** | Terintegrasi eksklusif dengan **Google Gemini** (`@google/genai`) melalui protokol **Server-Sent Events (SSE) Streaming** untuk latensi respons super cepat (dengan tombol **Hentikan** & indikator milidetik), pilihan cepat **Cepat (`gemini-3.5-flash-lite`)** vs **Cerdas (`gemini-4-hydrogen`)**, serta **autentikasi Akun Google wajib per pengguna** (di aplikasi desktop laptop otomatis membuka browser bawaan sistem via RFC 8252 loopback dan kembali ke jendela aplikasi). |
+| **500+ Lagu Offline & Pencarian 6 Sumber** | Database lokal tertanam langsung membawa **500+ lagu rohani** (termasuk **428 lagu Depmus GBI Menorah** murni lirik tanpa chord), pencarian lintas **6 sumber resmi** secara paralel, penanda struktur lagu manual **`[Awal]` / `[Reff]` / `[Ending]`** (tersembunyi dari layar Live), **Alat Perapi Lirik**, serta ekspor/impor satuan maupun massal (`.json` & `.txt`). |
+| **Alkitab TB 66 Kitab Full Offline** | Korpus lengkap **66 kitab Perjanjian Lama & Baru (31.112 ayat)**, pencarian singkatan cepat (`yoh 3 16`, `Mazmur 23:1-4`), filter rentang ayat, **5 tema Alkitab dapat diedit**, mode **Paskan ke Layar** & **Besar Konsisten**, **Riwayat Pencarian**, **Bookmark**, serta **10-Step Import Wizard** multi-format (`USFM`, `OSIS`, `Zefania`, `JSON`, `CSV`, `TXT`). |
+| **Live Alert Kapital & Penyimpanan Terpusat** | Pengumuman lower-third proyektor berhuruf besar, tebal, kontras tinggi, dan otomatis **HURUF KAPITAL PENUH** tanpa mengganggu lirik berjalan. Seluruh berkas media, hasil AI, impor, backup, dan cache dikelola rapi di 5 folder terpusat (`C:\Users\Public\Documents\GENDEV WORSHIPME`). |
+
+---
+
+## Sumber Data Resmi & Atribusi
+
+GENDEV WORSHIPME mengintegrasikan basis data lokal tertanam (*embedded offline*) serta pencarian daring resmi dari sumber-sumber berikut untuk mendukung pelayanan multimedia gereja:
 
 | Kategori | Sumber Resmi | Tautan Resmi | Keterangan Integrasi |
 | :--- | :--- | :--- | :--- |
-| **Lagu Rohani Offline & Online (Sumber Utama)** | **Depmus GBI Menorah** | [`https://depmus.gbimenorah.org/index.php/lagu`](https://depmus.gbimenorah.org/index.php/lagu) | **428 lagu rohani** disematkan langsung secara **offline** dalam bentuk **murni lirik tanpa chord**, langsung tersedia di database lokal dan tetap dapat dicari lewat sumber Depmus. |
-| **Lirik Pujian & Kidung Indonesia** | **Kidung.com** | [`https://www.kidung.com/`](https://www.kidung.com/) | Sumber pencarian lirik lagu pujian, penyembahan, dan himne gereja berbahasa Indonesia secara daring. |
-| **Database Lirik Lagu Internasional & Sinkron** | **LRCLIB** | [`https://lrclib.net`](https://lrclib.net) | API publik terbuka untuk pencarian cepat lirik lagu pujian rohani berbahasa Inggris maupun multibahasa. |
-| **Direktori Lagu Alkitab.app** | **Alkitab.app Songs** | [`https://alkitab.app/songs`](https://alkitab.app/songs) | Sumber pencarian lagu rohani dan kidung jemaat dari katalog web Alkitab.app. |
-| **Sumber Daya Pujian & Penyembahan** | **UnlimitedWorship** | [`https://unlimitedworship.org/worship-resources`](https://unlimitedworship.org/worship-resources) | Sumber lirik lagu worship modern & resources pelayanan gereja kontemporer. |
-| **Pencarian Cerdas Berbasis Web & AI** | **Google AI Search Grounding** | [`https://ai.google.dev/`](https://ai.google.dev/) | Pencarian lirik kontekstual menggunakan **Google Gemini + Google Search Grounding** via `@google/genai` untuk menemukan lagu baru atau lirik langka langsung di Chatbot AI. |
-| **Alkitab Terjemahan Baru (TB) 66 Kitab Offline** | **Alkitab API (`alkitab-api` / `alkitab.mobi`)** | [`https://github.com/sonnylazuardi/alkitab-api`](https://github.com/sonnylazuardi/alkitab-api) | Korpus lengkap **66 Kitab (31.102 ayat)** Alkitab Terjemahan Baru berbahasa Indonesia yang tertanam **100% offline** di database lokal. |
+| **Katalog Lagu Offline & Online (Utama)** | **Depmus GBI Menorah** | [`https://depmus.gbimenorah.org/index.php/lagu`](https://depmus.gbimenorah.org/index.php/lagu) | **428 lagu rohani** disematkan langsung secara offline dalam format murni lirik tanpa chord gitar, tetap dapat ditelusuri melalui sumber Depmus meskipun telah tersimpan di pustaka lokal. |
+| **Lirik Kidung & Pujian Indonesia** | **Kidung.com** | [`https://www.kidung.com/`](https://www.kidung.com/) | Pencarian daring lirik kidung jemaat, himne gereja klasik, dan pujian berbahasa Indonesia. |
+| **API Lirik Internasional** | **LRCLIB** | [`https://lrclib.net`](https://lrclib.net) | API publik terbuka untuk pencarian cepat lagu pujian berbahasa Inggris maupun multibahasa. |
+| **Direktori Lagu Alkitab.app** | **Alkitab.app Songs** | [`https://alkitab.app/songs`](https://alkitab.app/songs) | Direktori lagu rohani dan nyanyian jemaat daring terintegrasi pada pencarian multi-sumber. |
+| **Worship Resources Kontemporer** | **UnlimitedWorship** | [`https://unlimitedworship.org/worship-resources`](https://unlimitedworship.org/worship-resources) | Sumber lirik pujian dan penyembahan kontemporer untuk pelayanan ibadah modern. |
+| **Pencarian Cerdas Web & AI** | **Google Gemini Search Grounding** | [`https://ai.google.dev/`](https://ai.google.dev/) | Pencarian lirik kontekstual dan penyusunan materi pelayanan berbasis **Google Gemini** (`@google/genai`). |
+| **Korpus Alkitab TB 66 Kitab** | **Alkitab API (`alkitab-api` / `alkitab.mobi`)** | [`https://github.com/sonnylazuardi/alkitab-api`](https://github.com/sonnylazuardi/alkitab-api) | Korpus lengkap **66 kitab (31.112 ayat)** Alkitab Terjemahan Baru (TB) yang tertanam 100% offline. |
 
 > [!NOTE]
-> Hak cipta masing-masing lagu, terjemahan Alkitab, maupun materi sumber tetap dimiliki oleh pencipta, penerbit, atau pengelola situs resmi masing-masing. Penggunaan di dalam aplikasi **GENDEV WORSHIPME** ditujukan khusus untuk keperluan pelayanan ibadah jemaat lokal non-komersial.
+> Hak cipta seluruh lirik lagu, komposisi musik, dan naskah terjemahan Alkitab tetap dimiliki oleh pencipta, penerbit, dan pengelola situs resmi masing-masing. Integrasi di dalam **GENDEV WORSHIPME** ditujukan semata-mata untuk kebutuhan pelayanan ibadah jemaat lokal non-komersial.
 
 ---
 
-## Dokumentasi Screenshot UI
+## Dokumentasi Antarmuka (16 Tangkapan Layar Asli)
 
-Seluruh **11 tangkapan layar** di bawah diambil langsung dari aplikasi **GENDEV WORSHIPME** yang berjalan nyata (tanpa gambar mockup buatan):
+Seluruh **16 tangkapan layar** berikut diambil secara langsung dari instans **GENDEV WORSHIPME** yang berjalan nyata (tanpa ilustrasi atau rekayasa mockup), disusun berurutan mengikuti alur operasional operator multimedia dari awal persiapan hingga akhir ibadah.
 
 ### 1. Konsol Utama Operator (`Playlist | Preview | Live Output`)
-Antarmuka utama 3 kolom berisolasi status lengkap dengan **Banner Ayat Harian Acak**, bilah pencarian YouTube terintegrasi, pratinjau slide HD dengan tombol ikon ringkas + lompat cepat **Awal / Reff / Ending**, monitor **Live Output (Proyektor)** real-time, info resolusi HDMI, dan bilah transport bawah (`Prev`, `Go Live`, `Next`, `Logo (G)`, `Black (B)`, `Clear (C)`, `Lock (L)`).
+Ruang kendali 3-kolom terisolasi lengkap dengan **Banner Ayat Harian Acak**, tombol **Import Dok**, panel **Playlist**, jendela **Preview** dengan kontrol lompat cepat **`Awal` / `Reff` / `Ending`** + **`AI Cue`**, monitor **Live Output (Proyektor)** real-time 1920×1080, dok sumber daya (`Lagu (500)`, `Alkitab`, `Media & Tema`, `Stage HP (LAN)`), serta bilah transport bawah.
 
-![Konsol Utama GENDEV WORSHIPME](docs/screenshots/01-konsol-utama.jpg)
-
----
-
-### 2. Alkitab Terjemahan Baru (TB) 66 Kitab Full Offline & Riwayat Pencarian
-Modul Alkitab di dok sumber daya konsol utama dengan pencarian kilat offline, input singkatan referensi (`"yoh 3 16"`, `"Mazmur 23:1-4"`), filter dua kolom rentang ayat (**Ayat Awal** – **Ayat Akhir**), kontrol cepat **Edit Tema**, **Paskan Layar**, `A-`/`A+`, daftar **Riwayat Pencarian** yang dapat diklik ulang dan dihapus, bookmark ayat, serta tombol kirim ke **Preview** atau **Playlist**.
-
-![Modul Alkitab Full Offline GENDEV WORSHIPME](docs/screenshots/02-alkitab-offline.jpg)
+![Konsol Utama Operator GENDEV WORSHIPME](docs/screenshots/01-konsol-utama.jpg)
 
 ---
 
-### 3. Galeri Tema & Motion Lyric Studio (31+ Tema Bawaan)
-Galeri tema siap pakai (termasuk Tema 11–18 bebas glow) dengan pratinjau langsung animasi teks, filter kategori (*Motion Lyric*, *Gambar*, *Video*, *Kustom / Offline*), tombol **Generator Tema Motion**, **Preview**, **Live**, **Terapkan Default**, **Edit**, **Duplikat**, serta impor/ekspor `.json`.
+### 2. Mode Aman Ibadah (*Worship Safe Mode*) & Panel Gaya Teks
+Saat **Mode Aman Ibadah** diaktifkan sebelum ibadah dimulai, seluruh perubahan font, tata letak, tema, dan gaya teks hanya diterapkan ke **Preview** (`Mode Aman: Preview Saja`) sehingga layar jemaat terlindungi dari salah tekan. Tersedia aksi terkontrol **Kirim Gaya ke Live**, **Buka Darurat 60d**, dan **Undo Live (`Alt+Z`)**.
 
-![Galeri Tema & Motion Lyric GENDEV WORSHIPME](docs/screenshots/03-tema-motion-lyric.jpg)
-
----
-
-### 4. Generator Tema Motion Offline (Tanpa Glow)
-Studio pembangkit tema motion 100% offline dan super ringan untuk menciptakan 4 gaya desain modern berbeda sekaligus tanpa pendaran glow menyilaukan, lengkap dengan pratinjau animasi langsung dan uji ketik panjang lirik sebelum menyimpan ke tema atau Default Semua Lagu.
-
-![Generator Tema Motion Offline Tanpa Glow GENDEV WORSHIPME](docs/screenshots/08-generator-motion-offline.jpg)
+![Mode Aman Ibadah Aktif GENDEV WORSHIPME](docs/screenshots/02-mode-aman-ibadah.jpg)
 
 ---
 
-### 5. Pengaturan Gaya Teks Alkitab (Tema Dapat Diedit & Font Konsisten)
-Editor khusus tampilan Alkitab dengan 5 tema bawaan yang bebas diedit/disimpan sebagai preset baru, uji konsistensi perbandingan **Ayat Pendek vs Ayat Panjang**, mode ukuran **Paskan ke Layar**, **Besar Konsisten**, **Standar Manual**, dan pengunci **Tetap Konsisten Antar Ayat**.
+### 3. Alkitab Terjemahan Baru (TB) 66 Kitab Full Offline & Riwayat Pencarian
+Pencarian instan referensi singkat (`Mazmur 23:1-4`, `yoh 3 16`), filter rentang ayat (**Ayat Awal – Ayat Akhir**), pilihan tema Alkitab langsung, tombol **Edit Tema**, **Paskan Layar**, `A-`/`A+`, **Bookmark Ayat**, serta daftar **Riwayat Pencarian** yang persisten dan dapat dihapus.
 
-![Pengaturan Gaya Teks Alkitab GENDEV WORSHIPME](docs/screenshots/09-gaya-teks-alkitab.jpg)
-
----
-
-### 6. Editor Lagu Penanda Manual `A (Awal) / R (Reff) / E (Ending)` & `Pilih Semua` Akurat
-Pustaka lagu lokal dengan indeks pencarian cepat FTS5, jumlah total lagu yang akurat, kotak centang **Pilih Semua**, dan editor lirik dengan tombol penanda manual **`A Awal`**, **`R Reff`**, dan **`E Ending`** yang tersembunyi dari layar Live jemaat.
-
-![Editor Lagu Penanda A R E GENDEV WORSHIPME](docs/screenshots/10-editor-lagu-are-alat.jpg)
+![Modul Alkitab TB 66 Kitab Full Offline](docs/screenshots/03-alkitab-offline.jpg)
 
 ---
 
-### 7. Alat Lirik & Pembersih Umum
-Modal **Alat** umum untuk membersihkan lirik lagu dari sumber mana pun dalam sekali klik: **Hapus Pengulangan** chorus/baris & kunci gitar, **Enter Perbaris** (pilihan lebar 38/48/64 karakter + jaga jeda bait), **AI Rapikan**, dan **AI Bilingual (ID/EN)** lengkap dengan fitur *Undo* dan simpan ke lagu baru.
+### 4. Galeri 50 Tema Bawaan & Motion Lyric Studio
+Katalog **50 tema bawaan offline** dengan pratinjau animasi teks langsung pada setiap kartu, filter kategori (*Semua*, *Motion Lyric*, *Gambar*, *Video*, *Kustom / Offline*), pencarian instan, serta aksi **Preview**, **Live**, **Terapkan Default**, **Edit**, **Duplikat**, **Impor Tema**, **Ekspor Semua**, dan **Buat Tema Sendiri**.
 
-![Alat Lirik dan Pembersih Umum GENDEV WORSHIPME](docs/screenshots/11-alat-perapi-lirik.jpg)
-
----
-
-### 8. Chatbot AI & Asisten Ibadah (Mode Laptop & Akun Google)
-Asisten ibadah bertenaga AI dengan opsi login akun Google maupun **Mode Laptop Bebas Popup**, riwayat percakapan persisten, tombol perintah cepat (*Buat Tema AI*, *Cari Lirik*, *Cari Alkitab*, *Slide Khotbah*, *Warta & Alert*, *Latar 16:9*), dikte suara mikrofon, serta panel **Konsol Live** di sisi kanan.
-
-![Chatbot AI GENDEV WORSHIPME](docs/screenshots/04-chatbot-ai-theme-studio.jpg)
+![Galeri 50 Tema Bawaan & Motion Lyric Studio](docs/screenshots/04-tema-motion-50.jpg)
 
 ---
 
-### 9. Jadwal Ibadah & Editor Schedule (`Playlist`)
-Pengelola susunan acara ibadah lengkap (*Countdown*, *Opening*, *Praise*, *Worship*, *Doa-Doa*, *Bible*, *Sermon*, *Offering*) dilengkapi fitur **Simpan**, **Duplicate**, **Template**, **Hapus Jadwal** permanen di SQLite, dan **Kirim ke Konsol Live**.
+### 5. Generator Tema Motion Offline (10 Gaya Arsitektur Modern Tanpa Glow)
+Mesin komposisi tema 100% offline yang menawarkan **10 Gaya Arsitektur Motion Modern** (*Katedral Neo-Gotik*, *Gema Konser LED*, *Minimalis Studio*, *Skrip Awan Surgawi*, *Poster Hadirat Awan*, *Kuas Senja Swoosh*, *Arsitektur Swiss*, *Editorial Liturgi*, *Monolit Konser*, *Cetak Biru Pujian*), mampu membangkitkan 4 variasi tema sekaligus dalam satu klik dengan uji teks langsung.
 
-![Jadwal Ibadah & Editor Schedule GENDEV WORSHIPME](docs/screenshots/05-playlist-jadwal.jpg)
-
----
-
-### 10. Media Library (Gambar, Video & Audio Ibadah)
-Pustaka media visual gereja dengan kategori filter (*Worship Backgrounds*, *Images*, *Videos*, *Audio*, *Announcements*, *Presentations*, *Imported Media*, *Generated AI Media*), **Impor Media Lokal**, favorit, serta tombol **Pakai** langsung ke Preview Konsol dan **Live** ke proyektor.
-
-![Media Library GENDEV WORSHIPME](docs/screenshots/06-media-library.jpg)
+![Generator Tema Motion Offline 10 Gaya Modern](docs/screenshots/05-generator-motion-offline.jpg)
 
 ---
 
-### 11. Pengaturan Media & Pusat Penyimpanan PC (`Public Documents`)
-Pengelolaan 5 folder penyimpanan Windows Explorer (**Media Library**, **Impor Lagu & Alkitab**, **Hasil AI Studio**, **Backup & Snapshot**, **Cache & Thumbnail**) di **`C:\Users\Public\Documents\GENDEV WORSHIPME`** beserta sinkronisasi otomatis folder ke aplikasi.
+### 6. Studio Konverter Dokumen Universal ke Slide (`PDF / PPTX / DOCX / Gambar`)
+Mengubah materi khotbah, warta, maupun presentasi berformat **PDF**, **PowerPoint (`.pptx`, `.odp`)**, **Word (`.docx`, `.doc`, `.rtf`)**, **Teks/Markdown/HTML**, serta kumpulan gambar menjadi slide proyektor siap tayang secara offline dengan kontrol **Mode Konversi PDF** (*Slide HD Asli*, *Pintar*, *Teks Ber-Tema*) dan **Kepadatan Teks Dokumen** (*Ringkas*, *Standar*, *Lengkap*).
 
-![Pengaturan Media & Storage GENDEV WORSHIPME](docs/screenshots/07-pengaturan-storage.jpg)
-
----
-
-## Penjelasan Rinci Fitur dan Fungsi
-
-### 1. Konsol Presentasi (`Playlist | Preview | Live Output`)
-- **Isolasi Status Mutlak**: Mengubah lirik, menelusuri lagu lain, atau menyiapkan ayat di kolom **Preview & Kontrol** tidak pernah bocor ke layar proyektor jemaat sebelum operator menekan **Go Live (`F5`)**.
-- **Kontrol Cepat Awal / Reff / Ending di Preview**: Lompat langsung ke bait awal (`A`), chorus/reff (`R`), atau penutup (`E`) berdasarkan penanda manual editor maupun deteksi otomatis AI—sementara tag penanda ARE tetap tersembunyi di layar Live.
-- **Kontrol Layar Proyektor Instan**:
-  - **Black Screen (`B`)**: Menggelapkan layar proyektor seketika saat doa atau pergantian sesi.
-  - **Clear Screen (`C`)**: Menghapus teks lirik/ayat sambil tetap mempertahankan latar video/gambar/motion.
-  - **Logo Gereja (`G`)**: Menampilkan layar logo jemaat lengkap dengan pengaturan teks sapaan dan gambar kustom.
-  - **Live Lock (`L`)**: Mengunci proyektor secara penuh (tombol Go Live, navigasi Live, Remote HP, dan pintasan Live) agar tayangan jemaat aman selama operator bekerja di Preview.
-- **Banner Ayat Harian Acak**: Menampilkan kutipan firman di atas konsol secara bersih tanpa badge "24 Jam", berganti acak setiap hari baru aplikasi dibuka.
-- **Auto-Save & Crash Recovery**: Seluruh antrean playlist, slide aktif Live, dan konfigurasi tema tersimpan otomatis di database SQLite lokal.
-
-### 2. Dynamic Lyrics & Mesin Render Proyektor HD
-- **5 Mode Penampilan Teks Lagu**: `1 Baris`, `2 Baris`, `2 Kata Progresif`, `Progresif`, dan `Paragraf`.
-- **Mesin Tata Letak Alkitab Layar Penuh & Konsisten**: Menghitung lebar teks nyata di kanvas 16:9 (*safe-area padding* fleksibel), mendukung mode **Paskan ke Layar**, **Besar Konsisten**, dan **Standar Manual**, serta mengunci ukuran huruf seragam antar ayat dalam satu perikop.
-- **31 Pilihan Font & 21 Efek Tipografi**: Mendukung font ibadah modern & klasik (*Plus Jakarta Sans*, *Montserrat*, *Bricolage Grotesque*, *Syne*, *Space Grotesk*, *Big Shoulders Display*, *Fraunces*, *Cinzel*, *Playfair Display*, *Anton*, dll.) serta 21 efek teks termasuk varian bersih tanpa glow (*Badge Editorial Tajam*, *Blok Arsitektural*, *Duotone Kontras Tajam*, *Garis Pita Bawah Minimalis*, *Tinta Outline Presisi*, dll.).
-
-### 3. Generator Tema Motion Offline, Animasi & Portabilitas JSON
-- **Generator Tema Motion Offline (Tanpa Glow)**: Menciptakan preset tema motion unik bergaya ProPresenter secara offline dan ringan—memadukan font, tata letak hierarki baris, efek tepi bersih, dan animasi masuk tanpa efek pendaran glow yang mengganggu.
-- **31 Tema Bawaan + Editor Kustom (`ThemeEditorModal` & Editor Tema Alkitab)**: Atur jenis latar (*Motion Backdrop*, *Gambar*, *Video Loop* terisolasi per tema, *Warna Solid*), arah perataan, margin aman, warna aksen, transparansi kotak teks, dan animasi per tema lagu maupun tema Alkitab.
-- **26 Animasi Masuk Teks & 9 Tata Letak Motion Lyric**: Mencakup *Clip Reveal Up*, *Center Open*, *Skew Snap*, *Staircase Cascade*, *Flip Horizon*, *Swing Door*, *Squeeze Lock*, *Drift Down*, *Diagonal Glide*, *Scale Anchor Left*, *Broadcast Push*, *Accordion Unfold*, *Motion Lyric Kinetic*, *Wipe Kiri-Kanan*, *Turun Tirai*, dan *Split Converge*.
-- **Aksi Kartu Tema Lengkap**: Filter kategori (`Semua`, `Motion Lyric`, `Gambar`, `Video`, `Kustom / Offline`), pencarian instan, **Preview**, **Live**, **Terapkan Default**, **Edit**, **Duplikat**, **Ekspor Satuan**, **Ekspor Semua**, dan **Impor Tema `.json`**.
-
-### 4. Alkitab Terjemahan Baru (TB) 66 Kitab Full Offline
-- **Basis Data Lokal Lengkap**: 66 kitab Perjanjian Lama & Perjanjian Baru tertanam langsung secara offline tanpa membutuhkan koneksi internet.
-- **Pencarian Referensi, Kata Kunci & Riwayat Pencarian**: Mendukung input singkatan bahasa Indonesia (`yoh 3 16`, `maz 23 1-4`, `kej 1:1-5`), filter 2 kolom (**Ayat Awal** – **Ayat Akhir**), dan daftar **Riwayat Pencarian** yang dapat diklik ulang maupun dihapus satuan atau semua.
-- **Tema Alkitab Dapat Diedit & Multi-Versi**: Edit kelima preset tema Alkitab, simpan preset tema baru, bandingkan terjemahan antar versi, dan impor berkas **USFM**, **OSIS XML**, **Zefania XML**, **JSON**, **CSV**, dan **TXT** lewat 10-Step Import Wizard.
-
-### 5. Lyrics Library (504+ Lagu Offline), Pencarian 6 Sumber, Ekspor/Impor & Alat Perapi
-- **504+ Lagu Rohani Offline & Pencarian FTS5**: Database lokal langsung berisi **504+ lagu** (termasuk **428 lagu Depmus GBI Menorah** murni lirik tanpa chord), kotak centang **Pilih Semua** yang akurat mengikuti daftar tampil, serta hapus satuan maupun multi-hapus permanen.
-- **Pencarian Lirik Online 6 Sumber**: Cari lirik dari **Depmus GBI Menorah**, **Kidung.com**, **LRCLIB**, **Alkitab.app Songs**, **UnlimitedWorship Resources**, dan **Google AI Search** secara bersamaan dan pilih hasil mana saja.
-- **Ekspor & Impor Lagu Satuan maupun Semua (`.json` / `.txt`)**: Cadangkan atau bagikan 1 lagu terpilih maupun seluruh koleksi lagu gereja dalam format JSON atau teks standar.
-- **Alat Merapikan Lirik Umum & Penanda ARE**: Bersihkan pengulangan chorus/baris & chord gitar, rapikan struktur bait dengan AI, terjemahkan bilingual ID/EN, pecah baris **Enter Perbaris**, serta tandai **Awal (`A`)**, **Reff (`R`)**, dan **Ending (`E`)** langsung dari editor lagu.
-- **Sinkronisasi Video Lokal & YouTube Preview–Live + Audio Fade Out**: Pemutaran video lokal dan YouTube tersinkronisasi antara Preview dan Live, pembersihan hasil YouTube otomatis setelah dipakai, serta kontrol `Fade Out` audio halus untuk `MP4`, `WebM`, `MOV`, `MP3`, `WAV`, dan `FLAC`.
-
-### 6. Worship Planner, Stage Display, Live Alert Kapital & LAN Remote Controller
-- **Worship Planner**: Rancang susunan acara ibadah lengkap, duplikasi jadwal antar minggu, hapus jadwal permanen, dan kirim langsung ke antrean konsol Live.
-- **Live Alert Proyektor (Font Besar & Huruf Kapital)**: Tayangkan panggilan darurat/parkir/orang tua Sekolah Minggu di lower-third proyektor dengan huruf besar, tebal, kontras tinggi, dan otomatis **HURUF KAPITAL SEMUA** tanpa menghentikan lirik lagu.
-- **Stage Display (`/?view=stage`)**: Layar monitor panggung khusus Worship Leader, pengkhotbah, dan tim musik—menampilkan lirik aktif kontras tinggi, lirik slide berikutnya, label bagian lagu, jam real-time, timer hitung mundur, dan pesan operator langsung.
-- **LAN Remote Controller (`/?view=remote`)**: Kendalikan slide **Prev / Next / Go Live / Black / Clear** dari HP lewat Wi-Fi lokal gereja menggunakan pairing kode 6 digit, QR Code, dan otentikasi token sesi **SHA-256** (menghormati status **Live Lock**).
-
-### 7. Chatbot AI (6 Sumber Lirik, Mode Laptop & Akun Google)
-- **Login Akun Google & Mode Laptop**: Mendukung autentikasi Google maupun login operator lokal bebas popup agar berjalan lancar di browser maupun software desktop Windows WebView2.
-- **Asisten Ibadah Terintegrasi**: Cari lirik pujian sekaligus dari **6 sumber resmi** dan pilih hasilnya, bantu menyusun liturgi, mencari ayat, membuat slide khotbah/warta, menghasilkan latar visual 16:9, serta dikte suara terfokus di dalam halaman Chatbot AI.
+![Studio Import Dokumen Universal ke Slide Offline](docs/screenshots/06-konverter-dokumen-slide.jpg)
 
 ---
 
-## Pintasan Keyboard & Mode Layar Output
+### 7. Pustaka 500+ Lagu Offline, Penanda Manual `A / R / E` & Ekspor/Impor
+Indeks cepat FTS5 untuk **500+ lagu rohani offline** (termasuk 428 lagu Depmus tanpa chord), kotak centang **Pilih Semua** presisi, penandaan langsung **`A` (Awal)**, **`R` (Reff)**, **`E` (Ending)** per baris slide, **`AI Cue`**, serta tombol ekspor/impor satuan dan massal (`.json` & `.txt`).
 
-| Pintasan / URL | Fungsi |
-| :--- | :--- |
-| **`F5` / `Enter`** | Tayangkan materi dari **Preview** ke **Live Output Proyektor** (terkunci saat **Live Lock** aktif) |
-| **`→` (`ArrowRight`)** | Pindah ke **Slide Live berikutnya** (terkunci saat **Live Lock** aktif) |
-| **`←` (`ArrowLeft`)** | Kembali ke **Slide Live sebelumnya** (terkunci saat **Live Lock** aktif) |
-| **`B`** | Toggle **Black Screen** (layar hitam total) |
-| **`C`** | Toggle **Clear Screen** (sembunyikan teks saja, pertahankan latar) |
-| **`G`** | Toggle **Logo Gereja Screen** |
-| **`L`** | Toggle **Live Lock** (kunci/buka kunci layar proyektor) |
-| `http://localhost:3000/` | **Operator Console** utama |
-| `http://localhost:3000/?view=projector` | **Projector Output** (layar penuh proyektor HDMI) |
-| `http://localhost:3000/?view=stage` | **Stage Display** (monitor panggung WL & pemusik) |
-| `http://localhost:3000/?view=remote` | **Mobile LAN Remote Controller** (ponsel via Wi-Fi) |
+![Pustaka 500 Lagu Offline dan Penanda A R E](docs/screenshots/07-editor-lagu-are.jpg)
+
+---
+
+### 8. Alat Lirik & Pembersih Umum
+Perkakas pembersihan dan pemformatan lirik serbaguna: **Hapus Pengulangan** bait/chorus, hapus kunci gitar (chord) dan tag struktur, **Enter Perbaris** dengan pilihan lebar 38/48/64 karakter, **AI Rapikan**, **AI Bilingual (ID/EN)**, **Rapikan Semua**, **Undo**, serta opsi simpan langsung ke Preview, Lagu Terpilih, atau Lagu Baru.
+
+![Alat Lirik dan Pembersih Umum](docs/screenshots/08-alat-perapi-lirik.jpg)
+
+---
+
+### 9. Chatbot AI Google Gemini (Login Akun Google Wajib & Streaming Cepat)
+Asisten ibadah yang secara eksklusif ditenagai **Google Gemini** (tanpa penyedia non-Gemini/Ollama) dengan gerbang **autentikasi Akun Google wajib per pengguna**—menjaga privasi riwayat chat terpisah per akun, membuka browser bawaan laptop secara otomatis di aplikasi Desktop, dan dilengkapi panel **Preview Proyektor** langsung di sisi kanan.
+
+![Chatbot AI Google Gemini Wajib Login Google](docs/screenshots/09-chatbot-ai-gemini.jpg)
+
+---
+
+### 10. Jadwal Ibadah & Editor Schedule (*Worship Planner*)
+Manajemen susunan liturgi lengkap (*Countdown*, *Opening*, *Praise*, *Worship*, *Doa-Doa*, *Bible*, *Sermon*, *Offering*) dengan fitur **Buat Jadwal Ibadah**, **Simpan**, **Duplicate**, **Template**, **Hapus Jadwal** permanen di SQLite, serta tombol **Kirim ke Konsol Live**.
+
+![Jadwal Ibadah dan Editor Schedule](docs/screenshots/10-playlist-jadwal.jpg)
+
+---
+
+### 11. Media Library (Gambar, Video, Audio & Konversi Dokumen)
+Pustaka aset multimedia gereja terorganisasi dalam 9 kategori (*Worship Backgrounds*, *Images*, *Videos*, *Audio*, *Announcements*, *Presentations*, *Imported Media*, *Generated AI Media*), mendukung penandaan favorit, **Impor Media Lokal**, pintasan **Import PDF/PPT/Doc → Slide**, serta tombol **Pakai** (ke Preview) dan **Live** instan.
+
+![Media Library GENDEV WORSHIPME](docs/screenshots/11-media-library.jpg)
+
+---
+
+### 12. Pengaturan Gaya Teks Alkitab (5 Tema Dapat Diedit & Konsistensi Huruf)
+Editor visual khusus penayangan Alkitab dengan 5 tema bawaan (*Samudra Klasik*, *Katedral Emas*, *Mimbar Zamrud*, *Fajar Harapan*, *Cahaya Sanctuary*) yang bebas diedit atau dijadikan preset baru, dilengkapi uji konsistensi **Ayat Pendek (3:15)** vs **Ayat Panjang (3:16)** serta mode **Paskan ke Layar**, **Besar Konsisten**, dan **Standar Manual**.
+
+![Pengaturan Gaya Teks Alkitab](docs/screenshots/12-gaya-teks-alkitab.jpg)
+
+---
+
+### 13. Pusat Pengaturan (10 Tab) & Penyimpanan PC (`Public Documents`)
+Pusat konfigurasi terpadu mencakup 10 modul pengaturan (*Tema & Teks Default*, *Gaya Teks Alkitab*, *Layar Logo (G)*, *General & Tampilan*, *AI Gratis & Model*, *Monitor & Proyektor HDMI*, *Alkitab*, *Media & Storage*, *Remote & Shortcuts*, *Backup & Restore*) dengan pengelolaan 5 folder penyimpanan otomatis di **`C:\Users\Public\Documents\GENDEV WORSHIPME`**.
+
+![Pengaturan Pusat Penyimpanan Public Documents](docs/screenshots/13-pengaturan-storage.jpg)
+
+---
+
+### 14. Stage Display Desktop / TV Panggung (`/?view=stage`)
+Layar monitor panggung berlatar **OLED Hitam** kontras tinggi untuk Worship Leader, MC, dan tim musik: menampilkan lirik aktif berukuran besar, **Slide Berikutnya**, **Catatan Panggung / Operator**, daftar **Lirik Lengkap & Pemandu WL** di sisi kanan, **Daftar Playlist** di sisi kiri, serta **Hitung Mundur**, **Durasi Ibadah**, dan **Waktu Lokal**.
+
+![Stage Display Desktop TV Panggung](docs/screenshots/14-stage-display-desktop.jpg)
+
+---
+
+### 15 & 16. Tampilan Mobile Android: Stage Display HP (`/?view=stage`) & LAN Remote Controller (`/?view=remote`)
+Dirancang responsif khusus perangkat Android/ponsel di ruang ibadah: **Stage Display HP** menghadirkan huruf lirik ekstra besar dengan navigasi cepat (`Lirik Live`, `Lirik Penuh`, `Playlist`) dan tombol zoom `-`/`+` agar Worship Leader dan penyanyi yang belum hafal lirik dapat membaca dengan sangat nyaman; sementara **LAN Remote Controller** memungkinkan kendali slide via Wi-Fi lokal menggunakan kode pairing 6 digit terautentikasi.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/15-stage-display-android.jpg" alt="Stage Display Mobile Android GENDEV WORSHIPME" width="320" /><br />
+      <strong>15. Stage Display Mobile / Android (<code>/?view=stage</code>)</strong><br />
+      <sub>Lirik kontras tinggi, pratinjau baris berikutnya, pesan operator, kontrol zoom &amp; tab Lirik Penuh untuk WL/penyanyi.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/16-lan-remote-mobile.jpg" alt="LAN Remote Controller Mobile GENDEV WORSHIPME" width="320" /><br />
+      <strong>16. LAN Remote Controller Mobile (<code>/?view=remote</code>)</strong><br />
+      <sub>Kendali jarak jauh via Wi-Fi gereja dengan nama perangkat, kode pairing 6 digit &amp; token sesi SHA-256.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Dokumentasi Fungsional End-to-End
+
+Penjelasan menyeluruh mengenai setiap subsistem dan alur kerja **GENDEV WORSHIPME** dari persiapan pra-ibadah hingga penutupan dan pencadangan data.
+
+### 5.1 Konsol Presentasi Operator (`Playlist | Preview | Live Output`)
+- **Arsitektur 3-Kolom Terisolasi**: Kolom **Playlist** mengelola urutan acara aktif, kolom **Preview** menjadi area persiapan aman untuk menguji slide/tema/edit lirik, dan kolom **Live Output (Proyektor)** memantau keluaran aktual ke jemaat secara real-time.
+- **Tata Letak Modular (*Drag-and-Drop*)**: Header panel Playlist, Preview, Live Output, serta widget Info Tampilan dan Tips Cepat mendukung penataan ulang posisi panel sesuai preferensi operator.
+- **Navigasi Cue Cepat (`Awal / Reff / Ending`) & `AI Cue`**: Memungkinkan operator melompat seketika ke bagian awal lagu, chorus/reff, atau penutup saat Worship Leader mengulang bagian lagu secara spontan—mengikuti penanda manual editor maupun analisis otomatis AI.
+- **Kontrol Layar Proyektor Seketika**:
+  - **Logo Gereja (`G`)**: Menampilkan layar identitas/sapaan gereja dengan gambar dan teks yang dapat dikustomisasi melalui **Set Logo**.
+  - **Black Screen (`B`)**: Menggelapkan proyektor seketika saat saat teduh, doa syafaat, atau transisi khotbah.
+  - **Clear Screen (`C`)**: Menghapus teks lirik/ayat sambil tetap mempertahankan latar gambar, video loop, atau animasi motion.
+  - **Live Alert**: Menayangkan pengumuman mendesak (parkir, Sekolah Minggu, informasi jemaat) pada bilah bawah proyektor dengan huruf besar, tebal, kontras tinggi, dan otomatis **HURUF KAPITAL PENUH**.
+  - **Live Lock (`L`)**: Mengunci penuh output proyektor (tombol Go Live, navigasi panah Live, pintasan keyboard Live, dan Remote HP) agar tayangan tidak berubah saat operator menyiapkan materi berikutnya.
+- **Banner Ayat Harian Acak**: Menampilkan kutipan ayat firman pilihan di bagian atas konsol yang berganti secara acak setiap hari baru dan dapat diringkas (*Ringkas*) untuk memaksimalkan ruang kerja.
+
+### 5.2 Mode Aman Ibadah (*Worship Safe Mode*), *Emergency Override* & *Live Undo*
+- **Pencegahan Kesalahan Operasional Saat Live**: Ketika diaktifkan sebelum ibadah dimulai (via tombol **Mode Aman** di bilah kontrol atas atau **Aman** di bilah bawah), segala perubahan pengaturan global, gaya teks, ukuran huruf, pilihan tema, latar belakang, maupun gaya Alkitab **otomatis diisolasi hanya ke Preview**—tidak pernah memengaruhi layar Live yang sedang ditatap jemaat.
+- **Kirim Gaya ke Live (Terkendali)**: Apabila operator telah selesai memoles tampilan di Preview dan siap menerapkannya ke jemaat, cukup tekan tombol **Kirim Gaya ke Live** untuk menyinkronkan tipografi, tema, atau latar belakang ke tayangan aktif secara mulus tanpa mengganti lagu atau memindahkan posisi slide yang sedang dinyanyikan.
+- **Buka Darurat 60 Detik (*Emergency Override*)**: Memberikan jendela izin sementara berdurasi 60 detik ketika terjadi kebutuhan perbaikan teknis mendesak di tengah ibadah, lalu secara otomatis mengunci kembali Mode Aman setelah waktu habis (atau dapat dikunci segera dengan sekali klik).
+- **Undo Live (`Alt+Z`)**: Menyimpan hingga **10 snapshot riwayat perubahan Live** terakhir agar kesalahan tayangan apa pun dapat dikembalikan dalam hitungan milidetik.
+
+### 5.3 Mesin Tipografi Dinamis, 50 Tema Bawaan & Generator Motion Offline
+- **5 Mode Penampilan Teks Lagu**: `1 Baris Besar`, `2 Baris (Double Line)`, `2 Kata/Baris Progresif`, `Progresif 2-Baris`, dan `Paragraf`, didukung kebijakan pemotongan teks panjang adaptif.
+- **50 Tema Bawaan Offline**: Tertanam langsung di aplikasi dengan keseimbangan kontras tinggi untuk layar proyektor maupun LED videotron ruang ibadah, mencakup tema sinematik, editorial, arsitektural, klasik, hingga seri bebas glow.
+- **Spesifikasi Mesin Visual**:
+  - **31 Pilihan Font Ibadah**: Mencakup tipografi modern, display, hingga serif khidmat (*Plus Jakarta Sans*, *Montserrat*, *Bricolage Grotesque*, *Syne*, *Space Grotesk*, *Big Shoulders Display*, *Archivo Black*, *Fraunces*, *Cinzel*, *Playfair Display*, *Anton*, *Dancing Script*, dll.).
+  - **41 Preset Latar Motion**, **12 Tata Letak Motion Lyric**, **26 Animasi Masuk Teks** (*Clip Reveal Up*, *Center Open*, *Skew Snap*, *Staircase Cascade*, *Flip Horizon*, *Swing Door*, *Squeeze Lock*, *Drift Down*, *Diagonal Glide*, *Scale Anchor Left*, *Broadcast Push*, *Accordion Unfold*, dll.), serta **28 Efek Tipografi** (termasuk varian kontras tajam tanpa pendaran glow).
+- **Generator Tema Motion Offline (10 Gaya Arsitektur Modern)**: Bekerja 100% tanpa internet untuk membangkitkan 4 variasi tema sekaligus dari 10 aliran desain modern (*Katedral Neo-Gotik*, *Gema Konser LED*, *Minimalis Studio*, *Skrip Awan Surgawi*, *Poster Hadirat Awan*, *Kuas Senja Swoosh*, *Arsitektur Swiss*, *Editorial Liturgi*, *Monolit Konser*, *Cetak Biru Pujian*), lengkap dengan pemilihan mood warna otomatis dari lirik, uji ketik teks preview, simpan ke galeri, atau terapkan langsung sebagai **Default Semua Lagu**.
+- **Portabilitas & Isolasi Aset**: Setiap tema dapat diedit penuh (`ThemeEditorModal`), diduplikasi, diekspor satuan maupun massal (`.json`), diimpor kembali, dan memiliki isolasi unggahan video/gambar latar per tema.
+
+### 5.4 Studio Konverter Dokumen Universal ke Slide
+- **Dukungan Multi-Format Lengkap (100% Offline)**:
+  - **Presentasi**: `.pdf`, `.pptx` (PowerPoint), `.odp` (LibreOffice Impress)
+  - **Dokumen Naskah**: `.docx`, `.doc` (Microsoft Word), `.rtf`, `.odt` (LibreOffice Writer)
+  - **Teks & Web**: `.txt`, `.md` / `.markdown`, `.html` / `.htm`, `.csv`
+  - **Kumpulan Gambar Slide**: `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp` (otomatis diurutkan secara natural `1, 2, 3...`)
+- **3 Mode Konversi PDF Cerdas**:
+  - **Slide HD Asli**: Merender setiap halaman PDF sebagai visual 100% utuh untuk mempertahankan grafik, tabel, dan tata letak asli pembicara.
+  - **Pintar (Otomatis)**: Mendeteksi komposisi tiap halaman dan menyesuaikan antara visual penuh atau teks terstruktur.
+  - **Teks Ber-Tema**: Mengekstrak teks dokumen dan membungkusnya dengan 50 tema ibadah GENDEV WORSHIPME.
+- **Kontrol Kepadatan Teks & Deteksi Ayat**: Memilih kepadatan slide (*Ringkas 3 baris*, *Standar 5 baris khotbah*, *Lengkap 8 baris*), mendeteksi referensi ayat Alkitab secara otomatis di dalam dokumen khotbah, menyaring halaman yang ingin disertakan, serta menyimpan aset slide secara persisten untuk penayangan offline.
+
+### 5.5 Modul Alkitab Terjemahan Baru (TB) 66 Kitab Full Offline & 10-Step Importer
+- **Basis Data 66 Kitab (31.112 Ayat)**: Tersedia 100% offline sejak pertama dijalankan tanpa memerlukan akses internet.
+- **Pencarian Cerdas & Riwayat Persisten**: Mengenali referensi singkat bahasa Indonesia maupun Inggris (`yoh 3 16`, `maz 23 1-4`, `kej 1:1-5`), pencarian kata kunci lintas kitab, filter dua kolom **Ayat Awal – Ayat Akhir**, **Bookmark Ayat**, serta **Riwayat Pencarian** persisten yang dapat diklik ulang atau dihapus.
+- **5 Tema Alkitab Dapat Diedit & Konsistensi Tipografi**: Seluruh tema bawaan Alkitab bebas dimodifikasi atau disimpan sebagai preset baru. Mesin tata letak otomatis menghitung dimensi aman 16:9 dengan mode **Paskan ke Layar**, **Besar Konsisten**, dan **Standar Manual**, serta pengunci konsistensi ukuran font antara ayat pendek dan ayat panjang.
+- **Multi-Versi & 10-Step Import Wizard**: Memungkinkan penambahan terjemahan Alkitab tambahan (mis. BIS, FAYH, NIV, ESV, KJV, bahasa daerah) melalui wizard impor 10 langkah untuk format **USFM**, **OSIS XML**, **Zefania XML**, **JSON**, **CSV**, dan **TXT** tanpa menimpa korpus TB bawaan.
+
+### 5.6 Pustaka 500+ Lagu Offline, Penanda Manual `A/R/E`, Alat Perapi Lirik & Pencarian 6 Sumber
+- **500+ Lagu Rohani Tertanam Offline**: Menggabungkan koleksi inti ibadah dan **428 lagu Depmus GBI Menorah** yang telah dibersihkan menjadi murni lirik tanpa chord gitar, diindeks penuh dengan **SQLite FTS5** (mencari judul, artis, maupun potongan bait lirik dalam milidetik).
+- **Penghapusan Permanen & Seleksi Akurat**: Kotak centang **Pilih Semua** mengikuti daftar terfilter secara akurat, mendukung multi-hapus permanen yang tetap terjaga meski aplikasi di-upgrade atau di-seed ulang.
+- **Penanda Struktur Manual (`A / R / E`)**: Operator dapat menandai slide **Awal (`A`)**, **Reff (`R`)**, dan **Ending (`E`)** secara langsung dari editor lagu; seluruh penanda dipakai untuk lompat cepat di Preview dan **otomatis disembunyikan dari layar Live jemaat**.
+- **Alat Lirik & Pembersih Umum**: Membersihkan duplikasi baris/chorus dan chord gitar secara otomatis, memformat **Enter Perbaris** (38/48/64 karakter per baris dengan opsi jaga jeda bait), merapikan bait menggunakan AI, menerjemahkan lirik bilingual ID/EN, lengkap dengan **Undo**.
+- **Pencarian Lirik 6 Sumber Resmi & Portabilitas File**: Menelusuri lirik secara paralel dari Depmus, Kidung.com, LRCLIB, Alkitab.app, UnlimitedWorship, dan Google AI Search Grounding. Mendukung **Ekspor 1 Lagu**, **Ekspor Semua/Terpilih**, dan **Impor Lagu** dalam format `.json`, `.txt`, `.usr`, dan `.cho`.
+
+### 5.7 Chatbot AI Google Gemini (Login Google Wajib, Browser Bawaan Desktop & Streaming SSE)
+- **Autentikasi Akun Google Wajib per Pengguna**: Setiap operator/pengguna wajib masuk menggunakan akun Google masing-masing melalui Firebase Auth (`select_account`) tanpa jalur bypass lokal. Riwayat sesi percakapan tersimpan terpisah per akun Google, dan backend memverifikasi token identitas Google (`Authorization: Bearer`) pada setiap permintaan AI.
+- **Alur Browser Bawaan Laptop (Desktop Tauri v2)**: Pada aplikasi desktop Windows, menekan **Masuk dengan Google** secara otomatis membuka browser default laptop (Chrome/Edge/Firefox) melalui loopback lokal RFC 8252 (`http://localhost:<port>/google-login`), menyimpan kredensial sesi secara aman di **OS Keyring**, dan mengembalikan fokus jendela otomatis ke GENDEV WORSHIPME.
+- **Eksklusif Google Gemini (*Zero Non-Gemini / Zero Ollama*)**: Seluruh penyedia model eksternal non-Gemini (termasuk Ollama, Pollinations, Gemma, Stable Diffusion, ComfyUI, dan endpoint pihak ketiga) telah dihapus demi stabilitas, kecepatan, dan konsistensi keluaran.
+- **Streaming SSE Real-Time & Koneksi Cepat**: Menggunakan endpoint `POST /api/ai/chat/stream` berbasis `@google/genai` dengan koneksi klien server persisten (*warm singleton*), tombol **Hentikan** (*AbortController*), indikator waktu respons (`ms`/`dtk`), serta pemilih cepat mode **Cepat (`gemini-3.5-flash-lite`, Minimal Thinking)** dan **Cerdas (`gemini-4-hydrogen`, Low Thinking)**.
+- **Aksi Pelayanan Terpadu**: Mendukung pencarian lirik 6 sumber, pencarian ayat Alkitab, penyusunan kerangka slide khotbah & liturgi, pembuatan warta/alert, pembuatan latar visual 16:9, dikte suara, serta kontrol **Preview Proyektor & Go Live** langsung dari panel kanan.
+
+### 5.8 Perencana Jadwal Ibadah (*Worship Planner*), Media Library & Sinkronisasi Video/YouTube
+- **Worship Planner (`Playlist`)**: Merancang susunan acara lengkap dari *Countdown* hingga *Offering*, menyimpan template liturgi berulang, menduplikasi jadwal antar minggu, menghapus jadwal secara permanen di SQLite, dan mengirim seluruh susunan langsung ke antrean Konsol Live.
+- **Media Library**: Mengelola latar visual 16:9, video loop (`MP4`, `WebM`, `MOV`), audio pengiring (`MP3`, `WAV`, `FLAC`), pengumuman, presentasi, dan hasil generasi AI dalam 9 kategori, lengkap dengan tombol **Pakai** (Preview) dan **Live**.
+- **Sinkronisasi Video Lokal & YouTube + Audio Fade Out**: Pemutaran video lokal dan pencarian karaoke/video YouTube tersinkronisasi antara kolom Preview dan layar Live proyektor, dibersihkan otomatis setelah dipakai, dan dilengkapi kontrol **Audio Fade Out** halus agar transisi musik berjalan elegan.
+
+### 5.9 Stage Display Multi-Perangkat (TV Panggung & Android), Output Proyektor HDMI & LAN Remote Controller
+- **Output Proyektor HDMI (`/?view=projector`)**: Jendela layar penuh 16:9 bersih (1920×1080 hingga 4K) tanpa elemen UI operator, mendukung pemetaan layar sekunder HDMI secara otomatis.
+- **Stage Display Responsif (`/?view=stage`)**:
+  - **Mode TV Panggung / Desktop**: Panel 3-area berlatar OLED Hitam (Daftar Playlist, Lirik Live + Slide Berikutnya + Catatan Operator, serta Lirik Lengkap Pemandu WL) dilengkapi jam lokal, hitung mundur, dan durasi ibadah.
+  - **Mode Ponsel Android**: Tata letak vertikal dengan tipografi ekstra besar ber kontras maksimal, pratinjau bait berikutnya, spanduk pesan operator, tombol zoom `-`/`+`, dan navigasi bawah (`Lirik Live`, `Lirik Penuh`, `Playlist`) agar WL dan penyanyi yang belum hafal lirik dapat bernyanyi dengan tenang tanpa menyipitkan mata.
+- **LAN Remote Controller (`/?view=remote`)**: Akses langsung dari browser HP melalui Wi-Fi lokal gereja (tanpa install aplikasi tambahan) menggunakan QR Code dan kode pairing 6 digit berkeamanan token hash **SHA-256**. Menghormati status **Live Lock (`L`)** secara penuh.
+
+### 5.10 Pusat Pengaturan (10 Modul Konfigurasi), Storage `Public Documents`, Backup/Restore & Crash Recovery
+- **10 Tab Konfigurasi Terpusat**: *Tema & Teks Default*, *Gaya Teks Alkitab*, *Layar Logo (G)*, *General & Tampilan*, *AI Gratis & Model*, *Monitor & Proyektor HDMI*, *Alkitab*, *Media & Storage*, *Remote & Shortcuts*, serta *Backup & Restore*.
+- **Pusat Penyimpanan PC (`Public Documents`)**: Mengatur 5 direktori otomatis di `C:\Users\Public\Documents\GENDEV WORSHIPME` (*Media Library*, *Impor Lagu & Alkitab*, *Hasil AI Studio*, *Backup & Snapshot*, *Cache & Thumbnail*) agar file mudah dikelola langsung lewat Windows Explorer dan disinkronkan ke aplikasi.
+- **Backup, Restore & Crash Recovery**: Ekspor dan pemulihan penuh database lagu, metadata, bookmark Alkitab, tema kustom, dan jadwal ibadah ke berkas snapshot JSON, ditambah *Auto-Save* berkala untuk pemulihan instan apabila daya listrik atau sistem terganggu.
+
+---
+
+## Pintasan Keyboard & Alamat Multi-Layar
+
+| Pintasan / Endpoint URL | Fungsi Utama | Perilaku & Pengamanan |
+| :--- | :--- | :--- |
+| **`F5`** / **`Enter`** | **Go Live** — Tayangkan materi dari Preview ke Proyektor | Terkunci otomatis apabila **Live Lock (`L`)** aktif. |
+| **`→` (`ArrowRight`)** | Pindah ke **Slide Live Berikutnya** | Sinkron real-time ke Proyektor, Stage Display & Remote HP. |
+| **`←` (`ArrowLeft`)** | Kembali ke **Slide Live Sebelumnya** | Sinkron real-time ke Proyektor, Stage Display & Remote HP. |
+| **`B`** | Toggle **Black Screen** | Menggelapkan layar proyektor seketika saat doa atau transisi. |
+| **`C`** | Toggle **Clear Screen** | Menyembunyikan teks saja sambil mempertahankan latar visual. |
+| **`G`** | Toggle **Layar Logo Gereja** | Menampilkan visual & teks sapaan identitas gereja. |
+| **`L`** | Toggle **Live Lock** | Mengunci total keluaran Live dari tombol lokal maupun Remote HP. |
+| **`Alt + Z`** | **Undo Live Proyektor** | Mengembalikan status Live ke snapshot sebelumnya (hingga 10 tingkat). |
+| `http://localhost:3000/` | **Operator Console Utama** | Antarmuka kendali utama operator multimedia. |
+| `http://localhost:3000/?view=projector` | **Projector HDMI Output** | Keluaran layar penuh 16:9 bersih untuk jemaat. |
+| `http://localhost:3000/?view=stage` | **Stage Display (TV & Android)** | Monitor panggung khusus WL, penyanyi, MC & pemusik. |
+| `http://localhost:3000/?view=remote` | **Mobile LAN Remote Controller** | Kendali jarak jauh via Wi-Fi lokal dengan QR Code + PIN 6 digit. |
+
+---
+
+## Rekomendasi Pengembangan Lanjutan (Ide Tambahan)
+
+Sebagai peta jalan pengembangan (*product roadmap*) jangka menengah hingga panjang untuk membawa **GENDEV WORSHIPME** ke tingkat ekosistem produksi siaran gereja modern:
+
+1. **Output Lower-Third Transparan (`/?view=stream-overlay`) untuk OBS Studio & Live Streaming YouTube**
+   - Menyediakan kanal keluaran terpisah berlatar transparan (*alpha channel* / *chroma key*) dengan tata letak lower-third khusus siaran langsung (2 baris ringkas di bagian bawah layar kamera), tersinkronisasi otomatis dengan slide Live proyektor tanpa mengganggu format layar penuh di ruang ibadah.
+2. **Paket Ibadah Portabel 1-Berkas (`.gwpack`)**
+   - Mengemas seluruh kebutuhan ibadah satu hari Minggu (urutan Playlist, lirik lagu terkait, ayat Alkitab, tema motion, slide hasil konversi PDF/PPTX, hingga aset video/gambar latar) ke dalam satu arsip `.gwpack` terkompresi agar tim multimedia dapat menyiapkan ibadah dari rumah lalu membukanya dalam 1 klik di komputer gereja tanpa kehilangan link media.
+3. **Mode Proyektor Bilingual Simultan (Dua Bahasa pada Satu Kanvas)**
+   - Memungkinkan penayangan terjemahan ganda secara serentak (misalnya Bahasa Indonesia di baris utama dan Bahasa Inggris/Mandarin/Batak/Jawa di sub-baris dengan warna aksen berbeda) untuk ibadah gereja multibahasa maupun KKR internasional, baik untuk lirik lagu maupun ayat Alkitab.
+4. **Sinkronisasi Multi-Operator & Jadwal Tim Pelayanan Berbasis Cloud Opsional**
+   - Memungkinkan Worship Leader, pembicara khotbah, dan operator LCD berkolaborasi menyusun urutan lagu serta mengunggah slide khotbah sebelum hari Minggu dengan sinkronisasi selektif saat online, sementara ruang ibadah tetap beroperasi 100% offline.
+5. **Pemicu Otomatis Pencahayaan & Mixer (*MIDI / OSC / DMX Cue Trigger*)**
+   - Menambahkan opsi sinyal cue MIDI/OSC pada tiap item jadwal (misalnya saat masuk sesi *Worship*, otomatis memicu preset pencahayaan panggung temaram atau mengganti adegan kamera di OBS/vMix).
+6. **Asisten Deteksi Pergantian Lirik Otomatis (*Audio-Assisted Lyric Follow*)**
+   - Memanfaatkan pemrosesan mikrofon ruang panggung berlatensi rendah untuk menyorot otomatis baris lagu yang sedang dinyanyikan sebagai rekomendasi perpindahan slide bagi operator baru (tetap dengan konfirmasi manual atau mode semi-otomatis demi keamanan Live).
+7. **Pelaporan Penggunaan Lagu & Arsip Liturgi Tahunan**
+   - Mencatat otomatis statistik lagu yang dinyanyikan per tanggal ibadah untuk mempermudah evaluasi repertoar tim musik gereja dan pelaporan lisensi lagu (seperti CCLI) dalam format CSV/PDF.
 
 ---
 
 ## Unduh Aplikasi Desktop Windows
 
 > [!TIP]
-> Kunjungi halaman resmi Bahasa Indonesia dan galeri interaktif lengkap di **[GitHub Pages GENDEV WORSHIPME](https://gendevgen.github.io/Gendev-Worshipme-Full/)**.
+> Kunjungi situs dokumentasi interaktif & pusat unduhan resmi di **[GitHub Pages GENDEV WORSHIPME](https://gendevgen.github.io/Gendev-Worshipme-Full/)**.
 
-| Paket Unduhan | Format | Keterangan | Link Unduhan |
+| Paket Unduhan | Format | Keterangan | Tautan Unduhan |
 | :--- | :--- | :--- | :--- |
 | **GENDEV WORSHIPME Installer (x64)** | `.exe` (NSIS Setup) | Installer Windows 10/11 64-bit *(Direkomendasikan)* | [Unduh Installer (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/GENDEV-WORSHIPME_1.0.0_x64-release-setup.exe) |
-| **GENDEV WORSHIPME Portable Release** | `.exe` (Standalone) | Jalankan langsung tanpa instalasi penuh | [Unduh Portable (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/gendev-worshipme-release.exe) |
-| **GENDEV WORSHIPME Debug Build** | `.exe` (DevTools) | Versi diagnostik dengan panel inspeksi aktif | [Unduh Debug (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/gendev-worshipme-debug.exe) |
-| **Rilis Windows Preview** | Halaman Rilis | Daftar seluruh aset build Windows terbaru | [Buka Windows Preview](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/tag/windows-preview) |
-| **Semua Rilis & Kode Sumber** | `.zip` / `.tar.gz` | Arsip seluruh versi rilis di GitHub | [Buka GitHub Releases](https://github.com/gendevgen/Gendev-Worshipme-Full/releases) |
+| **GENDEV WORSHIPME Portable Release** | `.exe` (Standalone) | Berjalan langsung tanpa proses instalasi penuh | [Unduh Portable (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/gendev-worshipme-release.exe) |
+| **GENDEV WORSHIPME Debug Build** | `.exe` (DevTools) | Versi diagnostik dengan panel inspeksi teknis | [Unduh Debug (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/gendev-worshipme-debug.exe) |
+| **Rilis Windows Preview** | Halaman Rilis | Daftar seluruh artefak build Windows terbaru | [Buka Windows Preview](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/tag/windows-preview) |
+| **Semua Rilis & Kode Sumber** | `.zip` / `.tar.gz` | Arsip lengkap seluruh versi rilis di GitHub | [Buka GitHub Releases](https://github.com/gendevgen/Gendev-Worshipme-Full/releases) |
 
 ---
 
 ## Menjalankan Secara Lokal
 
-### Prasyarat
-- **Node.js 22+** (diperlukan untuk modul bawaan `node:sqlite`)
-- *(Opsional untuk build desktop `.exe`)* **Rust stable (MSVC)** + **Microsoft Edge WebView2** + **MSVC Build Tools**
+### Prasyarat Lingkungan
+- **Node.js 22+** (wajib untuk dukungan modul bawaan `node:sqlite`)
+- *(Opsional — khusus kompilasi Desktop `.exe`)* **Rust stable (MSVC)** + **Microsoft Edge WebView2** + **MSVC Build Tools**
 
-### Jalankan Mode Web & Backend Lokal
+### Instalasi & Menjalankan Server Lokal
 ```bash
 git clone https://github.com/gendevgen/Gendev-Worshipme-Full.git
 cd Gendev-Worshipme-Full
 npm install
 cp .env.example .env
+```
+
+*(Opsional untuk mengaktifkan Chatbot AI Google Gemini secara lokal)*: isi variabel **`WORSHIPME_GEMINI_KEY`** pada berkas `.env` dengan kunci API Google Gemini Anda, lalu jalankan:
+
+```bash
 npm run dev
 ```
-Buka browser ke **`http://localhost:3000`**.
 
-### Pengujian & Build Produksi
+Akses aplikasi melalui browser di **`http://localhost:3000`**.
+
+### Verifikasi Kode, Pengujian & Build Produksi
 ```bash
-npm run lint     # Verifikasi TypeScript (tsc --noEmit)
-npm test         # Menjalankan unit & integration tests (Vitest)
-npm run build    # Build bundle web produksi Vite
+npm run lint     # Pemeriksaan tipe statis TypeScript (tsc --noEmit)
+npm test         # Menjalankan seluruh suite pengujian unit & integrasi (Vitest)
+npm run build    # Kompilasi bundle produksi Vite
 ```
-Untuk panduan kompilasi installer Windows `.exe` via Tauri 2, baca [`docs/BUILD_WINDOWS.md`](docs/BUILD_WINDOWS.md).
+
+Panduan kompilasi installer Windows `.exe` berbasis Tauri 2 tersedia secara terperinci di [`docs/BUILD_WINDOWS.md`](docs/BUILD_WINDOWS.md).
 
 ---
 
-## Arsitektur Proyek
+## Arsitektur Kode Sumber
 
 ```text
 ├── src/                    # Frontend React 19 + TypeScript + Tailwind CSS v4
-│   ├── components/         # SlideCanvas HD, ThemeEditorModal, LyricsToolsModal, SongCueEditorToolbar
-│   ├── layouts/            # OperatorLayout (header studio, toast, live transport footer)
-│   ├── pages/              # EasyWorshipConsole, Alkitab, Chatbot AI, Media, Planner, Stage, Remote, Settings
-│   ├── services/           # API client, desktopLocalBackend, googleAuth, outputWindowManager
-│   ├── stores/             # State konsol terisolasi, Live Lock, Auto-Save & sinkronisasi storage
-│   └── utils/              # dynamicLyrics, bibleEngine, worshipThemes, offlineMotionGenerator, lyricsTools
-├── server/                 # Backend Express + WebSocket + SQLite FTS5 + Gemini AI proxy + Storage API
-├── src-tauri/              # Aplikasi Desktop Windows Tauri 2 (Rust + SQLite + Public Documents Storage)
-├── docs/                   # GitHub Pages (index.html), favicon, 11 screenshot UI asli, arsitektur & panduan build
-├── tests/                  # Suite pengujian Vitest (unit & server integration)
-└── .github/workflows/      # Pipeline CI/CD Windows EXE Release & Deploy GitHub Pages
+│   ├── components/         # SlideCanvas HD, ThemeEditorModal, DocumentSlideImportModal,
+│   │                       # OfflineMotionThemeModal, LyricsToolsModal, GeminiModelsPanel
+│   ├── layouts/            # OperatorLayout (navigasi studio, Mode Aman Ibadah, Live Undo, transport)
+│   ├── pages/              # EasyWorshipConsole, AiStudioPage, MediaLibraryPage, WorshipPlannerPage,
+│   │                       # SettingsPage, ProjectorOutputView, StageDisplayView, RemoteMobileView
+│   ├── services/           # API client (SSE streaming), desktopLocalBackend, googleAuth, platform
+│   ├── stores/             # State konsol terisolasi, Safe Live Guard, Live Lock & Auto-Save
+│   └── utils/              # dynamicLyrics, bibleEngine, worshipThemes (50 tema), safeLiveGuard,
+│                           # offlineMotionGenerator (10 gaya), documentSlideConverter, lyricsTools
+├── server/                 # Backend Express + WebSocket + SQLite FTS5 + Gemini SSE proxy + Storage API
+├── src-tauri/              # Desktop Windows Tauri 2 (Rust, RFC 8252 Google Browser Login, OS Keyring, SQLite)
+├── docs/                   # GitHub Pages (index.html), favicon, 16 screenshot asli, arsitektur & panduan build
+├── tests/                  # Suite pengujian otomatis Vitest (15 file uji, 95+ kasus uji)
+└── .github/workflows/      # Pipeline CI/CD build Windows EXE & publikasi GitHub Pages
 ```
 
 ---
 
 ## Lisensi
 
-Didistribusikan di bawah lisensi **MIT**. Lihat [`LICENSE`](LICENSE) untuk detail selengkapnya.
+Proyek ini didistribusikan di bawah lisensi **MIT**. Informasi selengkapnya dapat dibaca pada berkas [`LICENSE`](LICENSE).
