@@ -6,13 +6,13 @@
 
 **Sistem Presentasi Multimedia Ibadah Gereja Berarsitektur *Offline-First*, Alkitab TB 66 Kitab Tertanam, 50 Tema Motion Bawaan, Mode Aman Ibadah, Konverter Dokumen Universal ke Slide, Stage Display Android & Asisten Ibadah Google Gemini**
 
-[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Situs%20Resmi%20%26%20Unduh-7C3AED?style=for-the-badge&logo=githubpages&logoColor=white)](https://gendevgen.github.io/Gendev-Worshipme-Full/)
-[![Windows Release](https://img.shields.io/badge/Windows%20x64-Installer%20%26%20Portable%20(.exe)-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Situs%20Resmi%20%26%20Unduh-7C3AED?style=for-the-badge&logo=githubpages&logoColor=white)](https://gendevgen.github.io/Remix-Gendev-Worshipme/)
+[![Windows Release](https://img.shields.io/badge/Windows%20x64-Installer%20%26%20Portable%20(.exe)-0EA5E9?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/gendevgen/Remix-Gendev-Worshipme/releases/latest)
 [![Architecture](https://img.shields.io/badge/Stack-Tauri%202%20%E2%80%A2%20React%2019%20%E2%80%A2%20SQLite%20FTS5-1E1B4B?style=for-the-badge)](docs/ARCHITECTURE.md)
 [![AI Engine](https://img.shields.io/badge/AI%20Engine-Google%20Gemini%20SSE-2563EB?style=for-the-badge&logo=googlegemini&logoColor=white)](#57-chatbot-ai-google-gemini-login-google-wajib-browser-bawaan-desktop--streaming-sse)
 [![License: MIT](https://img.shields.io/badge/Lisensi-MIT-10B981?style=for-the-badge)](LICENSE)
 
-[Situs Resmi & Download](https://gendevgen.github.io/Gendev-Worshipme-Full/) • [Ringkasan Kapabilitas](#ringkasan-kapabilitas--pembaruan-arsitektur) • [16 Screenshot Asli](#dokumentasi-antarmuka-16-tangkapan-layar-asli) • [Dokumentasi Fitur End-to-End](#dokumentasi-fungsional-end-to-end) • [Pintasan & Multi-Layar](#pintasan-keyboard--alamat-multi-layar) • [Roadmap & Ide Tambahan](#rekomendasi-pengembangan-lanjutan-ide-tambahan) • [Unduh Windows](#unduh-aplikasi-desktop-windows)
+[Situs Resmi & Download](https://gendevgen.github.io/Remix-Gendev-Worshipme/) • [Ringkasan Kapabilitas](#ringkasan-kapabilitas--pembaruan-arsitektur) • [16 Screenshot Asli](#dokumentasi-antarmuka-16-tangkapan-layar-asli) • [Dokumentasi Fitur End-to-End](#dokumentasi-fungsional-end-to-end) • [Pintasan & Multi-Layar](#pintasan-keyboard--alamat-multi-layar) • [Roadmap & Ide Tambahan](#rekomendasi-pengembangan-lanjutan-ide-tambahan) • [Unduh Windows](#unduh-aplikasi-desktop-windows)
 
 </div>
 
@@ -307,15 +307,15 @@ Sebagai peta jalan pengembangan (*product roadmap*) jangka menengah hingga panja
 ## Unduh Aplikasi Desktop Windows
 
 > [!TIP]
-> Kunjungi situs dokumentasi interaktif & pusat unduhan resmi di **[GitHub Pages GENDEV WORSHIPME](https://gendevgen.github.io/Gendev-Worshipme-Full/)**.
+> Kunjungi situs dokumentasi interaktif & pusat unduhan resmi di **[GitHub Pages GENDEV WORSHIPME](https://gendevgen.github.io/Remix-Gendev-Worshipme/)**.
 
 | Paket Unduhan | Format | Keterangan | Tautan Unduhan |
 | :--- | :--- | :--- | :--- |
-| **GENDEV WORSHIPME Installer (x64)** | `.exe` (NSIS Setup) | Installer Windows 10/11 64-bit *(Direkomendasikan)* | [Unduh Installer (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/GENDEV-WORSHIPME_1.0.0_x64-release-setup.exe) |
-| **GENDEV WORSHIPME Portable Release** | `.exe` (Standalone) | Berjalan langsung tanpa proses instalasi penuh | [Unduh Portable (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/gendev-worshipme-release.exe) |
-| **GENDEV WORSHIPME Debug Build** | `.exe` (DevTools) | Versi diagnostik dengan panel inspeksi teknis | [Unduh Debug (.exe)](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/latest/download/gendev-worshipme-debug.exe) |
-| **Rilis Windows Preview** | Halaman Rilis | Daftar seluruh artefak build Windows terbaru | [Buka Windows Preview](https://github.com/gendevgen/Gendev-Worshipme-Full/releases/tag/windows-preview) |
-| **Semua Rilis & Kode Sumber** | `.zip` / `.tar.gz` | Arsip lengkap seluruh versi rilis di GitHub | [Buka GitHub Releases](https://github.com/gendevgen/Gendev-Worshipme-Full/releases) |
+| **GENDEV WORSHIPME Installer (x64)** | `.exe` (NSIS Setup) | Installer Windows 10/11 64-bit *(Direkomendasikan)* | [Unduh Installer (.exe)](https://github.com/gendevgen/Remix-Gendev-Worshipme/releases/latest/download/GENDEV-WORSHIPME_1.0.0_x64-release-setup.exe) |
+| **GENDEV WORSHIPME Portable Release** | `.exe` (Standalone) | Berjalan langsung tanpa proses instalasi penuh | [Unduh Portable (.exe)](https://github.com/gendevgen/Remix-Gendev-Worshipme/releases/latest/download/gendev-worshipme-release.exe) |
+| **GENDEV WORSHIPME Debug Build** | `.exe` (DevTools) | Versi diagnostik dengan panel inspeksi teknis | [Unduh Debug (.exe)](https://github.com/gendevgen/Remix-Gendev-Worshipme/releases/latest/download/gendev-worshipme-debug.exe) |
+| **Rilis Windows Preview** | Halaman Rilis | Daftar seluruh artefak build Windows terbaru | [Buka Windows Preview](https://github.com/gendevgen/Remix-Gendev-Worshipme/releases/tag/windows-preview) |
+| **Semua Rilis & Kode Sumber** | `.zip` / `.tar.gz` | Arsip lengkap seluruh versi rilis di GitHub | [Buka GitHub Releases](https://github.com/gendevgen/Remix-Gendev-Worshipme/releases) |
 
 ---
 
@@ -327,8 +327,8 @@ Sebagai peta jalan pengembangan (*product roadmap*) jangka menengah hingga panja
 
 ### Instalasi & Menjalankan Server Lokal
 ```bash
-git clone https://github.com/gendevgen/Gendev-Worshipme-Full.git
-cd Gendev-Worshipme-Full
+git clone https://github.com/gendevgen/Remix-Gendev-Worshipme.git
+cd Remix-Gendev-Worshipme
 npm install
 cp .env.example .env
 ```
