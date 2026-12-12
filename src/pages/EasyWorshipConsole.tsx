@@ -3042,8 +3042,8 @@ export function EasyWorshipConsole() {
         >
           {/* Playlist Header */}
           <div className="px-3.5 pt-3 pb-2.5 border-b border-violet-400/15 space-y-2.5 shrink-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+              <div className="flex items-center gap-1.5 min-w-0 shrink-0">
                 <button
                   type="button"
                   draggable
@@ -3066,25 +3066,16 @@ export function EasyWorshipConsole() {
                 <span className="font-display font-bold text-sm text-white whitespace-nowrap">
                   Playlist
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#1C153A] border border-violet-400/25 text-[11px] font-mono font-semibold text-violet-200 tabular-nums">
+                <span className="px-2 py-0.5 rounded-full bg-[#1C153A] border border-violet-400/25 text-[11px] font-mono font-semibold text-violet-200 tabular-nums shrink-0">
                   {playlist.length > 0 ? `${activePlaylistIdx + 1}/${playlist.length}` : '0/0'}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setDocImportOpen(true)}
-                  className="h-7 px-2 rounded-lg border border-violet-400/35 bg-gradient-to-r from-violet-600/30 to-fuchsia-600/25 text-violet-100 hover:text-white hover:border-violet-300/60 hover:from-violet-600/45 hover:to-fuchsia-600/40 inline-flex items-center gap-1 text-[11px] font-semibold transition-all cursor-pointer"
-                  title="Import PDF, PowerPoint (PPTX), Word (DOCX/DOC), TXT/MD atau Gambar langsung menjadi Slide Proyektor"
-                >
-                  <FileUp className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Import Dok</span>
-                </button>
+              <div className="flex items-center gap-1 shrink-0 ml-auto">
                 <button
                   type="button"
                   onClick={() => setScheduleDrawerOpen((v) => !v)}
-                  className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors ${
+                  className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors shrink-0 ${
                     scheduleDrawerOpen
                       ? 'bg-violet-600/40 border-violet-400/60 text-white'
                       : 'border-violet-400/20 bg-[#171132]/80 text-violet-200/80 hover:text-white hover:border-violet-400/45'
@@ -3096,7 +3087,7 @@ export function EasyWorshipConsole() {
                 <button
                   type="button"
                   onClick={() => void handleSaveScheduleToService()}
-                  className="h-7 w-7 rounded-lg border border-violet-400/20 bg-[#171132]/80 text-violet-200/80 hover:text-white hover:border-violet-400/45 inline-flex items-center justify-center transition-colors"
+                  className="h-7 w-7 rounded-lg border border-violet-400/20 bg-[#171132]/80 text-violet-200/80 hover:text-white hover:border-violet-400/45 inline-flex items-center justify-center transition-colors shrink-0"
                   title="Simpan Playlist ke Jadwal Ibadah"
                 >
                   <Save className="h-3.5 w-3.5" />
@@ -3108,7 +3099,7 @@ export function EasyWorshipConsole() {
                       void setPlaylistAndSync([]);
                       notify('Playlist dibersihkan.');
                     }}
-                    className="h-7 w-7 rounded-lg border border-violet-400/20 bg-[#171132]/80 text-violet-300/70 hover:text-rose-300 hover:border-rose-400/50 inline-flex items-center justify-center transition-colors"
+                    className="h-7 w-7 rounded-lg border border-violet-400/20 bg-[#171132]/80 text-violet-300/70 hover:text-rose-300 hover:border-rose-400/50 inline-flex items-center justify-center transition-colors shrink-0"
                     title="Kosongkan Playlist"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -3190,8 +3181,8 @@ export function EasyWorshipConsole() {
               </div>
             )}
 
-            {/* Playlist Search Input */}
-            <div className="flex items-center gap-2">
+            {/* Playlist Search Input + Import Dok Action */}
+            <div className="flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
                 <Search className="h-3.5 w-3.5 text-violet-300/65 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
@@ -3211,6 +3202,16 @@ export function EasyWorshipConsole() {
                   </button>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => setDocImportOpen(true)}
+                className="h-9 px-2.5 rounded-full border border-violet-400/35 bg-gradient-to-r from-violet-600/35 to-fuchsia-600/30 text-violet-100 hover:text-white hover:border-violet-300/65 hover:from-violet-600/50 hover:to-fuchsia-600/45 inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer"
+                title="Import PDF, PowerPoint (PPTX), Word (DOCX/DOC), TXT/MD atau Gambar langsung menjadi Slide Proyektor"
+              >
+                <FileUp className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden xl:inline">Import Dok</span>
+                <span className="hidden sm:inline xl:hidden">Import</span>
+              </button>
             </div>
           </div>
 

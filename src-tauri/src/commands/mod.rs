@@ -1308,7 +1308,7 @@ fn build_browser_google_login_html(firebase_config_json: &str, state: &str, port
 
     async function triggerLogin(usePopupFirst) {{
       btn.disabled = true;
-      setStatus('Membuka halaman pemilihan akun Google...');
+      setStatus('Membuka jendela pemilihan akun Google...');
       try {{
         if (usePopupFirst) {{
           const res = await signInWithPopup(auth, provider);
@@ -1326,6 +1326,17 @@ fn build_browser_google_login_html(firebase_config_json: &str, state: &str, port
           return;
         }}
         btn.disabled = false;
+        if (code === 'auth/unauthorized-domain') {{
+          setStatus(
+            'Domain "localhost" belum terdaftar di Firebase Auth. Buka Firebase Console → Authentication → Settings → Authorized domains, lalu klik "Add domain" dan tambahkan: localhost',
+            'err'
+          );
+          return;
+        }}
+        if (code === 'auth/popup-closed-by-user') {{
+          setStatus('Jendela pemilihan akun Google ditutup sebelum selesai. Klik tombol di atas untuk mencoba lagi.', 'err');
+          return;
+        }}
         setStatus('Login dibatalkan atau gagal: ' + (err?.message || code || 'Silakan klik tombol di atas untuk mencoba lagi.'), 'err');
       }}
     }}
@@ -1340,16 +1351,19 @@ fn build_browser_google_login_html(firebase_config_json: &str, state: &str, port
           await completeSession(redir.user, cred?.accessToken || null);
           return;
         }}
-        const alreadyStarted = sessionStorage.getItem('gw_oauth_started_' + STATE);
-        if (!alreadyStarted) {{
-          await triggerLogin(false);
-        }} else {{
-          btn.disabled = false;
-          setStatus('Klik tombol "Lanjutkan Masuk dengan Google" di atas untuk memilih akun Google Anda.');
-        }}
+        btn.disabled = false;
+        setStatus('Klik tombol "Lanjutkan Masuk dengan Google" di atas untuk memilih akun Google Anda.');
       }} catch (err) {{
         btn.disabled = false;
-        setStatus('Gagal menyelesaikan login: ' + (err?.message || 'Coba klik tombol di atas.'), 'err');
+        const code = err?.code || '';
+        if (code === 'auth/unauthorized-domain') {{
+          setStatus(
+            'Domain "localhost" belum terdaftar di Firebase Auth. Tambahkan "localhost" di Firebase Console → Authentication → Settings → Authorized domains.',
+            'err'
+          );
+          return;
+        }}
+        setStatus('Siap masuk. Klik tombol "Lanjutkan Masuk dengan Google" di atas untuk memilih akun Google Anda.');
       }}
     }})();
   </script>
