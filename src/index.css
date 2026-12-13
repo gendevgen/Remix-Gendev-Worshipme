@@ -246,6 +246,87 @@
   100% { opacity: 1; transform: none; }
 }
 
+/* Engine 2.0 Text Animations (17 Entrance + 6 Exit) */
+@keyframes ewFadeDown2 {
+  0% { opacity: 0; transform: translate3d(0, calc(var(--ew-anim-dist, 36px) * -1), 0); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ewSlideLeft2 {
+  0% { opacity: 0; transform: translate3d(var(--ew-anim-dist, 48px), 0, 0); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ewSlideRight2 {
+  0% { opacity: 0; transform: translate3d(calc(var(--ew-anim-dist, 48px) * -1), 0, 0); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ewMaskReveal2 {
+  0% { opacity: 0.08; clip-path: inset(100% 0 0 0); transform: translate3d(0, var(--ew-anim-dist, 32px), 0); }
+  100% { opacity: 1; clip-path: inset(0% 0 0 0); transform: none; }
+}
+@keyframes ewClipReveal2 {
+  0% { opacity: 0.06; clip-path: inset(0 50% 0 50%); transform: scale(var(--ew-anim-scale, 0.94)); }
+  100% { opacity: 1; clip-path: inset(0 0% 0 0%); transform: none; }
+}
+@keyframes ewCharStagger2 {
+  0% { opacity: 0; transform: translate3d(0, calc(var(--ew-anim-dist, 28px) * 0.7), 0) scale(var(--ew-anim-scale, 0.9)); filter: blur(calc(var(--ew-anim-blur, 4px) * 0.6)); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes ewWordStagger2 {
+  0% { opacity: 0; transform: translate3d(0, var(--ew-anim-dist, 32px), 0) scale(var(--ew-anim-scale, 0.92)); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ewScaleReveal2 {
+  0% { opacity: 0; transform: scale(var(--ew-anim-scale, 0.84)); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ewDepthReveal2 {
+  0% { opacity: 0; transform: perspective(950px) translate3d(0, calc(var(--ew-anim-dist, 36px) * 0.5), -140px) rotateX(14deg) scale(var(--ew-anim-scale, 0.88)); filter: blur(calc(var(--ew-anim-blur, 6px) * 0.5)); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes ewHighlightSweep2 {
+  0% { opacity: 0.08; clip-path: inset(0 100% 0 0); filter: brightness(1.55); transform: translate3d(-14px, 0, 0); }
+  65% { opacity: 1; clip-path: inset(0 0% 0 0); filter: brightness(1.22); }
+  100% { opacity: 1; clip-path: inset(0 0% 0 0); filter: none; transform: none; }
+}
+@keyframes ewSmoothWipe2 {
+  0% { opacity: 0.1; clip-path: inset(0 100% 0 0); }
+  100% { opacity: 1; clip-path: inset(0 0% 0 0); }
+}
+@keyframes ewCinematicReveal2 {
+  0% { opacity: 0; letter-spacing: 0.16em; filter: blur(var(--ew-anim-blur, 8px)); transform: translate3d(0, calc(var(--ew-anim-dist, 24px) * 0.5), 0) scale(1.06); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+@keyframes ewProgressiveHighlightIn {
+  0% { opacity: 0.35; transform: scale(0.97); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* Exit Animations */
+@keyframes ewExitFadeOut {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes ewExitFadeDown {
+  0% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translate3d(0, 28px, 0); }
+}
+@keyframes ewExitSlideLeft {
+  0% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translate3d(-44px, 0, 0); }
+}
+@keyframes ewExitSlideRight {
+  0% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translate3d(44px, 0, 0); }
+}
+@keyframes ewExitBlurOut {
+  0% { opacity: 1; filter: none; transform: none; }
+  100% { opacity: 0; filter: blur(10px); transform: scale(1.04); }
+}
+@keyframes ewExitScaleOut {
+  0% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scale(0.86); }
+}
+
 .gw-hd-text {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -255,8 +336,9 @@
 }
 
 .ew-anim-inner,
-.ew-word-cascade {
-  will-change: transform, opacity, clip-path;
+.ew-word-cascade,
+.ew-char-cascade {
+  will-change: transform, opacity, clip-path, filter;
   backface-visibility: hidden;
 }
 
@@ -278,49 +360,109 @@
 }
 
 .ew-transition-fade {
-  animation: ewFadeIn var(--ew-anim-ms, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewFadeIn var(--ew-anim-ms, 340ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-transition-slide {
-  animation: ewSlideIn var(--ew-anim-ms, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewSlideIn var(--ew-anim-ms, 420ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-transition-zoom {
-  animation: ewZoomIn var(--ew-anim-ms, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewZoomIn var(--ew-anim-ms, 420ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-fade {
+  animation: ewFadeIn var(--ew-anim-ms, 460ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-fade_up {
-  animation: ewFadeUp var(--ew-anim-ms, 560ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewFadeUp var(--ew-anim-ms, 560ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-fade_down {
+  animation: ewFadeDown2 var(--ew-anim-ms, 540ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-slide_left {
+  animation: ewSlideLeft2 var(--ew-anim-ms, 540ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-slide_right {
+  animation: ewSlideRight2 var(--ew-anim-ms, 540ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-mask_reveal {
+  animation: ewMaskReveal2 var(--ew-anim-ms, 580ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-clip_reveal {
+  animation: ewClipReveal2 var(--ew-anim-ms, 600ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-char_stagger {
+  animation: ewCharStagger2 var(--ew-anim-ms, 500ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-word_stagger {
+  animation: ewWordStagger2 var(--ew-anim-ms, 520ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-scale_reveal {
+  animation: ewScaleReveal2 var(--ew-anim-ms, 540ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-depth_reveal {
+  animation: ewDepthReveal2 var(--ew-anim-ms, 660ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-highlight_sweep {
+  animation: ewHighlightSweep2 var(--ew-anim-ms, 640ms) var(--ew-anim-ease, cubic-bezier(0.25, 1, 0.5, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-smooth_wipe {
+  animation: ewSmoothWipe2 var(--ew-anim-ms, 620ms) var(--ew-anim-ease, cubic-bezier(0.25, 1, 0.5, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-cinematic_reveal {
+  animation: ewCinematicReveal2 var(--ew-anim-ms, 760ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
+}
+.ew-anim-progressive_highlight {
+  animation: ewProgressiveHighlightIn var(--ew-anim-ms, 420ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.ew-exit-fade_out {
+  animation: ewExitFadeOut var(--ew-exit-ms, 280ms) ease-out both;
+}
+.ew-exit-fade_down {
+  animation: ewExitFadeDown var(--ew-exit-ms, 280ms) ease-out both;
+}
+.ew-exit-slide_left {
+  animation: ewExitSlideLeft var(--ew-exit-ms, 280ms) ease-out both;
+}
+.ew-exit-slide_right {
+  animation: ewExitSlideRight var(--ew-exit-ms, 280ms) ease-out both;
+}
+.ew-exit-blur_out {
+  animation: ewExitBlurOut var(--ew-exit-ms, 300ms) ease-out both;
+}
+.ew-exit-scale_out {
+  animation: ewExitScaleOut var(--ew-exit-ms, 280ms) ease-out both;
 }
 .ew-anim-zoom_punch {
-  animation: ewZoomPunch var(--ew-anim-ms, 540ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewZoomPunch var(--ew-anim-ms, 540ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-motion_lyric {
-  animation: ewMotionLyricIn var(--ew-anim-ms, 580ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewMotionLyricIn var(--ew-anim-ms, 580ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-blur_reveal {
-  animation: ewBlurReveal var(--ew-anim-ms, 580ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewBlurReveal var(--ew-anim-ms, 580ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-slide_stagger {
-  animation: ewSlideStagger var(--ew-anim-ms, 520ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewSlideStagger var(--ew-anim-ms, 520ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-glow_expand {
-  animation: ewGlowExpand var(--ew-anim-ms, 620ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewGlowExpand var(--ew-anim-ms, 620ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-typewriter_wipe {
-  animation: ewTypewriterWipe var(--ew-anim-ms, 680ms) cubic-bezier(0.25, 1, 0.5, 1) both;
+  animation: ewTypewriterWipe var(--ew-anim-ms, 680ms) var(--ew-anim-ease, cubic-bezier(0.25, 1, 0.5, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-rise_rotate {
-  animation: ewRiseRotate var(--ew-anim-ms, 620ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewRiseRotate var(--ew-anim-ms, 620ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-letter_expand {
-  animation: ewLetterExpand var(--ew-anim-ms, 620ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewLetterExpand var(--ew-anim-ms, 620ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-elastic_pop {
-  animation: ewElasticPop var(--ew-anim-ms, 600ms) cubic-bezier(0.34, 1.35, 0.64, 1) both;
+  animation: ewElasticPop var(--ew-anim-ms, 600ms) cubic-bezier(0.34, 1.35, 0.64, 1) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-drop_curtain {
-  animation: ewDropCurtain var(--ew-anim-ms, 620ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewDropCurtain var(--ew-anim-ms, 620ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-split_converge {
-  animation: ewSplitConvergeLeft var(--ew-anim-ms, 560ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewSplitConvergeLeft var(--ew-anim-ms, 560ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-split_converge:nth-of-type(even),
 .ew-anim-line-wrap:nth-of-type(even) .ew-anim-split_converge,
@@ -328,40 +470,40 @@
   animation-name: ewSplitConvergeRight !important;
 }
 .ew-anim-clip_reveal_up {
-  animation: ewClipRevealUp var(--ew-anim-ms, 580ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewClipRevealUp var(--ew-anim-ms, 580ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-clip_center_open {
-  animation: ewClipCenterOpen var(--ew-anim-ms, 640ms) cubic-bezier(0.25, 1, 0.5, 1) both;
+  animation: ewClipCenterOpen var(--ew-anim-ms, 640ms) var(--ew-anim-ease, cubic-bezier(0.25, 1, 0.5, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-skew_snap_in {
-  animation: ewSkewSnapIn var(--ew-anim-ms, 560ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewSkewSnapIn var(--ew-anim-ms, 560ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-staircase_cascade {
-  animation: ewStaircaseCascade var(--ew-anim-ms, 560ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewStaircaseCascade var(--ew-anim-ms, 560ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-flip_horizon {
-  animation: ewFlipHorizon var(--ew-anim-ms, 640ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewFlipHorizon var(--ew-anim-ms, 640ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-swing_door {
-  animation: ewSwingDoor var(--ew-anim-ms, 660ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewSwingDoor var(--ew-anim-ms, 660ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-squeeze_lock {
-  animation: ewSqueezeLock var(--ew-anim-ms, 560ms) cubic-bezier(0.34, 1.3, 0.64, 1) both;
+  animation: ewSqueezeLock var(--ew-anim-ms, 560ms) cubic-bezier(0.34, 1.3, 0.64, 1) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-drift_settle_down {
-  animation: ewDriftSettleDown var(--ew-anim-ms, 580ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewDriftSettleDown var(--ew-anim-ms, 580ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-diagonal_glide {
-  animation: ewDiagonalGlide var(--ew-anim-ms, 560ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewDiagonalGlide var(--ew-anim-ms, 560ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-scale_anchor_left {
-  animation: ewScaleAnchorLeft var(--ew-anim-ms, 580ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ewScaleAnchorLeft var(--ew-anim-ms, 580ms) var(--ew-anim-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-broadcast_push {
-  animation: ewBroadcastPush var(--ew-anim-ms, 620ms) cubic-bezier(0.25, 1, 0.5, 1) both;
+  animation: ewBroadcastPush var(--ew-anim-ms, 620ms) var(--ew-anim-ease, cubic-bezier(0.25, 1, 0.5, 1)) var(--ew-anim-delay, 0ms) both;
 }
 .ew-anim-accordion_unfold {
-  animation: ewAccordionUnfold var(--ew-anim-ms, 600ms) cubic-bezier(0.34, 1.28, 0.64, 1) both;
+  animation: ewAccordionUnfold var(--ew-anim-ms, 600ms) cubic-bezier(0.34, 1.28, 0.64, 1) var(--ew-anim-delay, 0ms) both;
 }
 
 .ew-motion-rays {

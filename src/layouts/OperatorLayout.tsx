@@ -576,7 +576,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => triggerConsoleAction('toggle_typo')}
-              title="Tampilkan / Sembunyikan Pengaturan Gaya Teks & Font"
+              title="Gaya Teks Sementara (Preview & Live saja, tidak mengubah default tema)"
               aria-label="Pengaturan Gaya Teks dan Font"
               aria-pressed={consoleFlags.typoOpen}
               className={`inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70 ${

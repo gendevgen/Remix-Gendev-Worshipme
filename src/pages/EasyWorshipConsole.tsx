@@ -322,6 +322,7 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
             fallbackBackgroundType={t.backgroundType}
             fallbackBackgroundUrl={t.backgroundUrl}
             fallbackMotionPreset={t.motionPreset}
+            fallbackMotionConfig={t.motionConfig}
             fallbackCustomMotionPalette={t.customMotionPalette}
             fallbackBackgroundColor={t.backgroundColor}
             typography={t.typography}
@@ -536,6 +537,10 @@ export function EasyWorshipConsole() {
     applyThemeToPlaylistItem,
     buildSongPlaylistItem,
     updateGlobalTypography,
+    hasTemporaryTypographyOverride,
+    updateTemporaryTypography,
+    resetTemporaryTypography,
+    clearTemporaryTypographyFlag,
     updateBibleTypography,
     bibleThemes,
     openSettingsSection,
@@ -1635,6 +1640,7 @@ export function EasyWorshipConsole() {
       autoFitFullScreen: themeScalingMode === 'fill',
     };
     if (target === 'preview') {
+      clearTemporaryTypographyFlag();
       const mergedTyp: TypographyConfig = resolvedThemeTyp;
       if (previewState.item) {
         const updated = applyThemeToPlaylistItem(previewState.item, t, {
@@ -1657,6 +1663,7 @@ export function EasyWorshipConsole() {
       notify(`Tema "${t.name}" diterapkan ke Preview.`);
       setPreviewAnimNonce((n) => n + 1);
     } else if (target === 'live') {
+      clearTemporaryTypographyFlag();
       if (safeLiveGuardActive) {
         const mergedTyp: TypographyConfig = resolvedThemeTyp;
         if (previewState.item) {
@@ -2392,9 +2399,9 @@ export function EasyWorshipConsole() {
     }
   }, [previewState.slideIndex, previewState.item?.id]);
 
-  // Unified typography updater (updates Settings default, Preview, Playlist, Editor, and Live via store)
+  // Temporary Preview & Live typography updater ONLY for the Gaya Teks bar (never alters default theme/settings/playlist)
   const updateTypography = (patch: Partial<TypographyConfig>) => {
-    void updateGlobalTypography(patch, { syncLive: syncFontToLive });
+    updateTemporaryTypography(patch, { syncLive: syncFontToLive });
   };
 
   const adjustFontSize = (delta: number) => {
@@ -2411,12 +2418,12 @@ export function EasyWorshipConsole() {
     });
   };
 
-  // --- Reflow Display Mode across Preview, ALL songs in Schedule, Settings, and Live so every theme supports all 5 modes ---
+  // --- Temporary Display Mode reflow for current Preview (& Live if Sync Live) ONLY ---
   const handleChangeDisplayMode = (mode: LyricsDisplayMode) => {
-    void updateGlobalTypography({ displayMode: mode }, { syncLive: syncFontToLive });
+    updateTemporaryTypography({ displayMode: mode }, { syncLive: syncFontToLive });
   };
 
-  // --- Free Google AI: 1-Click Auto-Style & Matching Backdrop ---
+  // --- Free Google AI: 1-Click Auto-Style & Matching Backdrop (Temporary Preview/Live only, does not alter default theme) ---
   const handleAiAutoStyle = async () => {
     const currentItem = previewState.item;
     if (!currentItem) {
@@ -2442,7 +2449,7 @@ export function EasyWorshipConsole() {
         manualFontSize: lockedSize,
         lockFontSize: true,
       };
-      await updateGlobalTypography(nextTyp, { syncLive: false });
+      updateTemporaryTypography(nextTyp, { syncLive: false });
       setPreviewState((prev) =>
         prev.item
           ? {
@@ -2467,7 +2474,7 @@ export function EasyWorshipConsole() {
             }
           : prev
       );
-      if (syncFontToLive && liveState.item?.id === currentItem.id) {
+      if (syncFontToLive && !liveState.isLiveLocked && liveState.item?.id === currentItem.id) {
         if (safeLiveGuardActive) {
           markSafeLivePendingChange('AI Desain Slide');
         } else {
@@ -3801,6 +3808,7 @@ export function EasyWorshipConsole() {
                       fallbackBackgroundUrl={previewState.item?.backgroundUrl}
                       fallbackBackgroundType={previewState.item?.backgroundType}
                       fallbackMotionPreset={previewState.item?.motionPreset}
+                      fallbackMotionConfig={previewState.item?.motionConfig}
                       fallbackCustomMotionPalette={previewState.item?.customMotionPalette}
                       fallbackBackgroundColor={previewState.item?.backgroundColor}
                       typography={previewState.typography}
@@ -4187,6 +4195,7 @@ export function EasyWorshipConsole() {
                       fallbackBackgroundUrl={liveState.item ? liveState.item.backgroundUrl : defaultTheme?.backgroundUrl}
                       fallbackBackgroundType={liveState.item ? liveState.item.backgroundType : defaultTheme?.backgroundType}
                       fallbackMotionPreset={liveState.item ? liveState.item.motionPreset : defaultTheme?.motionPreset}
+                      fallbackMotionConfig={liveState.item ? liveState.item.motionConfig : defaultTheme?.motionConfig}
                       fallbackCustomMotionPalette={
                         liveState.item ? liveState.item.customMotionPalette : defaultTheme?.customMotionPalette
                       }
@@ -4974,10 +4983,24 @@ export function EasyWorshipConsole() {
               <Wand2 className="h-3 w-3" /> {aiStyleBusy ? 'Merapikan...' : 'AI Rapikan'}
             </button>
 
+            {hasTemporaryTypographyOverride && (
+              <button
+                type="button"
+                onClick={() => resetTemporaryTypography({ syncLive: syncFontToLive })}
+                className="h-7 px-2 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                title="Kembalikan Gaya Teks sementara di Preview & Live ke pengaturan default tema"
+              >
+                <RotateCcw className="h-3 w-3" /> Reset Tema
+              </button>
+            )}
+
             {safeLiveGuardActive ? (
               <div className="ml-auto inline-flex items-center gap-2 shrink-0 pl-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10.5px] font-medium text-emerald-200 whitespace-nowrap">
-                  Mode Aman: Preview Saja
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10.5px] font-medium text-emerald-200 whitespace-nowrap"
+                  title="Pengaturan di bar Gaya Teks hanya bersifat sementara untuk Preview & Live saat ini dan tidak mengubah tema tersimpan"
+                >
+                  Sementara · Mode Aman
                 </span>
                 <Button
                   size="sm"
@@ -4989,8 +5012,14 @@ export function EasyWorshipConsole() {
                 </Button>
               </div>
             ) : (
-              <>
-                <label className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-violet-100 cursor-pointer whitespace-nowrap select-none shrink-0 pl-2">
+              <div className="ml-auto inline-flex items-center gap-2 shrink-0 pl-2">
+                <span
+                  className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-md border border-violet-400/25 bg-violet-500/10 text-[10px] font-medium text-violet-200/85 whitespace-nowrap"
+                  title="Pengaturan di bar Gaya Teks hanya berlaku sementara untuk Preview & Live saat ini dan tidak mengubah default tema"
+                >
+                  Sementara
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-violet-100 cursor-pointer whitespace-nowrap select-none shrink-0">
                   <input
                     type="checkbox"
                     checked={syncFontToLive}
@@ -5009,20 +5038,46 @@ export function EasyWorshipConsole() {
                         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
                         return;
                       }
+                      let nextLiveItem =
+                        liveState.item && previewState.item?.id === liveState.item.id
+                          ? previewState.item
+                          : liveState.item;
+                      if (
+                        nextLiveItem &&
+                        nextLiveItem.type === 'song' &&
+                        nextLiveItem.rawLyrics?.trim() &&
+                        (liveState.typography.displayMode !== previewState.typography.displayMode ||
+                          liveState.typography.longTextPolicy !== previewState.typography.longTextPolicy)
+                      ) {
+                        const reflowed = generateSlidesFromLyrics(
+                          nextLiveItem.rawLyrics,
+                          previewState.typography.displayMode,
+                          previewState.typography.longTextPolicy
+                        ).map((sl) => ({
+                          ...sl,
+                          backgroundType: nextLiveItem!.backgroundType,
+                          backgroundUrl: nextLiveItem!.backgroundUrl,
+                          motionPreset: nextLiveItem!.motionPreset,
+                          motionConfig: nextLiveItem!.motionConfig,
+                          customMotionPalette: nextLiveItem!.customMotionPalette,
+                          backgroundColor: nextLiveItem!.backgroundColor,
+                        }));
+                        nextLiveItem = { ...nextLiveItem, slides: reflowed };
+                      }
                       void updateLive({
                         typography: previewState.typography,
-                        item:
-                          liveState.item && previewState.item?.id === liveState.item.id
-                            ? previewState.item
-                            : liveState.item,
+                        item: nextLiveItem,
+                        slideIndex: nextLiveItem
+                          ? Math.min(liveState.slideIndex, Math.max(0, nextLiveItem.slides.length - 1))
+                          : liveState.slideIndex,
                       });
-                      notify('Pengaturan font diterapkan ke Live Proyektor.');
+                      notify('Gaya teks sementara diterapkan ke Live Proyektor (default tema tetap aman).');
                     }}
                   >
                     Terapkan Live
                   </Button>
                 )}
-              </>
+              </div>
             )}
           </div>
         )}
@@ -7022,7 +7077,7 @@ export function EasyWorshipConsole() {
         }}
         editingItem={editingScheduleItem}
         typography={settings.typography}
-        onUpdateTypography={updateTypography}
+        onUpdateTypography={(patch) => void updateGlobalTypography(patch, { syncLive: syncFontToLive })}
         onSave={handleSaveScheduleItemModal}
       />
 
@@ -7544,6 +7599,13 @@ export function EasyWorshipConsole() {
         onOpenAiThemeStudio={() => setAiThemeStudioOpen(true)}
         onSave={async (theme, applyDefault) => {
           await saveTheme(theme, applyDefault);
+        }}
+        onDelete={async (themeId) => {
+          await deleteTheme(themeId);
+          setThemeEditorOpen(false);
+        }}
+        onResetBuiltIn={async (themeId) => {
+          await resetBuiltInTheme(themeId);
         }}
       />
 

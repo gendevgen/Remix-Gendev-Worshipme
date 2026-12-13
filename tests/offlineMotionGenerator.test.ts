@@ -129,11 +129,11 @@ describe('Offline Motion Theme Generator (Zero Glow)', () => {
     ]);
   });
 
-  it('embeds exactly 50 unique, 100% offline built-in worship themes with full JSON portability', () => {
-    expect(BUILT_IN_WORSHIP_THEMES).toHaveLength(50);
+  it('embeds 58 unique, 100% offline built-in worship themes (50 classic + 8 Engine 2.0) with full JSON portability', () => {
+    expect(BUILT_IN_WORSHIP_THEMES).toHaveLength(58);
 
     const uniqueIds = new Set(BUILT_IN_WORSHIP_THEMES.map((t) => t.id));
-    expect(uniqueIds.size).toBe(50);
+    expect(uniqueIds.size).toBe(58);
 
     for (const theme of BUILT_IN_WORSHIP_THEMES) {
       expect(theme.isBuiltIn).toBe(true);
@@ -143,7 +143,7 @@ describe('Offline Motion Theme Generator (Zero Glow)', () => {
     }
 
     const roundTrip = parseImportedThemesJson(exportThemesPackToJson(BUILT_IN_WORSHIP_THEMES));
-    expect(roundTrip).toHaveLength(50);
+    expect(roundTrip).toHaveLength(58);
     expect(roundTrip.map((t) => t.motionPreset || 'none')).toEqual(
       BUILT_IN_WORSHIP_THEMES.map((t) => t.motionPreset || 'none')
     );

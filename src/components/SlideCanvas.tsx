@@ -3,6 +3,7 @@ import type {
   BibleTypographyConfig,
   LogoScreenConfig,
   MotionBackdropPreset,
+  MotionEngineConfig,
   MotionPalette,
   SlideContent,
   TextEntranceAnimation,
@@ -10,6 +11,7 @@ import type {
 } from '@/src/types';
 import { api } from '@/src/services/api';
 import {
+  applyTextTransform,
   computeBibleSlideLayout,
   computeSlideAwareLayout,
   computeTwoLineGroupLayout,
@@ -18,6 +20,12 @@ import {
   resolveFontStack,
   subscribeFontMetricsChange,
 } from '@/src/utils/dynamicLyrics';
+import {
+  MotionCanvasRenderer,
+  isMotionEngine2Preset,
+  resolveMotionEngineConfig,
+} from '@/src/components/MotionCanvasRenderer';
+import { resolveEasingCss } from '@/src/utils/typographyLibrary';
 import { requestLocalMediaBlobUrl } from '@/src/utils/localFolderMedia';
 import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
 import {
@@ -33,10 +41,10 @@ import {
 } from '@/src/utils/mediaSyncChannel';
 import { buildYouTubeEmbedUrl, extractYouTubeVideoId, sendYouTubePlayerCommand } from '@/src/utils/youtube';
 
-const MOTION_PALETTES: Record<
+const MOTION_PALETTES: Partial<Record<
   Exclude<MotionBackdropPreset, 'none'>,
   { base: string; glow1: string; glow2: string; ray: string; accent: string }
-> = {
+>> = {
   paint_crimson: {
     base: 'radial-gradient(ellipse at 50% 48%, #260622 0%, #150318 58%, #0a010d 100%)',
     glow1: 'radial-gradient(circle at 14% 84%, rgba(225, 29, 72, 0.72), transparent 46%)',
@@ -1019,6 +1027,7 @@ interface SlideCanvasProps {
   fallbackBackgroundUrl?: string;
   fallbackBackgroundType?: 'image' | 'video' | 'color' | 'motion';
   fallbackMotionPreset?: MotionBackdropPreset;
+  fallbackMotionConfig?: Partial<MotionEngineConfig>;
   fallbackCustomMotionPalette?: MotionPalette;
   fallbackBackgroundColor?: string;
   typography: TypographyConfig;
@@ -1026,6 +1035,7 @@ interface SlideCanvasProps {
   logoConfig?: LogoScreenConfig;
   animationNonce?: number;
   animateBackdrop?: boolean;
+  motionPaused?: boolean;
   thumbnailMode?: boolean;
   lowSpecMode?: boolean;
   isBlackScreen?: boolean;
@@ -1057,6 +1067,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   fallbackBackgroundUrl,
   fallbackBackgroundType = 'image',
   fallbackMotionPreset = 'none',
+  fallbackMotionConfig,
   fallbackCustomMotionPalette,
   fallbackBackgroundColor,
   typography,
@@ -1064,6 +1075,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   logoConfig,
   animationNonce = 0,
   animateBackdrop,
+  motionPaused = false,
   thumbnailMode = false,
   lowSpecMode = false,
   isBlackScreen = false,
@@ -1564,7 +1576,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     ytUseStandardDomain,
   ]);
 
-  const applyCase = (val: string) => (typography.uppercaseLyrics ? val.toUpperCase() : val);
+  const applyCase = (val: string) => applyTextTransform(val, typography);
 
   const isRosterSlide = useMemo(() => looksLikeRosterSlide(slide), [slide]);
   const isPrayerOrStructuredSlide = useMemo(
@@ -1635,11 +1647,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       return progressivePair.activeLine;
     }
     return applyCase(slide.text || '');
-  }, [slide, isTwoWordsProgressive, twoWordsData.activeLines, isProgressiveDualLine, progressivePair.activeLine, typography.uppercaseLyrics]);
+  }, [slide, isTwoWordsProgressive, twoWordsData.activeLines, isProgressiveDualLine, progressivePair.activeLine, typography.uppercaseLyrics, typography.textTransform]);
 
   const isFillMode =
-    typography.textScalingMode === 'fill' || Boolean(typography.autoFitFullScreen);
-  const isConsistentMode = typography.textScalingMode === 'consistent';
+    typography.autoFitMode === 'fit_screen' ||
+    typography.autoFitMode === 'fit_width' ||
+    typography.autoFitMode === 'fit_height' ||
+    typography.textScalingMode === 'fill' ||
+    Boolean(typography.autoFitFullScreen);
+  const isConsistentMode =
+    typography.textScalingMode === 'consistent' || typography.autoFitMode === 'fit_stanza';
 
   const lockedSizeTarget = isFillMode
     ? null
@@ -1807,9 +1824,15 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     );
   }
 
-  const textShadowStyle = typography.textShadow
+  const glowIntensity = typography.textGlow ? Math.max(0.1, Math.min(1, typography.textGlowIntensity ?? 0.45)) : 0;
+  const glowColorHex = typography.textGlowColor || typography.accentColor || '#A78BFA';
+  const textGlowLayer = typography.textGlow
+    ? `0 0 ${Math.max(6, Math.round(28 * glowIntensity * effectiveScale))}px ${glowColorHex}, 0 0 ${Math.max(12, Math.round(56 * glowIntensity * effectiveScale))}px ${glowColorHex}`
+    : '';
+  const baseDropShadow = typography.textShadow
     ? `0 ${Math.max(1, Math.round(5 * effectiveScale))}px ${Math.max(4, Math.round(24 * effectiveScale))}px rgba(0,0,0,0.95), 0 ${Math.max(1, Math.round(2 * effectiveScale))}px ${Math.max(2, Math.round(8 * effectiveScale))}px rgba(0,0,0,0.88)`
-    : 'none';
+    : '';
+  const textShadowStyle = [textGlowLayer, baseDropShadow].filter(Boolean).join(', ') || 'none';
   const previewShadowStyle = typography.textShadow
     ? `0 ${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(3, Math.round(16 * effectiveScale))}px rgba(0,0,0,0.88)`
     : 'none';
@@ -1830,6 +1853,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     fontSynthesis: 'none',
   };
 
+  const animDelayMs = Math.max(0, Math.min(1200, Math.round(typography.textAnimationDelayMs ?? 0)));
+  const animIntensity = Math.max(0.25, Math.min(2.0, typography.textAnimationIntensity ?? 1));
+  const animDistPx = Math.max(8, Math.round((typography.textAnimationDistancePx ?? 36) * animIntensity * effectiveScale));
+  const animBlurPx = Math.max(0, Number(((typography.textAnimationBlurPx ?? 8) * animIntensity * Math.max(0.35, effectiveScale)).toFixed(1)));
+  const animScaleVal = Math.max(0.5, Math.min(1.35, typography.textAnimationScale ?? 0.92));
+  const animEaseCss = resolveEasingCss(typography.textAnimationEasing);
+
   return (
     <div
       ref={canvasRef}
@@ -1848,6 +1878,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             fallbackBackgroundColor ||
             '#070910',
         ['--ew-anim-ms' as string]: `${animDurationMs}ms`,
+        ['--ew-anim-delay' as string]: `${animDelayMs}ms`,
+        ['--ew-anim-ease' as string]: animEaseCss,
+        ['--ew-anim-dist' as string]: `${animDistPx}px`,
+        ['--ew-anim-blur' as string]: `${animBlurPx}px`,
+        ['--ew-anim-scale' as string]: `${animScaleVal}`,
       }}
       aria-label={isYoutubeLive ? 'Live YouTube Video Output' : undefined}
     >
@@ -1901,11 +1936,26 @@ export const SlideCanvas = React.memo(function SlideCanvas({
         )
       ) : bgType === 'motion' && (rawMotionPreset !== 'none' || Boolean(slide?.customMotionPalette || fallbackCustomMotionPalette)) ? (
         (() => {
+          if (isMotionEngine2Preset(rawMotionPreset)) {
+            const resolvedMotionCfg = resolveMotionEngineConfig(
+              rawMotionPreset,
+              slide?.motionConfig || fallbackMotionConfig
+            );
+            return (
+              <MotionCanvasRenderer
+                preset={rawMotionPreset}
+                config={resolvedMotionCfg}
+                paused={motionPaused || animateBackdrop === false || thumbnailMode}
+                lowSpecMode={lowSpecMode || docLowSpec || typography.performanceMode === 'low'}
+                thumbnailMode={thumbnailMode}
+              />
+            );
+          }
           const customPalette = slide?.customMotionPalette || fallbackCustomMotionPalette;
           const pal =
             customPalette ||
             (rawMotionPreset !== 'none' ? MOTION_PALETTES[rawMotionPreset] : undefined) ||
-            MOTION_PALETTES.fire_rays;
+            MOTION_PALETTES.fire_rays!;
           return (
             <div className="absolute inset-0 overflow-hidden" style={{ background: pal.base }}>
               <div
@@ -2358,15 +2408,34 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               return 'normal';
             };
 
+            const staggerStepMs = Math.max(12, Math.min(220, Math.round(typography.textAnimationStaggerMs ?? 55)));
             const renderLineWordsForAnim = (node: React.ReactNode, lineText: string, baseDelayMs: number) => {
-              // For staircase_cascade or split_converge on a single-line block, stagger words horizontally so motion is unmistakably kinetic!
+              if (typeof node !== 'string') return node;
+              if (activeAnimType === 'char_stagger') {
+                const chars = Array.from(lineText);
+                const charStep = Math.max(10, Math.min(80, Math.round(staggerStepMs * 0.48)));
+                return chars.map((ch, cIdx) => (
+                  <span
+                    key={cIdx}
+                    className={`ew-char-cascade inline-block ${transitionClass}`}
+                    style={{
+                      animationDuration: `${animDurationMs}ms`,
+                      animationDelay: `${animDelayMs + baseDelayMs + Math.min(cIdx, 48) * charStep}ms`,
+                      whiteSpace: ch === ' ' ? 'pre' : undefined,
+                    }}
+                  >
+                    {ch === ' ' ? '\u00A0' : ch}
+                  </span>
+                ));
+              }
               if (
-                typeof node === 'string' &&
-                (activeAnimType === 'staircase_cascade' || activeAnimType === 'split_converge') &&
+                (activeAnimType === 'word_stagger' ||
+                  activeAnimType === 'staircase_cascade' ||
+                  activeAnimType === 'split_converge') &&
                 lineText.trim().split(/\s+/).length >= 2
               ) {
                 const words = lineText.trim().split(/\s+/);
-                if (words.length <= 8) {
+                if (words.length <= 16) {
                   return words.map((w, wIdx) => (
                     <span
                       key={wIdx}
@@ -2375,7 +2444,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       }`}
                       style={{
                         animationDuration: `${animDurationMs}ms`,
-                        animationDelay: `${baseDelayMs + wIdx * 75}ms`,
+                        animationDelay: `${animDelayMs + baseDelayMs + wIdx * staggerStepMs}ms`,
                         marginRight: wIdx < words.length - 1 ? '0.28em' : undefined,
                       }}
                     >
@@ -2824,8 +2893,18 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               maxWidth: `${resolvedMaxWidthPct}%`,
               marginLeft: textAlign === 'left' ? 0 : 'auto',
               marginRight: textAlign === 'right' ? 0 : 'auto',
+              opacity:
+                typeof typography.textOpacity === 'number' && Number.isFinite(typography.textOpacity)
+                  ? Math.max(0.1, Math.min(1, typography.textOpacity))
+                  : 1,
+              transform:
+                typography.offsetX || typography.offsetY
+                  ? `translate(${typography.offsetX || 0}%, ${typography.offsetY || 0}%)`
+                  : undefined,
               rowGap:
-                effect === 'strip_bars'
+                typography.lineSpacingPx && typography.lineSpacingPx > 0
+                  ? `${Math.max(1, Math.round((8 + typography.lineSpacingPx) * effectiveScale))}px`
+                  : effect === 'strip_bars'
                   ? `${Math.max(2, Math.round(12 * effectiveScale))}px`
                   : effect === 'blockbuster_clean_stack' ||
                     motionStyle === 'poster_hero_stack' ||
@@ -3001,9 +3080,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const isWordCascade =
                 typeof styledContent === 'string' &&
                 !gradientCss &&
-                (activeAnimType === 'staircase_cascade' || activeAnimType === 'split_converge') &&
-                totalLines === 1 &&
-                formattedLine.trim().split(/\s+/).length >= 2;
+                (activeAnimType === 'char_stagger' ||
+                  activeAnimType === 'word_stagger' ||
+                  ((activeAnimType === 'staircase_cascade' || activeAnimType === 'split_converge') &&
+                    totalLines === 1 &&
+                    formattedLine.trim().split(/\s+/).length >= 2));
               const showBetweenSwoosh =
                 effect === 'brush_swoosh_underline' && totalLines >= 2 && lineIdx === 0;
               const showEchoGhost =
@@ -3156,11 +3237,102 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const line2MinHeightPx = twoLineGroupLayout
                 ? Math.max(10, Math.round(twoLineGroupLayout.line2SlotHeightPx * effectiveScale))
                 : undefined;
-              const slotGapPx = Math.max(
-                4,
-                Math.round((twoLineGroupLayout ? Math.max(16, twoLineGroupLayout.fontSize * 0.24) : 24) * effectiveScale)
+              const baseGap = twoLineGroupLayout ? Math.max(16, twoLineGroupLayout.fontSize * 0.24) : 24;
+              const extraGap = Math.max(0, typography.lineSpacingPx || 0);
+              const slotGapPx = Math.max(4, Math.round((baseGap + extraGap) * effectiveScale));
+
+              const progStyle = typography.progressiveStyle || 'top_to_bottom';
+              const isBottomToTop = progStyle === 'bottom_to_top';
+              const isHighlightProg = progStyle === 'highlight';
+              const line2AnimClass =
+                progStyle === 'fade'
+                  ? 'ew-anim-fade'
+                  : progStyle === 'mask'
+                  ? 'ew-anim-mask_reveal'
+                  : progStyle === 'slide'
+                  ? 'ew-anim-slide_right'
+                  : progStyle === 'highlight'
+                  ? 'ew-anim-progressive_highlight'
+                  : progStyle === 'bottom_to_top'
+                  ? 'ew-anim-fade_down'
+                  : transitionClass || 'ew-anim-fade_up';
+
+              const line1Slot = (
+                <div
+                  key={`prog-line1-${progressivePair.activeLine}-${effect}-${motionStyle}-${progStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                  className={`w-full flex flex-col justify-end ${alignItemsClass}`}
+                  style={{
+                    minHeight: line1MinHeightPx ? `${line1MinHeightPx}px` : undefined,
+                    marginTop: isBottomToTop ? `${slotGapPx}px` : undefined,
+                  }}
+                >
+                  {line1Items.map((line, i) => {
+                    const kineticRole = resolveProgressiveKineticRole(i, line1Items.length);
+                    const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
+                      line,
+                      i,
+                      line1Items.length,
+                      scaledTwoLinePx,
+                      kineticRole
+                    );
+                    const highlightedStyle: React.CSSProperties = isHighlightProg
+                      ? {
+                          ...lineStyle,
+                          color: typography.textColor,
+                          opacity: 1,
+                        }
+                      : lineStyle;
+                    return renderAnimatedParagraph(
+                      `l1-${i}-${line}`,
+                      formattedLine,
+                      highlightedStyle,
+                      i,
+                      line1Items.length,
+                      'tracking-[-0.01em]',
+                      gradientCss
+                    );
+                  })}
+                </div>
               );
-              const line2AnimClass = transitionClass || 'ew-anim-fade_up';
+
+              const line2Slot = (
+                <div
+                  className={`w-full flex flex-col justify-start ${alignItemsClass}`}
+                  style={{
+                    marginTop: isBottomToTop ? undefined : `${slotGapPx}px`,
+                    minHeight: line2MinHeightPx ? `${line2MinHeightPx}px` : undefined,
+                  }}
+                >
+                  {line2Items.length > 0 && (
+                    <div
+                      key={`prog-line2-${slide.id}-${progressivePair.previewLine}-${progStyle}-${animationNonce}`}
+                      className={`w-full flex flex-col ${alignItemsClass} ${line2AnimClass}`}
+                      style={{ animationDuration: `${animDurationMs}ms` }}
+                    >
+                      {line2Items.map((nextLn, i) => (
+                        <p
+                          key={`l2-${i}-${nextLn}`}
+                          className="whitespace-pre-wrap break-words tracking-[-0.01em]"
+                          style={{
+                            fontFamily: resolveFontStack(typography.fontFamily),
+                            fontWeight: typography.fontWeight,
+                            fontSize: `${scaledTwoLinePx}px`,
+                            lineHeight: twoLineGroupLayout?.lineHeightMultiplier ?? typography.lineHeight ?? 1.18,
+                            letterSpacing: typography.letterSpacingEm ? `${typography.letterSpacingEm}em` : undefined,
+                            color: isHighlightProg ? (typography.accentColor || typography.textColor) : typography.textColor,
+                            opacity: isHighlightProg ? 0.52 : 0.72,
+                            textShadow: textShadowStyle,
+                            ...textStrokeExtras,
+                            ...hdFontCrispCss,
+                          }}
+                        >
+                          {nextLn}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
 
               return (
                 <div
@@ -3177,72 +3349,17 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     style={activeFrameStyle}
                   >
                     {renderDoubleRuleTop()}
-
-                    {/* Baris 1 — stable anchor: never changes size or shifts when Baris 2 appears */}
-                    <div
-                      key={`prog-line1-${progressivePair.activeLine}-${effect}-${motionStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
-                      className={`w-full flex flex-col justify-end ${alignItemsClass}`}
-                      style={{ minHeight: line1MinHeightPx ? `${line1MinHeightPx}px` : undefined }}
-                    >
-                      {line1Items.map((line, i) => {
-                        const kineticRole = resolveProgressiveKineticRole(i, line1Items.length);
-                        const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
-                          line,
-                          i,
-                          line1Items.length,
-                          scaledTwoLinePx,
-                          kineticRole
-                        );
-                        return renderAnimatedParagraph(
-                          `l1-${i}-${line}`,
-                          formattedLine,
-                          lineStyle,
-                          i,
-                          line1Items.length,
-                          'tracking-[-0.01em]',
-                          gradientCss
-                        );
-                      })}
-                    </div>
-
-                    {/* Baris 2 — identical font size, enters smoothly inside fixed slot without shifting Baris 1 */}
-                    <div
-                      className={`w-full flex flex-col justify-start ${alignItemsClass}`}
-                      style={{
-                        marginTop: `${slotGapPx}px`,
-                        minHeight: line2MinHeightPx ? `${line2MinHeightPx}px` : undefined,
-                      }}
-                    >
-                      {line2Items.length > 0 && (
-                        <div
-                          key={`prog-line2-${slide.id}-${progressivePair.previewLine}`}
-                          className={`w-full flex flex-col ${alignItemsClass} ${line2AnimClass}`}
-                          style={{ animationDuration: `${animDurationMs}ms` }}
-                        >
-                          {line2Items.map((nextLn, i) => (
-                            <p
-                              key={`l2-${i}-${nextLn}`}
-                              className="whitespace-pre-wrap break-words tracking-[-0.01em]"
-                              style={{
-                                fontFamily: resolveFontStack(typography.fontFamily),
-                                fontWeight: typography.fontWeight,
-                                fontSize: `${scaledTwoLinePx}px`,
-                                lineHeight: twoLineGroupLayout?.lineHeightMultiplier ?? typography.lineHeight ?? 1.18,
-                                letterSpacing: typography.letterSpacingEm ? `${typography.letterSpacingEm}em` : undefined,
-                                color: typography.textColor,
-                                opacity: 0.72,
-                                textShadow: textShadowStyle,
-                                ...textStrokeExtras,
-                                ...hdFontCrispCss,
-                              }}
-                            >
-                              {nextLn}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
+                    {isBottomToTop ? (
+                      <>
+                        {line2Slot}
+                        {line1Slot}
+                      </>
+                    ) : (
+                      <>
+                        {line1Slot}
+                        {line2Slot}
+                      </>
+                    )}
                     {renderDoubleRuleBottom(line1Items.length + line2Items.length)}
                   </div>
 

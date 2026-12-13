@@ -311,6 +311,7 @@ export function ProjectorOutputContent({
         fallbackBackgroundUrl={liveState.item ? liveState.item.backgroundUrl : fallbackTheme?.backgroundUrl}
         fallbackBackgroundType={liveState.item ? liveState.item.backgroundType : fallbackTheme?.backgroundType}
         fallbackMotionPreset={liveState.item ? liveState.item.motionPreset : fallbackTheme?.motionPreset}
+        fallbackMotionConfig={liveState.item ? liveState.item.motionConfig : fallbackTheme?.motionConfig}
         fallbackCustomMotionPalette={liveState.item ? liveState.item.customMotionPalette : fallbackTheme?.customMotionPalette}
         fallbackBackgroundColor={liveState.item ? liveState.item.backgroundColor : fallbackTheme?.backgroundColor}
         typography={liveState.typography}

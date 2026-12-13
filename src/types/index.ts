@@ -31,9 +31,22 @@ export type TextEntranceAnimation =
   | 'none'
   | 'fade'
   | 'fade_up'
-  | 'zoom_punch'
-  | 'motion_lyric'
+  | 'fade_down'
+  | 'slide_left'
+  | 'slide_right'
+  | 'mask_reveal'
+  | 'clip_reveal'
+  | 'char_stagger'
+  | 'word_stagger'
   | 'blur_reveal'
+  | 'scale_reveal'
+  | 'depth_reveal'
+  | 'motion_lyric'
+  | 'split_converge'
+  | 'highlight_sweep'
+  | 'smooth_wipe'
+  | 'cinematic_reveal'
+  | 'zoom_punch'
   | 'slide_stagger'
   | 'glow_expand'
   | 'typewriter_wipe'
@@ -41,7 +54,6 @@ export type TextEntranceAnimation =
   | 'letter_expand'
   | 'elastic_pop'
   | 'drop_curtain'
-  | 'split_converge'
   | 'clip_reveal_up'
   | 'clip_center_open'
   | 'skew_snap_in'
@@ -55,6 +67,84 @@ export type TextEntranceAnimation =
   | 'broadcast_push'
   | 'accordion_unfold';
 
+export type TextExitAnimation =
+  | 'none'
+  | 'fade_out'
+  | 'fade_down'
+  | 'slide_left'
+  | 'slide_right'
+  | 'blur_out'
+  | 'scale_out';
+
+export type TextAnimationEasing = 'ease_out' | 'ease_in_out' | 'spring' | 'cinematic' | 'linear';
+
+export type MotionEnginePresetId =
+  | 'prism_immersive'
+  | 'fluid_dimension'
+  | 'kinetic_editorial'
+  | 'monolith_architecture'
+  | 'heavenly_atmosphere'
+  | 'aurora_flow'
+  | 'abstract_luxury'
+  | 'image_motion';
+
+export type MotionDirection = 'normal' | 'reverse' | 'up' | 'down' | 'left' | 'right';
+export type MotionQuality = 'high' | 'medium' | 'low';
+export type ImageMotionStyle =
+  | 'ken_burns'
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'pan_drift'
+  | 'float_parallax'
+  | 'breathe';
+
+export interface MotionEngineConfig {
+  speed: number; // 0.1 - 3.0
+  intensity: number; // 0.1 - 2.0
+  brightness: number; // 0.3 - 1.8
+  opacity: number; // 0.1 - 1.0
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  direction: MotionDirection;
+  particleDensity: number; // 0 - 2.0
+  lighting: number; // 0.2 - 2.0
+  quality: MotionQuality;
+  gradientAngle?: number;
+  baseMediaType?: 'none' | 'image' | 'video';
+  baseMediaUrl?: string;
+  imageMotionStyle?: ImageMotionStyle;
+  canvasOverlayOpacity?: number; // 0.0 - 1.0 (blends procedural canvas over local image/video)
+}
+
+export type TypographyStyleId =
+  | 'editorial_bold'
+  | 'cinematic'
+  | 'swiss_modern'
+  | 'elegant_worship'
+  | 'kinetic'
+  | 'minimal_clean'
+  | 'progressive_lyrics'
+  | 'luxury_serif'
+  | 'modern_geometric'
+  | 'oversized';
+
+export type AutoFitMode =
+  | 'manual'
+  | 'fit_width'
+  | 'fit_height'
+  | 'fit_screen'
+  | 'fit_stanza'
+  | 'fixed';
+
+export type ProgressiveLineStyle =
+  | 'top_to_bottom'
+  | 'bottom_to_top'
+  | 'fade'
+  | 'mask'
+  | 'slide'
+  | 'highlight';
+
 export interface MotionPalette {
   base: string;
   glow1: string;
@@ -65,6 +155,7 @@ export interface MotionPalette {
 
 export type MotionBackdropPreset =
   | 'none'
+  | MotionEnginePresetId
   | 'fire_rays'
   | 'golden_glory'
   | 'ocean_beams'
@@ -187,10 +278,32 @@ export interface TypographyConfig {
   transition: SlideTransition;
   transitionDurationMs: number;
   textAnimation?: TextEntranceAnimation;
+  textExitAnimation?: TextExitAnimation;
   textAnimationSpeedMs?: number;
+  textAnimationDelayMs?: number;
+  textAnimationEasing?: TextAnimationEasing;
+  textAnimationStaggerMs?: number;
+  textAnimationDistancePx?: number;
+  textAnimationBlurPx?: number;
+  textAnimationScale?: number;
+  textAnimationIntensity?: number;
   motionLyricStyle?: MotionLyricLayout;
   textEffect?: TextEffectStyle;
   letterSpacingEm?: number;
+  typographyStyleId?: TypographyStyleId;
+  autoFitMode?: AutoFitMode;
+  progressiveStyle?: ProgressiveLineStyle;
+  textGlow?: boolean;
+  textGlowColor?: string;
+  textGlowIntensity?: number;
+  textOpacity?: number;
+  textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  lineSpacingPx?: number;
+  maxLines?: number;
+  offsetX?: number; // -20 to 20 (%)
+  offsetY?: number; // -20 to 20 (%)
+  performanceMode?: 'auto' | 'high' | 'low';
+  designResolutionOverride?: string;
 }
 
 export interface BibleTypographyConfig {
@@ -252,6 +365,7 @@ export interface WorshipTheme {
   isBuiltIn?: boolean;
   backgroundType: 'motion' | 'image' | 'video' | 'color';
   motionPreset?: MotionBackdropPreset;
+  motionConfig?: Partial<MotionEngineConfig>;
   customMotionPalette?: MotionPalette;
   backgroundUrl?: string;
   backgroundColor?: string;
@@ -273,6 +387,7 @@ export interface SlideContent {
   backgroundUrl?: string;
   backgroundType?: 'image' | 'video' | 'color' | 'motion';
   motionPreset?: MotionBackdropPreset;
+  motionConfig?: Partial<MotionEngineConfig>;
   customMotionPalette?: MotionPalette;
   backgroundColor?: string;
   operatorNotes?: string;
@@ -293,6 +408,7 @@ export interface PlaylistItem {
   backgroundUrl?: string;
   backgroundType?: 'image' | 'video' | 'color' | 'motion';
   motionPreset?: MotionBackdropPreset;
+  motionConfig?: Partial<MotionEngineConfig>;
   customMotionPalette?: MotionPalette;
   backgroundColor?: string;
   themeId?: string;
@@ -714,7 +830,7 @@ export interface AppSettings {
   display: {
     projectorMonitorId: string;
     stageMonitorId: string;
-    projectorResolution: '1920x1080' | '1280x720' | '3840x2160';
+    projectorResolution: '1920x1080' | '1600x900' | '1366x768' | '1280x720' | '3840x2160' | '1440x1080';
     fullscreenOnLaunch: boolean;
     outputPosition?: {
       useCustomPosition: boolean;

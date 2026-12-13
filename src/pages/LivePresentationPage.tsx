@@ -706,6 +706,7 @@ export function LivePresentationPage() {
                 fallbackBackgroundUrl={previewState.item?.backgroundUrl}
                 fallbackBackgroundType={previewState.item?.backgroundType}
                 fallbackMotionPreset={previewState.item?.motionPreset}
+                fallbackMotionConfig={previewState.item?.motionConfig}
                 fallbackCustomMotionPalette={previewState.item?.customMotionPalette}
                 fallbackBackgroundColor={previewState.item?.backgroundColor}
                 typography={previewState.typography}
@@ -772,6 +773,7 @@ export function LivePresentationPage() {
                 fallbackBackgroundUrl={liveState.item?.backgroundUrl}
                 fallbackBackgroundType={liveState.item?.backgroundType}
                 fallbackMotionPreset={liveState.item?.motionPreset}
+                fallbackMotionConfig={liveState.item?.motionConfig}
                 fallbackCustomMotionPalette={liveState.item?.customMotionPalette}
                 fallbackBackgroundColor={liveState.item?.backgroundColor}
                 typography={liveState.typography}

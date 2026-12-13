@@ -413,6 +413,7 @@ export function SettingsPage() {
                   fallbackBackgroundType={defaultTheme?.backgroundType || 'motion'}
                   fallbackBackgroundUrl={defaultTheme?.backgroundUrl}
                   fallbackMotionPreset={defaultTheme?.motionPreset || 'fire_rays'}
+                  fallbackMotionConfig={defaultTheme?.motionConfig}
                   fallbackCustomMotionPalette={defaultTheme?.customMotionPalette}
                   fallbackBackgroundColor={defaultTheme?.backgroundColor}
                   typography={draft.typography}

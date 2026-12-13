@@ -104,10 +104,21 @@ export function normalizeStableTypography(typ: TypographyConfig): TypographyConf
       ? 'fill'
       : 'consistent';
 
-  if (mode === 'fill') {
+  const autoFitMode =
+    typ.autoFitMode ||
+    (mode === 'fill'
+      ? 'fit_screen'
+      : mode === 'fixed' && typ.lockFontSize
+      ? 'fixed'
+      : mode === 'fixed'
+      ? 'manual'
+      : 'fit_stanza');
+
+  if (mode === 'fill' || autoFitMode === 'fit_screen') {
     return {
       ...typ,
       textScalingMode: 'fill',
+      autoFitMode: typ.autoFitMode || 'fit_screen',
       autoFitFullScreen: true,
       autoFitScope:
         typ.autoFitScope === 'song' || typ.autoFitScope === 'stanza' ? typ.autoFitScope : 'slide',
@@ -133,12 +144,13 @@ export function normalizeStableTypography(typ: TypographyConfig): TypographyConf
   return {
     ...typ,
     textScalingMode: mode,
+    autoFitMode,
     autoFitFullScreen: false,
     autoFitScope: defaultScope,
     minFontSize: clampedMin,
     maxFontSize: clampedMax,
     manualFontSize: clampedManual ?? clampedMax,
-    lockFontSize: mode === 'fixed' || mode === 'consistent' || Boolean(typ.lockFontSize ?? true),
+    lockFontSize: autoFitMode === 'fixed' ? true : Boolean(typ.lockFontSize),
     lineHeight,
     safeAreaPaddingPct,
     ...(maxWidthPct !== undefined ? { maxWidthPct } : {}),
@@ -440,6 +452,13 @@ interface WorshipContextValue {
     patch: Partial<TypographyConfig>,
     options?: { syncLive?: boolean; syncDefaultTheme?: boolean }
   ) => Promise<void>;
+  hasTemporaryTypographyOverride: boolean;
+  updateTemporaryTypography: (
+    patch: Partial<TypographyConfig>,
+    options?: { syncLive?: boolean }
+  ) => void;
+  resetTemporaryTypography: (options?: { syncLive?: boolean }) => void;
+  clearTemporaryTypographyFlag: () => void;
   themes: WorshipTheme[];
   defaultTheme: WorshipTheme;
   resolveThemeForSong: (songId?: string) => WorshipTheme;
@@ -560,6 +579,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     progressiveStep: 0,
     typography: { ...INITIAL_TYPOGRAPHY },
   });
+  const previewStateRef = useRef<PreviewState>(previewState);
+  previewStateRef.current = previewState;
+  const [hasTemporaryTypographyOverride, setHasTemporaryTypographyOverride] = useState(false);
+  const hasTemporaryTypographyOverrideRef = useRef(false);
+  hasTemporaryTypographyOverrideRef.current = hasTemporaryTypographyOverride;
 
   const [liveState, setLiveState] = useState<LiveState>({
     item: null,
@@ -1251,6 +1275,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
   const sendPlaylistItemToPreview = useCallback(
     (item: PlaylistItem, slideIndex = 0) => {
+      if (previewStateRef.current.item?.id !== item.id && hasTemporaryTypographyOverrideRef.current) {
+        hasTemporaryTypographyOverrideRef.current = false;
+        setHasTemporaryTypographyOverride(false);
+      }
       const effectiveTyp: TypographyConfig = item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
         : normalizeStableTypography({ ...settings.typography });
@@ -1635,7 +1663,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
       }
-      const effectiveTyp: TypographyConfig = item.customTypography
+      const keepTemporaryTyp =
+        hasTemporaryTypographyOverrideRef.current &&
+        Boolean(previewStateRef.current.item && previewStateRef.current.item.id === item.id);
+      if (!keepTemporaryTyp && hasTemporaryTypographyOverrideRef.current) {
+        hasTemporaryTypographyOverrideRef.current = false;
+        setHasTemporaryTypographyOverride(false);
+      }
+      const effectiveTyp: TypographyConfig = keepTemporaryTyp
+        ? normalizeStableTypography({ ...previewStateRef.current.typography })
+        : item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
         : normalizeStableTypography({ ...settings.typography });
       const maxSlideIdx = Math.max(0, (item.slides?.length ?? 1) - 1);
@@ -1770,6 +1807,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback(
     async (next: AppSettings, options?: { silent?: boolean }) => {
+      if (hasTemporaryTypographyOverrideRef.current) {
+        hasTemporaryTypographyOverrideRef.current = false;
+        setHasTemporaryTypographyOverride(false);
+      }
       const normalized = deepMergeSettings(DEFAULT_SETTINGS_CLIENT, next);
       setSettings(normalized);
       persistFullSettingsLocally(normalized);
@@ -1878,6 +1919,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           : undefined;
       const nextMotion =
         theme.backgroundType === 'motion' ? theme.motionPreset || 'fire_rays' : undefined;
+      const nextMotionConfig =
+        theme.backgroundType === 'motion' ? theme.motionConfig : undefined;
       const nextCustomPalette =
         theme.backgroundType === 'motion' ? theme.customMotionPalette : undefined;
       const nextBgColor =
@@ -1924,6 +1967,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         backgroundType: nextBgType,
         backgroundUrl: nextBgUrl,
         motionPreset: nextMotion,
+        motionConfig: nextMotionConfig,
         customMotionPalette: nextCustomPalette,
         backgroundColor: nextBgColor,
         customTypography: options?.inheritGlobalTypography ? undefined : finalTyp,
@@ -1935,6 +1979,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
                 backgroundType: nextBgType,
                 backgroundUrl: nextBgUrl,
                 motionPreset: nextMotion,
+                motionConfig: nextMotionConfig,
                 customMotionPalette: nextCustomPalette,
                 backgroundColor: nextBgColor,
               }
@@ -1965,6 +2010,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       const bgUrl =
         bgType === 'image' || bgType === 'video' ? assignedTheme?.backgroundUrl : undefined;
       const motion = bgType === 'motion' ? assignedTheme?.motionPreset || 'fire_rays' : undefined;
+      const motionConfig = bgType === 'motion' ? assignedTheme?.motionConfig : undefined;
       const customPalette = bgType === 'motion' ? assignedTheme?.customMotionPalette : undefined;
       const bgColor = bgType === 'color' ? assignedTheme?.backgroundColor || '#090D1F' : undefined;
 
@@ -1988,6 +2034,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         backgroundType: bgType,
         backgroundUrl: bgUrl,
         motionPreset: motion,
+        motionConfig,
         customMotionPalette: customPalette,
         backgroundColor: bgColor,
         customTypography: mappedThemeId ? effectiveTyp : undefined,
@@ -1998,6 +2045,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           backgroundType: bgType,
           backgroundUrl: bgUrl,
           motionPreset: motion,
+          motionConfig,
           customMotionPalette: customPalette,
           backgroundColor: bgColor,
         })),
@@ -2013,19 +2061,234 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     livePatch?: Partial<LiveState>;
   }>({});
 
+  const tempLivePersistTimerRef = useRef<number | null>(null);
+  const pendingTempLivePatchRef = useRef<Partial<LiveState> | null>(null);
+
   useEffect(() => {
     return () => {
       if (typoPersistTimerRef.current !== null) {
         window.clearTimeout(typoPersistTimerRef.current);
       }
+      if (tempLivePersistTimerRef.current !== null) {
+        window.clearTimeout(tempLivePersistTimerRef.current);
+      }
     };
   }, []);
+
+  const clearTemporaryTypographyFlag = useCallback(() => {
+    hasTemporaryTypographyOverrideRef.current = false;
+    setHasTemporaryTypographyOverride(false);
+  }, []);
+
+  const updateTemporaryTypography = useCallback(
+    (
+      patch: Partial<TypographyConfig>,
+      options?: { syncLive?: boolean }
+    ) => {
+      const shouldReflow = 'displayMode' in patch || 'longTextPolicy' in patch;
+      const reflowTemporarySongItem = (
+        it: PlaylistItem,
+        nextTyp: TypographyConfig
+      ): PlaylistItem => {
+        if (!shouldReflow || it.type !== 'song' || !it.rawLyrics?.trim()) return it;
+        const reflowed = generateSlidesFromLyrics(
+          it.rawLyrics,
+          nextTyp.displayMode,
+          nextTyp.longTextPolicy
+        ).map((sl) => ({
+          ...sl,
+          backgroundType: it.backgroundType,
+          backgroundUrl: it.backgroundUrl,
+          motionPreset: it.motionPreset,
+          motionConfig: it.motionConfig,
+          customMotionPalette: it.customMotionPalette,
+          backgroundColor: it.backgroundColor,
+        }));
+        return {
+          ...it,
+          slides: reflowed,
+        };
+      };
+
+      hasTemporaryTypographyOverrideRef.current = true;
+      setHasTemporaryTypographyOverride(true);
+
+      const prevPreview = previewStateRef.current;
+      const nextPreviewTyp = normalizeStableTypography({
+        ...prevPreview.typography,
+        ...patch,
+      });
+      const nextPreviewItem = prevPreview.item
+        ? reflowTemporarySongItem(prevPreview.item, nextPreviewTyp)
+        : null;
+      const nextPreviewState: PreviewState = {
+        ...prevPreview,
+        typography: nextPreviewTyp,
+        item: nextPreviewItem,
+        slideIndex: nextPreviewItem
+          ? Math.min(prevPreview.slideIndex, Math.max(0, nextPreviewItem.slides.length - 1))
+          : prevPreview.slideIndex,
+      };
+      previewStateRef.current = nextPreviewState;
+      setPreviewState(nextPreviewState);
+
+      if (options?.syncLive !== false && !liveStateRef.current.isLiveLocked) {
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange('Gaya Teks Sementara');
+          notifySafeLiveHeld(
+            'Mode Aman Ibadah: Gaya teks sementara hanya tampil di Preview. Klik "Kirim Gaya ke Live" jika siap.'
+          );
+        } else {
+          const prevLiveSnapshot = liveStateRef.current;
+          const nextLiveTyp = normalizeStableTypography({
+            ...prevLiveSnapshot.typography,
+            ...patch,
+          });
+          const nextLiveItem = prevLiveSnapshot.item
+            ? reflowTemporarySongItem(prevLiveSnapshot.item, nextLiveTyp)
+            : null;
+          const livePatch: Partial<LiveState> = {
+            typography: nextLiveTyp,
+            item: nextLiveItem,
+            slideIndex: nextLiveItem
+              ? Math.min(
+                  prevLiveSnapshot.slideIndex,
+                  Math.max(0, nextLiveItem.slides.length - 1)
+                )
+              : prevLiveSnapshot.slideIndex,
+          };
+          const nextHistory = pushLiveUndoSnapshot(
+            liveUndoStackRef.current,
+            prevLiveSnapshot,
+            livePatch,
+            LIVE_UNDO_MAX_HISTORY
+          );
+          if (nextHistory !== liveUndoStackRef.current) {
+            liveUndoStackRef.current = nextHistory;
+            setLiveUndoStack(nextHistory);
+          }
+          const optimisticLive: LiveState = {
+            ...prevLiveSnapshot,
+            ...livePatch,
+            updatedAt: new Date().toISOString(),
+          };
+          liveStateRef.current = optimisticLive;
+          setLiveState(optimisticLive);
+          channelRef.current?.postMessage({ type: 'live:update', payload: optimisticLive });
+          void syncTauriLiveState(optimisticLive);
+          pendingTempLivePatchRef.current = livePatch;
+
+          if (typeof window !== 'undefined') {
+            if (tempLivePersistTimerRef.current !== null) {
+              window.clearTimeout(tempLivePersistTimerRef.current);
+            }
+            tempLivePersistTimerRef.current = window.setTimeout(() => {
+              tempLivePersistTimerRef.current = null;
+              const pendingPatch = pendingTempLivePatchRef.current;
+              pendingTempLivePatchRef.current = null;
+              if (
+                pendingPatch &&
+                !liveStateRef.current.isLiveLocked &&
+                !safeLiveGuardActiveRef.current
+              ) {
+                void api
+                  .updateLiveState(pendingPatch)
+                  .then((updated) => {
+                    scheduleLiveStorageSync(updated);
+                  })
+                  .catch(() => {});
+              }
+            }, 140);
+          }
+        }
+      }
+    },
+    [markSafeLivePendingChange, notifySafeLiveHeld, scheduleLiveStorageSync]
+  );
+
+  const resetTemporaryTypography = useCallback(
+    (options?: { syncLive?: boolean }) => {
+      const baseGlobalTyp = normalizeStableTypography(settingsRef.current.typography);
+      const restoreItemAndTyp = (
+        it: PlaylistItem | null,
+        currentTyp: TypographyConfig
+      ): { item: PlaylistItem | null; typography: TypographyConfig } => {
+        const restoredTyp = it?.customTypography
+          ? normalizeStableTypography({ ...baseGlobalTyp, ...it.customTypography })
+          : baseGlobalTyp;
+        if (
+          !it ||
+          it.type !== 'song' ||
+          !it.rawLyrics?.trim() ||
+          (currentTyp.displayMode === restoredTyp.displayMode &&
+            currentTyp.longTextPolicy === restoredTyp.longTextPolicy)
+        ) {
+          return { item: it, typography: restoredTyp };
+        }
+        const reflowed = generateSlidesFromLyrics(
+          it.rawLyrics,
+          restoredTyp.displayMode,
+          restoredTyp.longTextPolicy
+        ).map((sl) => ({
+          ...sl,
+          backgroundType: it.backgroundType,
+          backgroundUrl: it.backgroundUrl,
+          motionPreset: it.motionPreset,
+          motionConfig: it.motionConfig,
+          customMotionPalette: it.customMotionPalette,
+          backgroundColor: it.backgroundColor,
+        }));
+        return {
+          item: { ...it, slides: reflowed },
+          typography: restoredTyp,
+        };
+      };
+
+      hasTemporaryTypographyOverrideRef.current = false;
+      setHasTemporaryTypographyOverride(false);
+
+      const prevPreview = previewStateRef.current;
+      const restoredPreview = restoreItemAndTyp(prevPreview.item, prevPreview.typography);
+      const nextPreview: PreviewState = {
+        ...prevPreview,
+        item: restoredPreview.item,
+        typography: restoredPreview.typography,
+        slideIndex: restoredPreview.item
+          ? Math.min(prevPreview.slideIndex, Math.max(0, restoredPreview.item.slides.length - 1))
+          : prevPreview.slideIndex,
+      };
+      previewStateRef.current = nextPreview;
+      setPreviewState(nextPreview);
+
+      if (
+        options?.syncLive !== false &&
+        !liveStateRef.current.isLiveLocked &&
+        !safeLiveGuardActiveRef.current
+      ) {
+        const prevLive = liveStateRef.current;
+        const restoredLive = restoreItemAndTyp(prevLive.item, prevLive.typography);
+        void updateLive({
+          item: restoredLive.item,
+          typography: restoredLive.typography,
+          slideIndex: restoredLive.item
+            ? Math.min(prevLive.slideIndex, Math.max(0, restoredLive.item.slides.length - 1))
+            : prevLive.slideIndex,
+        });
+      }
+      notify('Gaya teks sementara dikembalikan ke pengaturan default tema.');
+    },
+    [notify, updateLive]
+  );
 
   const updateGlobalTypography = useCallback(
     async (
       patch: Partial<TypographyConfig>,
       options?: { syncLive?: boolean; syncDefaultTheme?: boolean }
     ) => {
+      if (hasTemporaryTypographyOverrideRef.current) {
+        hasTemporaryTypographyOverrideRef.current = false;
+        setHasTemporaryTypographyOverride(false);
+      }
       const currentSettings = settingsRef.current;
       const nextTyp = normalizeStableTypography({
         ...currentSettings.typography,
@@ -2265,6 +2528,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
   const saveTheme = useCallback(
     async (theme: WorshipTheme, setAsDefaultAll = false) => {
+      if (hasTemporaryTypographyOverrideRef.current) {
+        hasTemporaryTypographyOverrideRef.current = false;
+        setHasTemporaryTypographyOverride(false);
+      }
       const now = new Date().toISOString();
       const updatedTheme: WorshipTheme = {
         ...theme,
@@ -2418,6 +2685,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
   const applyThemeToAllSongs = useCallback(
     async (themeId: string) => {
+      if (hasTemporaryTypographyOverrideRef.current) {
+        hasTemporaryTypographyOverrideRef.current = false;
+        setHasTemporaryTypographyOverride(false);
+      }
       const theme = getThemeById(themes, themeId) || themes[0];
       const themeScalingMode =
         theme.typography.textScalingMode ??
@@ -3243,6 +3514,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       settings,
       updateSettings,
       updateGlobalTypography,
+      hasTemporaryTypographyOverride,
+      updateTemporaryTypography,
+      resetTemporaryTypography,
+      clearTemporaryTypographyFlag,
       themes,
       defaultTheme,
       resolveThemeForSong,
@@ -3323,6 +3598,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       settings,
       updateSettings,
       updateGlobalTypography,
+      hasTemporaryTypographyOverride,
+      updateTemporaryTypography,
+      resetTemporaryTypography,
+      clearTemporaryTypographyFlag,
       themes,
       defaultTheme,
       resolveThemeForSong,
