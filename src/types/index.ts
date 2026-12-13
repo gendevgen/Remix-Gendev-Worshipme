@@ -653,6 +653,7 @@ export type ServiceItemType =
   | 'sermon'
   | 'offering'
   | 'announcement'
+  | 'media'
   | 'closing';
 
 export interface ServiceOrderItem {
@@ -666,6 +667,7 @@ export interface ServiceOrderItem {
   contentText?: string;
   notes?: string;
   backgroundUrl?: string;
+  playlistItem?: PlaylistItem;
 }
 
 export interface WorshipService {

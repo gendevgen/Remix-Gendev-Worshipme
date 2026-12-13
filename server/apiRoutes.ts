@@ -1330,7 +1330,9 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
 
   // ==================== WORSHIP PLANNER ====================
   router.get('/services', (_req, res) => {
-    const rows = db.prepare('SELECT * FROM worship_services ORDER BY is_template ASC, service_date DESC').all() as Array<
+    const rows = db
+      .prepare('SELECT * FROM worship_services ORDER BY is_template ASC, service_date DESC, updated_at DESC')
+      .all() as Array<
       Record<string, unknown>
     >;
     res.json(

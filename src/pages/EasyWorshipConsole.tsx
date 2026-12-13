@@ -152,6 +152,11 @@ import {
   getScheduleKindBadge,
 } from '@/src/utils/scheduleSlides';
 import {
+  playlistToServiceOrderItems,
+  serviceToPlaylistItems,
+  summarizePlaylistForService,
+} from '@/src/utils/servicePlaylistSync';
+import {
   BIBLE_BOOKS,
   formatIndonesianBibleRefVerbose,
   parseIndonesianBibleVoiceQuery,
@@ -487,13 +492,30 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
 });
 
 const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
-  src,
+  item,
   fallback,
 }: {
-  src?: string;
+  item: PlaylistItem;
   fallback: string;
 }) {
-  const resolved = useResolvedMediaUrl(src);
+  const rawCandidate = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+  const ytId = extractYouTubeVideoId(rawCandidate || item.sourceId || '');
+  const ytThumb = ytId ? getYouTubeThumbnailUrl(ytId) : '';
+  const isVideoFile =
+    !ytId &&
+    (item.backgroundType === 'video' ||
+      item.slides?.[0]?.backgroundType === 'video' ||
+      item.operatorNotes === 'video' ||
+      /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(rawCandidate));
+  const resolved = useResolvedMediaUrl(
+    ytThumb ? undefined : item.backgroundType === 'image' || isVideoFile || item.slides?.[0]?.isVisualSlide ? rawCandidate : undefined
+  );
+  if (ytThumb) {
+    return <img src={ytThumb} alt="" className="w-full h-full object-cover" />;
+  }
+  if (isVideoFile && resolved) {
+    return <video src={resolved} muted preload="metadata" className="w-full h-full object-cover" />;
+  }
   return <img src={resolved || fallback} alt="" className="w-full h-full object-cover" />;
 });
 
@@ -617,6 +639,15 @@ export function EasyWorshipConsole() {
   const [deletingSongs, setDeletingSongs] = useState(false);
   const [deleteConfirmService, setDeleteConfirmService] = useState<WorshipService | null>(null);
   const [deletingService, setDeletingService] = useState(false);
+  const [saveServiceOpen, setSaveServiceOpen] = useState(false);
+  const [saveServiceMode, setSaveServiceMode] = useState<'new' | 'update'>('new');
+  const [saveServiceTargetId, setSaveServiceTargetId] = useState('');
+  const [saveServiceTitle, setSaveServiceTitle] = useState('');
+  const [saveServiceDate, setSaveServiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [saveServiceTheme, setSaveServiceTheme] = useState('');
+  const [saveServiceNotes, setSaveServiceNotes] = useState('');
+  const [saveServiceIsTemplate, setSaveServiceIsTemplate] = useState(false);
+  const [savingService, setSavingService] = useState(false);
   const [songQuery, setSongQuery] = useState('');
   const [selectedSong, setSelectedSong] = useState<Song | null>(null);
   const [editingSongInline, setEditingSongInline] = useState(false);
@@ -1300,23 +1331,28 @@ export function EasyWorshipConsole() {
   };
 
   const addMediaEntryToSchedule = (m: MediaItem) => {
+    const isAudio = m.mediaType === 'audio';
+    const isVideo = m.mediaType === 'video';
+    const isImage = !isAudio && !isVideo;
     void addToPlaylist({
       id: `pl-media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'media',
       sourceId: m.id,
       title: m.title,
-      subtitle: m.folder || m.mediaType.toUpperCase(),
+      subtitle: m.folder || (isImage ? 'FOTO / GAMBAR' : m.mediaType.toUpperCase()),
       backgroundUrl: m.url,
-      backgroundType: m.mediaType === 'audio' ? 'color' : 'video',
-      operatorNotes: m.mediaType === 'audio' ? 'audio' : 'video',
+      backgroundType: isAudio ? 'color' : isVideo ? 'video' : 'image',
+      operatorNotes: isAudio ? 'audio' : isVideo ? 'video' : 'image',
       slides: [
         {
           id: `sl-media-${Date.now()}`,
           label: m.title,
           text: '',
           lines: [],
-          backgroundUrl: m.mediaType === 'video' ? m.url : undefined,
-          backgroundType: m.mediaType === 'video' ? 'video' : undefined,
+          backgroundUrl: isAudio ? undefined : m.url,
+          backgroundType: isAudio ? undefined : isVideo ? 'video' : 'image',
+          isVisualSlide: isImage,
+          imageFit: isImage ? 'contain' : undefined,
         },
       ],
     });
@@ -1734,63 +1770,31 @@ export function EasyWorshipConsole() {
   };
 
   // --- Schedule Controls ---
-  const loadServiceIntoSchedule = async (srvId: string) => {
-    const srv = services.find((s) => s.id === srvId);
+  const loadServiceIntoSchedule = async (srvId: string, mode: 'replace' | 'append' = 'replace') => {
+    const freshServices = await api.getServices().catch(() => services);
+    if (freshServices.length > 0) {
+      setServices(freshServices);
+    }
+    const srv = (freshServices.find((s) => s.id === srvId) || services.find((s) => s.id === srvId));
     if (!srv) return;
-    const allSongs = await api.getSongs();
-    const mapped: PlaylistItem[] = [];
-    for (const it of srv.items) {
-      if (it.songId) {
-        const s = allSongs.find((x) => x.id === it.songId);
-        if (s) {
-          mapped.push(songToPlaylistItem(s));
-          continue;
-        }
-      }
-      const content = it.contentText || it.title;
-      if (it.bibleRef || it.orderType === 'bible') {
-        const mode: LyricsDisplayMode = previewState.typography.displayMode || 'single_line';
-        mapped.push({
-          id: `srv-item-${it.id}-${Date.now()}`,
-          type: 'bible',
-          title: it.title,
-          subtitle: it.bibleRef || srv.title,
-          rawLyrics: content,
-          backgroundUrl: it.backgroundUrl || '/src/assets/images/bg_worship_ocean_calm_1795844116168.jpg',
-          backgroundType: 'image',
-          operatorNotes: it.notes,
-          slides: generateSlidesFromLyrics(content, mode, previewState.typography.longTextPolicy),
-        });
-        continue;
-      }
-
-      const customKind =
-        it.orderType === 'roster'
-          ? 'roster'
-          : it.orderType === 'prayer'
-          ? 'prayer'
-          : it.orderType === 'countdown'
-          ? 'countdown'
-          : it.orderType === 'sermon'
-          ? 'sermon'
-          : 'announcement';
-
-      const id = `srv-item-${it.id}-${Date.now()}`;
-      mapped.push({
-        id,
-        type: customKind,
-        title: it.title,
-        subtitle: srv.title,
-        rawLyrics: content,
-        backgroundUrl: it.backgroundUrl || getDefaultBackgroundForScheduleKind(customKind),
-        backgroundType: 'image',
-        operatorNotes: it.notes,
-        slides: buildCustomScheduleSlides(customKind, it.title, content, id),
-      });
+    const allSongs = await api.getSongs().catch(() => songs);
+    const mapped = serviceToPlaylistItems(srv.items, {
+      serviceTitle: srv.title,
+      songs: allSongs,
+      songToPlaylistItem,
+      displayMode: previewState.typography.displayMode || 'single_line',
+      longTextPolicy: previewState.typography.longTextPolicy,
+    });
+    if (mode === 'append' && playlist.length > 0) {
+      const merged = [...playlist, ...mapped];
+      await setPlaylistAndSync(merged);
+      if (mapped[0]) sendPlaylistItemToPreview(mapped[0], 0);
+      notify(`+${mapped.length} item dari "${srv.title}" digabungkan ke Playlist (Total ${merged.length} item).`);
+      return;
     }
     await setPlaylistAndSync(mapped);
     if (mapped[0]) sendPlaylistItemToPreview(mapped[0], 0);
-    notify(`Jadwal "${srv.title}" dimuat ke Schedule (${mapped.length} item).`);
+    notify(`Jadwal "${srv.title}" dimuat ke Playlist (${mapped.length} item).`);
   };
 
   const handleSaveScheduleItemModal = async (
@@ -1831,52 +1835,86 @@ export function EasyWorshipConsole() {
     void setPlaylistAndSync(copy);
   };
 
-  const handleSaveScheduleToService = async () => {
+  const openSaveScheduleToServiceModal = async () => {
     if (playlist.length === 0) {
-      notify('Schedule masih kosong untuk disimpan.');
+      notify('Playlist masih kosong untuk disimpan.');
       return;
     }
-    const items = playlist.map((pl, idx) => ({
-      id: `srv-saved-${idx + 1}`,
-      orderType: (pl.type === 'song'
-        ? 'worship'
-        : pl.type === 'bible'
-        ? 'bible'
-        : pl.type === 'roster'
-        ? 'roster'
-        : pl.type === 'prayer'
-        ? 'prayer'
-        : pl.type === 'sermon'
-        ? 'sermon'
-        : pl.type === 'countdown'
-        ? 'countdown'
-        : 'announcement') as
-        | 'worship'
-        | 'bible'
-        | 'roster'
-        | 'prayer'
-        | 'sermon'
-        | 'countdown'
-        | 'announcement',
-      title: pl.title,
-      durationMin: 5,
-      songId: pl.sourceId,
-      bibleRef: pl.type === 'bible' ? pl.subtitle : undefined,
-      contentText: pl.rawLyrics || pl.slides.map((s) => s.text).join('\n\n'),
-      notes: pl.operatorNotes,
-      backgroundUrl: pl.backgroundUrl,
-    }));
-    const created = await api.createService({
-      title: `Schedule Ibadah (${new Date().toLocaleDateString('id-ID')})`,
-      theme: playlist[0]?.title || 'Ibadah Raya',
-      serviceDate: new Date().toISOString().slice(0, 10),
-      isTemplate: false,
-      items,
+    const latestServices = await api.getServices().catch(() => services);
+    if (latestServices.length > 0) {
+      setServices(latestServices);
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayPretty = new Date().toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
     });
-    const refreshed = await api.getServices();
-    setServices(refreshed);
-    setSelectedServiceId(created.id);
-    notify('Schedule tersimpan ke Jadwal Ibadah.');
+    const matchedSelected =
+      latestServices.find((s) => s.id === selectedServiceId) ||
+      services.find((s) => s.id === selectedServiceId) ||
+      latestServices[0] ||
+      null;
+    setSaveServiceMode('new');
+    setSaveServiceTargetId(matchedSelected?.id || '');
+    setSaveServiceTitle(`Jadwal Ibadah (${todayPretty})`);
+    setSaveServiceDate(todayIso);
+    setSaveServiceTheme(playlist[0]?.title || 'Ibadah Raya');
+    setSaveServiceNotes('');
+    setSaveServiceIsTemplate(false);
+    setSaveServiceOpen(true);
+  };
+
+  const handleConfirmSaveScheduleToService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (playlist.length === 0) {
+      notify('Playlist masih kosong untuk disimpan.');
+      return;
+    }
+    const cleanTitle = saveServiceTitle.trim();
+    if (!cleanTitle) {
+      notify('Isi nama Jadwal Ibadah terlebih dahulu.');
+      return;
+    }
+    setSavingService(true);
+    try {
+      const items = playlistToServiceOrderItems(playlist);
+      let savedId = saveServiceTargetId;
+      if (saveServiceMode === 'update' && saveServiceTargetId) {
+        const target = services.find((s) => s.id === saveServiceTargetId);
+        await api.updateService(saveServiceTargetId, {
+          title: cleanTitle,
+          serviceDate: saveServiceDate || target?.serviceDate || new Date().toISOString().slice(0, 10),
+          theme: saveServiceTheme.trim(),
+          notes: saveServiceNotes.trim(),
+          isTemplate: saveServiceIsTemplate,
+          items,
+        });
+      } else {
+        const created = await api.createService({
+          title: cleanTitle,
+          theme: saveServiceTheme.trim() || playlist[0]?.title || 'Ibadah Raya',
+          serviceDate: saveServiceDate || new Date().toISOString().slice(0, 10),
+          isTemplate: saveServiceIsTemplate,
+          notes: saveServiceNotes.trim(),
+          items,
+        });
+        savedId = created.id;
+      }
+      const refreshed = await api.getServices();
+      setServices(refreshed);
+      if (savedId) setSelectedServiceId(savedId);
+      setSaveServiceOpen(false);
+      notify(
+        saveServiceMode === 'update'
+          ? `Jadwal "${cleanTitle}" diperbarui (${items.length} item lengkap tersimpan).`
+          : `Playlist (${items.length} item lengkap) disimpan ke Jadwal "${cleanTitle}".`
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan Playlist ke Jadwal Ibadah.');
+    } finally {
+      setSavingService(false);
+    }
   };
 
   const handleBuildAiLiturgy = async (e: React.FormEvent) => {
@@ -2924,6 +2962,15 @@ export function EasyWorshipConsole() {
     const isAudio =
       it.operatorNotes === 'audio' ||
       /\.(mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(url);
+    const isVideo =
+      !isAudio &&
+      (it.backgroundType === 'video' ||
+        it.slides?.[0]?.backgroundType === 'video' ||
+        it.operatorNotes === 'video' ||
+        /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(url));
+    if (!isAudio && !isVideo) {
+      return null;
+    }
     return {
       kind: isAudio ? 'audio' : 'video',
       title: it.title,
@@ -3083,19 +3130,27 @@ export function EasyWorshipConsole() {
               <div className="flex items-center gap-1 shrink-0 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setScheduleDrawerOpen((v) => !v)}
+                  onClick={() => {
+                    setScheduleDrawerOpen((v) => {
+                      const next = !v;
+                      if (next) {
+                        void api.getServices().then((srvs) => setServices(srvs)).catch(() => {});
+                      }
+                      return next;
+                    });
+                  }}
                   className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors shrink-0 ${
                     scheduleDrawerOpen
                       ? 'bg-violet-600/40 border-violet-400/60 text-white'
                       : 'border-violet-400/20 bg-[#171132]/80 text-violet-200/80 hover:text-white hover:border-violet-400/45'
                   }`}
-                  title="Muat Template Ibadah / Buat Manual / AI Liturgi"
+                  title="Muat Template / Jadwal Ibadah / Buat Manual / AI Liturgi"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleSaveScheduleToService()}
+                  onClick={() => void openSaveScheduleToServiceModal()}
                   className="h-7 w-7 rounded-lg border border-violet-400/20 bg-[#171132]/80 text-violet-200/80 hover:text-white hover:border-violet-400/45 inline-flex items-center justify-center transition-colors shrink-0"
                   title="Simpan Playlist ke Jadwal Ibadah"
                 >
@@ -3120,18 +3175,19 @@ export function EasyWorshipConsole() {
             {/* Collapsible Schedule / Service Loader & Quick Creator */}
             {scheduleDrawerOpen && (
               <div className="rounded-xl border border-violet-400/25 bg-[#120D2A]/90 p-2.5 space-y-2">
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <select
                     value={selectedServiceId}
                     onChange={(e) => setSelectedServiceId(e.target.value)}
-                    className="flex-1 min-w-0 h-7 rounded-lg border border-violet-400/25 bg-[#0D0920] text-violet-100 px-2 text-xs"
+                    aria-label="Pilih Jadwal Ibadah Tersimpan"
+                    className="flex-1 min-w-[140px] h-7 rounded-lg border border-violet-400/25 bg-[#0D0920] text-violet-100 px-2 text-xs"
                   >
                     {services.length === 0 ? (
                       <option value="">(Tidak ada jadwal tersimpan)</option>
                     ) : (
                       services.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.isTemplate ? `[Template] ${s.title}` : s.title}
+                          {s.isTemplate ? `[Template] ${s.title}` : s.title} ({s.items.length} item)
                         </option>
                       ))
                     )}
@@ -3141,9 +3197,20 @@ export function EasyWorshipConsole() {
                     variant="secondary"
                     disabled={!selectedServiceId}
                     className="h-7 px-2.5 text-[11px] whitespace-nowrap shrink-0"
-                    onClick={() => void loadServiceIntoSchedule(selectedServiceId)}
+                    title="Muat jadwal terpilih (mengganti isi Playlist saat ini)"
+                    onClick={() => void loadServiceIntoSchedule(selectedServiceId, 'replace')}
                   >
                     Muat
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!selectedServiceId}
+                    className="h-7 px-2 text-[11px] whitespace-nowrap shrink-0"
+                    title="Gabungkan semua item dari jadwal terpilih ke bagian bawah Playlist saat ini"
+                    onClick={() => void loadServiceIntoSchedule(selectedServiceId, 'append')}
+                  >
+                    + Gabung
                   </Button>
                   {selectedServiceId && (
                     <Button
@@ -3162,6 +3229,13 @@ export function EasyWorshipConsole() {
                   )}
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void openSaveScheduleToServiceModal()}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-emerald-100 border border-emerald-400/35 hover:bg-emerald-500/25 whitespace-nowrap transition-colors"
+                  >
+                    <Save className="h-3 w-3 shrink-0 text-emerald-300" /> Simpan Playlist Saat Ini ke Jadwal Ibadah
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -3290,7 +3364,7 @@ export function EasyWorshipConsole() {
 
                   <div className="h-10 w-14 rounded-lg overflow-hidden border border-violet-300/20 bg-[#0B081A] shrink-0 relative">
                     <PlaylistThumbImg
-                      src={item.backgroundType === 'image' ? item.backgroundUrl : undefined}
+                      item={item}
                       fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
@@ -3431,7 +3505,14 @@ export function EasyWorshipConsole() {
                 label: 'Jadwal',
                 icon: CalendarDays,
                 active: scheduleDrawerOpen,
-                onClick: () => setScheduleDrawerOpen((v) => !v),
+                onClick: () =>
+                  setScheduleDrawerOpen((v) => {
+                    const next = !v;
+                    if (next) {
+                      void api.getServices().then((srvs) => setServices(srvs)).catch(() => {});
+                    }
+                    return next;
+                  }),
               },
               {
                 id: 'tools',
@@ -6893,6 +6974,16 @@ export function EasyWorshipConsole() {
                               >
                                 Semua
                               </button>
+                              {m.mediaType === 'image' && (
+                                <button
+                                  type="button"
+                                  onClick={() => addMediaEntryToSchedule(m)}
+                                  className="rounded-full border border-violet-400/25 px-1.5 py-0.5 text-[10px] text-violet-200 hover:border-violet-400"
+                                  title="Tambahkan foto ini ke Playlist"
+                                >
+                                  + Playlist
+                                </button>
+                              )}
                             </>
                           )}
                           {(m.mediaType === 'video' || m.mediaType === 'audio') && (
@@ -7755,6 +7846,184 @@ export function EasyWorshipConsole() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Save Full Home Playlist to Jadwal Ibadah Modal */}
+      <Dialog
+        open={saveServiceOpen}
+        onOpenChange={(o) => !o && !savingService && setSaveServiceOpen(false)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Simpan Playlist ke Jadwal Ibadah</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleConfirmSaveScheduleToService(e)} className="space-y-4">
+            {(() => {
+              const summary = summarizePlaylistForService(playlist);
+              const chips: Array<[string, number]> = [
+                ['Lagu', summary.songs],
+                ['Jadwal Pelayanan', summary.roster],
+                ['Doa-Doa', summary.prayer],
+                ['Alkitab', summary.bible],
+                ['Foto / Slide Visual', summary.photosAndSlides],
+                ['Video', summary.videos],
+                ['YouTube', summary.youtube],
+                ['Audio', summary.audio],
+                ['Lainnya', summary.other],
+              ].filter(([, count]) => Number(count) > 0) as Array<[string, number]>;
+              return (
+                <div className="rounded-xl border border-violet-400/25 bg-[#120C29] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">
+                      Isi Playlist Lengkap Akan Disimpan ({summary.total} item)
+                    </span>
+                    <span className="text-[11px] text-emerald-300 font-medium">
+                      Tema, Latar &amp; Slide Utuh
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {chips.map(([label, count]) => (
+                      <span
+                        key={label}
+                        className="px-2 py-0.5 rounded-md border border-violet-400/25 bg-violet-500/15 text-[11px] text-violet-100 tabular-nums"
+                      >
+                        {count} {label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {services.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveServiceMode('new')}
+                  className={`h-9 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    saveServiceMode === 'new'
+                      ? 'border-violet-400 bg-violet-600/35 text-white'
+                      : 'border-violet-400/20 bg-[#120C29] text-violet-200/80 hover:text-white'
+                  }`}
+                >
+                  Simpan sebagai Jadwal Baru
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaveServiceMode('update');
+                    const target = services.find((s) => s.id === (saveServiceTargetId || selectedServiceId)) || services[0];
+                    if (target) {
+                      setSaveServiceTargetId(target.id);
+                      setSaveServiceTitle(target.title);
+                      setSaveServiceDate(target.serviceDate || new Date().toISOString().slice(0, 10));
+                      setSaveServiceTheme(target.theme || '');
+                      setSaveServiceNotes(target.notes || '');
+                      setSaveServiceIsTemplate(Boolean(target.isTemplate));
+                    }
+                  }}
+                  className={`h-9 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    saveServiceMode === 'update'
+                      ? 'border-emerald-400/70 bg-emerald-600/25 text-white'
+                      : 'border-violet-400/20 bg-[#120C29] text-violet-200/80 hover:text-white'
+                  }`}
+                >
+                  Perbarui Jadwal Tersimpan
+                </button>
+              </div>
+            )}
+
+            {saveServiceMode === 'update' && services.length > 0 && (
+              <div>
+                <label className="text-xs font-medium text-violet-200">Pilih Jadwal yang Akan Diperbarui</label>
+                <select
+                  value={saveServiceTargetId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSaveServiceTargetId(nextId);
+                    const target = services.find((s) => s.id === nextId);
+                    if (target) {
+                      setSaveServiceTitle(target.title);
+                      setSaveServiceDate(target.serviceDate || new Date().toISOString().slice(0, 10));
+                      setSaveServiceTheme(target.theme || '');
+                      setSaveServiceNotes(target.notes || '');
+                      setSaveServiceIsTemplate(Boolean(target.isTemplate));
+                    }
+                  }}
+                  className="mt-1 w-full h-9 rounded-xl border border-violet-400/25 bg-[#0D0920] text-violet-100 px-3 text-xs"
+                >
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.isTemplate ? `[Template] ${s.title}` : s.title} ({s.items.length} item)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium text-violet-200">Nama Jadwal Ibadah</label>
+                <Input
+                  value={saveServiceTitle}
+                  onChange={(e) => setSaveServiceTitle(e.target.value)}
+                  placeholder="Contoh: Ibadah Raya Minggu Pagi"
+                  className="mt-1"
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-violet-200">Tanggal Ibadah</label>
+                <Input
+                  type="date"
+                  value={saveServiceDate}
+                  onChange={(e) => setSaveServiceDate(e.target.value)}
+                  className="mt-1"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-violet-200">Tema / Keterangan (Opsional)</label>
+              <Input
+                value={saveServiceTheme}
+                onChange={(e) => setSaveServiceTheme(e.target.value)}
+                placeholder="Tema ibadah atau catatan singkat"
+                className="mt-1"
+              />
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-violet-100 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={saveServiceIsTemplate}
+                onChange={(e) => setSaveServiceIsTemplate(e.target.checked)}
+                className="rounded border-violet-400 accent-violet-500"
+              />
+              Simpan sebagai Template Liturgi (siap dipakai ulang kapan saja)
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={savingService}
+                onClick={() => setSaveServiceOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" size="sm" variant="live" disabled={savingService}>
+                <Save className="h-3.5 w-3.5" />
+                {savingService
+                  ? 'Menyimpan...'
+                  : saveServiceMode === 'update'
+                  ? 'Simpan Perubahan Jadwal'
+                  : 'Simpan ke Jadwal Ibadah'}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

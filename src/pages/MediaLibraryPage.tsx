@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Pencil,
   Play,
+  Plus,
   Search,
   Send,
   Trash2,
@@ -305,9 +306,42 @@ export function MediaLibraryPage() {
                 </div>
 
                 <div className="flex items-center justify-between gap-1 pt-2 border-t border-violet-400/15">
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap gap-1">
                     <Button size="sm" variant="secondary" onClick={() => handleUseAsBackground(item)}>
                       <Play className="h-3 w-3" /> Pakai
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const isAudio = item.mediaType === 'audio';
+                        const isVideo = item.mediaType === 'video';
+                        addToPlaylist({
+                          id: `pl-media-${item.id}-${Date.now().toString(36)}`,
+                          type: 'media',
+                          sourceId: item.id,
+                          title: item.title,
+                          subtitle: isAudio ? 'Audio' : isVideo ? 'Video' : 'Foto / Gambar',
+                          backgroundUrl: item.url,
+                          backgroundType: isAudio ? 'color' : isVideo ? 'video' : 'image',
+                          operatorNotes: isAudio ? 'audio' : isVideo ? 'video' : 'image',
+                          slides: [
+                            {
+                              id: `med-pl-sl-${item.id}-${Date.now().toString(36)}`,
+                              label: item.title,
+                              text: '',
+                              lines: [],
+                              backgroundUrl: isAudio ? undefined : item.url,
+                              backgroundType: isAudio ? undefined : isVideo ? 'video' : 'image',
+                              isVisualSlide: !isAudio && !isVideo,
+                              imageFit: !isAudio && !isVideo ? 'contain' : undefined,
+                            },
+                          ],
+                        });
+                        notify(`"${item.title}" ditambahkan ke Playlist.`);
+                      }}
+                    >
+                      <Plus className="h-3 w-3" /> Playlist
                     </Button>
                     {item.mediaType !== 'audio' && (
                       <Button
@@ -320,6 +354,7 @@ export function MediaLibraryPage() {
                             title: item.title,
                             backgroundUrl: item.url,
                             backgroundType: item.mediaType === 'video' ? 'video' : 'image',
+                            operatorNotes: item.mediaType === 'video' ? 'video' : 'image',
                             slides: [
                               {
                                 id: `med-sl-${item.id}`,
@@ -328,6 +363,8 @@ export function MediaLibraryPage() {
                                 lines: [],
                                 backgroundUrl: item.url,
                                 backgroundType: item.mediaType === 'video' ? 'video' : 'image',
+                                isVisualSlide: item.mediaType === 'image',
+                                imageFit: item.mediaType === 'image' ? 'contain' : undefined,
                               },
                             ],
                           })

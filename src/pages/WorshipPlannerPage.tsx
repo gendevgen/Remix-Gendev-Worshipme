@@ -18,18 +18,17 @@ import {
 import { api } from '@/src/services/api';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import {
-  buildCustomScheduleSlides,
   DEFAULT_PRAYER_TEXT,
   DEFAULT_PRAYER_TITLE,
   DEFAULT_ROSTER_TEXT,
   DEFAULT_ROSTER_TITLE,
-  getDefaultBackgroundForScheduleKind,
 } from '@/src/utils/scheduleSlides';
+import { serviceToPlaylistItems } from '@/src/utils/servicePlaylistSync';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/controls';
 import { Input, Textarea } from '@/src/components/ui/input';
-import type { PlaylistItem, ServiceItemType, ServiceOrderItem, Song, WorshipService } from '@/src/types';
+import type { ServiceItemType, ServiceOrderItem, Song, WorshipService } from '@/src/types';
 
 const LITURGY_TYPES: Array<{ value: ServiceItemType; label: string }> = [
   { value: 'countdown', label: '1. Countdown' },
@@ -43,6 +42,7 @@ const LITURGY_TYPES: Array<{ value: ServiceItemType; label: string }> = [
   { value: 'offering', label: '9. Offering' },
   { value: 'announcement', label: '10. Announcement' },
   { value: 'closing', label: '11. Closing' },
+  { value: 'media', label: '12. Foto / Video / YouTube' },
 ];
 
 const EMPTY_ITEM_FORM: Partial<ServiceOrderItem> = {
@@ -56,7 +56,7 @@ const EMPTY_ITEM_FORM: Partial<ServiceOrderItem> = {
 };
 
 export function WorshipPlannerPage() {
-  const { setPlaylistAndSync, sendPlaylistItemToPreview, setActivePage, buildSongPlaylistItem, notify } = useWorshipStore();
+  const { setPlaylistAndSync, sendPlaylistItemToPreview, setActivePage, buildSongPlaylistItem, settings, notify } = useWorshipStore();
   const [services, setServices] = useState<WorshipService[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
   const [selected, setSelected] = useState<WorshipService | null>(null);
@@ -145,15 +145,23 @@ export function WorshipPlannerPage() {
       return;
     }
 
+    const existingItem = editingItemId
+      ? selected.items.find((it) => it.id === editingItemId)
+      : undefined;
+    const nextSongId = itemForm.songId || undefined;
+    const songChanged = Boolean(existingItem && existingItem.songId !== nextSongId);
+
     const nextItem: ServiceOrderItem = {
+      ...(existingItem ?? {}),
       id: editingItemId || `item-${Date.now()}`,
       orderType: itemForm.orderType || 'announcement',
       title: itemForm.title.trim(),
       durationMin: Number(itemForm.durationMin || 5),
-      songId: itemForm.songId || undefined,
+      songId: nextSongId,
       bibleRef: itemForm.bibleRef?.trim() || undefined,
       contentText: itemForm.contentText?.trim() || undefined,
       notes: itemForm.notes?.trim() || undefined,
+      playlistItem: songChanged ? undefined : existingItem?.playlistItem,
     };
 
     const nextItems = editingItemId
@@ -198,73 +206,13 @@ export function WorshipPlannerPage() {
 
   const handlePushToPlaylist = async () => {
     if (!selected) return;
-    const playlistItems: PlaylistItem[] = [];
-
-    for (const item of selected.items) {
-      if (item.songId) {
-        const song = songs.find((s) => s.id === item.songId);
-        if (song) {
-          const built = buildSongPlaylistItem(song, { idPrefix: `pl-${item.id}-` });
-          playlistItems.push({
-            ...built,
-            subtitle: item.orderType || built.subtitle,
-            operatorNotes: item.notes || built.operatorNotes,
-          });
-          continue;
-        }
-      }
-
-      if (item.orderType === 'bible') {
-        const textLines = (item.contentText || item.title)
-          .split('\n\n')
-          .map((l) => l.trim())
-          .filter(Boolean);
-        playlistItems.push({
-          id: `pl-${item.id}`,
-          type: 'bible',
-          title: item.title,
-          subtitle: item.bibleRef || 'Alkitab',
-          rawLyrics: item.contentText || item.title,
-          backgroundUrl: '/src/assets/images/bg_worship_ocean_calm_1795844116168.jpg',
-          backgroundType: 'image',
-          operatorNotes: item.notes,
-          slides: textLines.map((block, idx) => ({
-            id: `${item.id}-sl-${idx}`,
-            label: item.bibleRef || item.title,
-            sectionType: 'scripture',
-            text: block,
-            lines: block.split('\n').filter(Boolean),
-            reference: item.bibleRef,
-          })),
-        });
-        continue;
-      }
-
-      const customKind =
-        item.orderType === 'roster'
-          ? 'roster'
-          : item.orderType === 'prayer'
-          ? 'prayer'
-          : item.orderType === 'sermon'
-          ? 'sermon'
-          : item.orderType === 'countdown'
-          ? 'countdown'
-          : 'announcement';
-
-      const slides = buildCustomScheduleSlides(customKind, item.title, item.contentText || item.title, `pl-${item.id}`);
-
-      playlistItems.push({
-        id: `pl-${item.id}`,
-        type: customKind,
-        title: item.title,
-        subtitle: item.bibleRef || item.orderType,
-        rawLyrics: item.contentText || item.title,
-        backgroundUrl: item.backgroundUrl || getDefaultBackgroundForScheduleKind(customKind),
-        backgroundType: 'image',
-        operatorNotes: item.notes,
-        slides,
-      });
-    }
+    const playlistItems = serviceToPlaylistItems(selected.items, {
+      serviceTitle: selected.title,
+      songs,
+      songToPlaylistItem: (song) => buildSongPlaylistItem(song, { idPrefix: `srv-${selected.id}-` }),
+      displayMode: settings.typography.displayMode || 'double_line',
+      longTextPolicy: settings.typography.longTextPolicy,
+    });
 
     await setPlaylistAndSync(playlistItems);
     if (playlistItems[0]) {
@@ -435,13 +383,13 @@ export function WorshipPlannerPage() {
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-violet-300 tabular-nums">
-                          {idx + 1}. {item.orderType === 'roster' ? 'JADWAL PELAYANAN' : item.orderType === 'prayer' ? 'DOA-DOA' : item.orderType.toUpperCase()} · {item.durationMin} menit
+                          {idx + 1}. {item.orderType === 'roster' ? 'JADWAL PELAYANAN' : item.orderType === 'prayer' ? 'DOA-DOA' : item.orderType === 'media' ? 'FOTO / VIDEO / YOUTUBE' : item.orderType.toUpperCase()} · {item.durationMin} menit
                         </p>
                         <p className="text-sm font-medium text-white truncate">{item.title}</p>
-                        {(item.bibleRef || item.contentText || item.notes) && (
+                        {(item.bibleRef || item.contentText || item.notes || item.backgroundUrl) && (
                           <p className="text-xs text-violet-200/70 truncate mt-0.5">
                             {item.bibleRef ? `Ayat: ${item.bibleRef} · ` : ''}
-                            {item.contentText ? item.contentText.replace(/\n/g, ' | ') : item.notes}
+                            {item.contentText ? item.contentText.replace(/\n/g, ' | ') : item.notes || item.backgroundUrl}
                           </p>
                         )}
                       </div>
