@@ -27,7 +27,6 @@ import type {
 import type { StorageFolderStat, StoragePathsInfo } from './platform';
 
 import { handleDesktopLocalRequest } from './desktopLocalBackend';
-import { getGoogleIdToken } from './googleAuth';
 import { isTauriDesktop } from './platform';
 
 function isStandaloneDesktopOrigin(): boolean {
@@ -282,7 +281,7 @@ export const api = {
       body: JSON.stringify({ action, payload }),
     }),
 
-  // AI Creative Studio & Unified Chatbot AI (Mandatory Google Auth + Fast SSE Streaming)
+  // AI Creative Studio & Unified Chatbot AI (Local PC Key + Fast SSE Streaming)
   sendAiChat: async (payload: {
     message: string;
     mode?: AiChatMode;
@@ -292,10 +291,8 @@ export const api = {
     userEmail?: string;
     userName?: string;
   }) => {
-    const idToken = await getGoogleIdToken();
     return request<AiChatResponse>('/api/ai/chat', {
       method: 'POST',
-      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
       body: JSON.stringify(payload),
     });
   },
@@ -324,7 +321,6 @@ export const api = {
       return { ...localResp, latencyMs: localResp.latencyMs ?? Date.now() - startedAt };
     }
 
-    const idToken = await getGoogleIdToken();
     let res: Response;
     try {
       res = await fetch('/api/ai/chat/stream', {
@@ -332,7 +328,6 @@ export const api = {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
         body: JSON.stringify(payload),
         signal: handlers.signal,
@@ -649,10 +644,8 @@ export const api = {
       typography: Partial<TypographyConfig>;
     }>('/api/ai/refine-theme-typography', { method: 'POST', body: JSON.stringify(payload) }),
   createThemeFromImage: async (payload: AiThemeFromImagePayload) => {
-    const idToken = await getGoogleIdToken();
     return request<AiThemeFromImageResponse>('/api/ai/theme-from-image', {
       method: 'POST',
-      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
       body: JSON.stringify(payload),
     });
   },

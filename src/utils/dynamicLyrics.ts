@@ -14,6 +14,9 @@ export const DEFAULT_TYPOGRAPHY: TypographyConfig = {
   manualFontSize: null,
   lockFontSize: false,
   autoFitFullScreen: false,
+  textScalingMode: 'consistent',
+  lineHeight: 1.15,
+  maxWidthPct: 92,
   autoFitScope: 'stanza',
   textColor: '#FFFFFF',
   textAlign: 'center',
@@ -546,25 +549,186 @@ export function generateSlidesFromLyrics(
   return slides;
 }
 
+/**
+ * Single centralized font-stack resolver shared by Canvas text measurement
+ * and DOM rendering across Preview, Theme Designer, and Live Output.
+ */
+export function resolveFontStack(fontFamily?: string): string {
+  const f = (fontFamily || 'Plus Jakarta Sans').trim();
+  const low = f.toLowerCase();
+  if (/fraunces|lora|bitter|cormorant|playfair|merriweather|cinzel|georgia/.test(low)) {
+    return `"${f}", "Georgia", "Palatino Linotype", "Book Antiqua", serif`;
+  }
+  if (/big shoulders|anton|bebas|archivo black|oswald|barlow/.test(low)) {
+    return `"${f}", "Impact", "Arial Narrow", "Arial Black", sans-serif`;
+  }
+  if (/jetbrains|mono|code|consolas/.test(low)) {
+    return `"${f}", "Cascadia Code", "Consolas", "Courier New", monospace`;
+  }
+  if (/righteous|syne|bricolage|space grotesk|permanent marker/.test(low)) {
+    return `"${f}", "Trebuchet MS", "Segoe UI", sans-serif`;
+  }
+  if (/dancing script/.test(low)) {
+    return `"${f}", "Brush Script MT", "Georgia", cursive`;
+  }
+  return `"${f}", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif`;
+}
+
+export interface DesignResolution {
+  width: number;
+  height: number;
+  aspectRatio: number;
+}
+
+/**
+ * Resolves a Live Output resolution string (e.g. "1920x1080", "1280x720", "1024x768", "4:3")
+ * into a single canonical coordinate system shared identically by Preview and Live Output.
+ * Normalized to 1080px reference height so typography px values stay consistent across 16:9 HD/FHD
+ * while genuinely adapting horizontal width for 4:3 / 16:10 projectors.
+ */
+export function resolveDesignResolution(resolution?: string | null): DesignResolution {
+  const raw = (resolution || '1920x1080').trim().toLowerCase();
+  if (raw === '4:3' || raw === '1024x768' || raw === '1440x1080' || raw === '800x600') {
+    return { width: 1440, height: 1080, aspectRatio: 4 / 3 };
+  }
+  const match = raw.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
+  if (match) {
+    const w = Math.max(640, Number(match[1]));
+    const h = Math.max(480, Number(match[2]));
+    const aspect = w / h;
+    // Normalize height to 1080 so base font sizes stay consistent across 1280x720 & 1920x1080
+    const normalizedWidth = Math.round(1080 * aspect);
+    return {
+      width: Math.max(1200, Math.min(2560, normalizedWidth)),
+      height: 1080,
+      aspectRatio: aspect,
+    };
+  }
+  return { width: 1920, height: 1080, aspectRatio: 16 / 9 };
+}
+
 let measureCanvas: HTMLCanvasElement | null = null;
 let measureCtx: CanvasRenderingContext2D | null = null;
 let fontsEpoch = 0;
 let fontsHooked = false;
+const loadedFontKeys = new Set<string>();
+const pendingFontLoads = new Map<string, Promise<boolean>>();
+const fontMetricsListeners = new Set<() => void>();
 const layoutCache = new Map<string, DynamicLayoutResult>();
-const MAX_LAYOUT_CACHE = 320;
+const MAX_LAYOUT_CACHE = 400;
+
+function bumpFontsEpoch(): void {
+  fontsEpoch += 1;
+  layoutCache.clear();
+  fontMetricsListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore subscriber error
+    }
+  });
+}
+
+export function subscribeFontMetricsChange(listener: () => void): () => void {
+  fontMetricsListeners.add(listener);
+  return () => {
+    fontMetricsListeners.delete(listener);
+  };
+}
+
+/**
+ * Verifies & preloads the requested font face via the FontFaceSet API before measurement,
+ * preventing fallback-font width miscalculations and post-load layout shifts.
+ */
+export function ensureFontLoaded(
+  fontFamily?: string,
+  fontWeight = 700,
+  targetDoc?: Document | null
+): Promise<boolean> {
+  const family = (fontFamily || 'Plus Jakarta Sans').trim();
+  const doc = targetDoc ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc || !('fonts' in doc) || !doc.fonts) {
+    return Promise.resolve(true);
+  }
+  const normalizedWeight = Math.min(900, Math.max(400, Math.round(fontWeight / 100) * 100));
+  const isMainDoc = typeof document !== 'undefined' && doc === document;
+  const key = `${isMainDoc ? 'main' : 'ext'}|${family.toLowerCase()}|${normalizedWeight}`;
+  if (loadedFontKeys.has(key)) {
+    return Promise.resolve(true);
+  }
+  const spec = `${normalizedWeight} 64px "${family}"`;
+  try {
+    if (doc.fonts.check(spec)) {
+      loadedFontKeys.add(key);
+      return Promise.resolve(true);
+    }
+  } catch {
+    // ignore invalid font syntax
+  }
+
+  const existing = pendingFontLoads.get(key);
+  if (existing) return existing;
+
+  const loadPromise = Promise.race<boolean>([
+    doc.fonts
+      .load(spec, 'BESAR KASIH SETIA TUHAN 0123456789')
+      .then((faces) => {
+        loadedFontKeys.add(key);
+        if (faces && faces.length > 0) {
+          bumpFontsEpoch();
+        }
+        return true;
+      })
+      .catch(() => false),
+    new Promise<boolean>((resolve) => {
+      setTimeout(() => resolve(false), 1800);
+    }),
+  ]).finally(() => {
+    pendingFontLoads.delete(key);
+  });
+
+  pendingFontLoads.set(key, loadPromise);
+  return loadPromise;
+}
 
 function getFontsEpoch(): number {
   if (!fontsHooked && typeof document !== 'undefined' && 'fonts' in document) {
     fontsHooked = true;
     void document.fonts.ready.then(() => {
-      fontsEpoch += 1;
-      layoutCache.clear();
+      bumpFontsEpoch();
     });
   }
   return fontsEpoch;
 }
 
-function measureLineWidthPx(text: string, fontSize: number, fontFamily: string, fontWeight: number): number {
+function getFallbackFontWidthFactor(fontFamily: string, isMostlyUpper: boolean): number {
+  const low = (fontFamily || '').toLowerCase();
+  // Narrow / condensed display fonts
+  if (/bebas|big shoulders|barlow condensed|oswald|anton/.test(low)) {
+    return isMostlyUpper ? 0.44 : 0.4;
+  }
+  // Wide geometric / display fonts
+  if (/syne|archivo black|permanent marker|righteous|montserrat/.test(low)) {
+    return isMostlyUpper ? 0.68 : 0.6;
+  }
+  // Serif editorial fonts
+  if (/cinzel|playfair|fraunces|merriweather|lora|cormorant|bitter|georgia/.test(low)) {
+    return isMostlyUpper ? 0.64 : 0.54;
+  }
+  // Monospace
+  if (/jetbrains|mono|code/.test(low)) {
+    return 0.62;
+  }
+  // Clean modern sans-serif (Plus Jakarta Sans, Poppins, Inter, Manrope, DM Sans)
+  return isMostlyUpper ? 0.62 : 0.55;
+}
+
+function measureTextMetricsPx(
+  text: string,
+  fontSize: number,
+  fontFamily: string,
+  fontWeight: number
+): { width: number; metricHeightRatio: number } {
   if (typeof document !== 'undefined') {
     if (!measureCtx) {
       if (!measureCanvas) {
@@ -573,13 +737,30 @@ function measureLineWidthPx(text: string, fontSize: number, fontFamily: string, 
       measureCtx = measureCanvas.getContext('2d');
     }
     if (measureCtx) {
-      measureCtx.font = `${fontWeight} ${fontSize}px "${fontFamily}", "Plus Jakarta Sans", sans-serif`;
-      return measureCtx.measureText(text).width;
+      const stack = resolveFontStack(fontFamily);
+      measureCtx.font = `${fontWeight} ${fontSize}px ${stack}`;
+      const metrics = measureCtx.measureText(text);
+      const ascent = metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent ?? 0;
+      const descent = metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent ?? 0;
+      const measuredBoxHeight = ascent + descent;
+      const metricHeightRatio =
+        measuredBoxHeight > 0 && fontSize > 0
+          ? Math.max(1.0, Math.min(1.45, measuredBoxHeight / fontSize))
+          : 1.08;
+      return { width: metrics.width, metricHeightRatio };
     }
   }
-  // Deterministic conservative fallback for Node/test environments
+  // Deterministic font-aware fallback for Node/test environments
   const isMostlyUpper = text === text.toUpperCase() && text !== text.toLowerCase();
-  return text.length * fontSize * (isMostlyUpper ? 0.62 : 0.55);
+  const factor = getFallbackFontWidthFactor(fontFamily, isMostlyUpper);
+  return {
+    width: text.length * fontSize * factor,
+    metricHeightRatio: 1.08,
+  };
+}
+
+function measureLineWidthPx(text: string, fontSize: number, fontFamily: string, fontWeight: number): number {
+  return measureTextMetricsPx(text, fontSize, fontFamily, fontWeight).width;
 }
 
 export interface DynamicLayoutResult {
@@ -587,6 +768,16 @@ export interface DynamicLayoutResult {
   lines: string[];
   overflowsMinFont: boolean;
   suggestSplit: boolean;
+}
+
+export interface TwoLineGroupLayoutResult {
+  fontSize: number;
+  line1Lines: string[];
+  line2Lines: string[];
+  lineHeightMultiplier: number;
+  line1SlotHeightPx: number;
+  line2SlotHeightPx: number;
+  overflowsMinFont: boolean;
 }
 
 function splitBalancedTwoLines(line: string): string[] {
@@ -640,14 +831,33 @@ export function computeDynamicLayout(
   const motionStyle = typography.motionLyricStyle || 'standard';
   const hasProgPreview = Boolean(options?.hasProgressivePreview);
   const uniformCapPx = options?.uniformCapPx && options.uniformCapPx > 0 ? Math.round(options.uniformCapPx) : 0;
-  const cacheKey = `${epoch}|${viewportWidth}x${viewportHeight}|${typography.fontFamily}|${typography.fontWeight}|${typography.maxFontSize}|${typography.minFontSize}|${typography.manualFontSize ?? ''}|${Boolean(typography.lockFontSize)}|${Boolean(typography.autoFitFullScreen)}|${typography.safeAreaPaddingPct}|${typography.displayMode}|${typography.longTextPolicy}|${Boolean(typography.uppercaseLyrics)}|${textEffect}|${motionStyle}|${typography.letterSpacingEm ?? 0}|${hasProgPreview}|${uniformCapPx}|${rawText}`;
+  const scalingMode: 'consistent' | 'fill' | 'shrink' | 'fixed' =
+    typography.textScalingMode === 'consistent' ||
+    typography.textScalingMode === 'fill' ||
+    typography.textScalingMode === 'shrink' ||
+    typography.textScalingMode === 'fixed'
+      ? typography.textScalingMode
+      : typography.autoFitFullScreen
+      ? 'fill'
+      : 'consistent';
+  const lineHeightMult =
+    typeof typography.lineHeight === 'number' && Number.isFinite(typography.lineHeight)
+      ? Math.min(1.85, Math.max(0.88, typography.lineHeight))
+      : 1.15;
+  const maxWidthPct =
+    typeof typography.maxWidthPct === 'number' && Number.isFinite(typography.maxWidthPct)
+      ? Math.min(100, Math.max(50, typography.maxWidthPct))
+      : 100;
+
+  const cacheKey = `${epoch}|${viewportWidth}x${viewportHeight}|${typography.fontFamily}|${typography.fontWeight}|${typography.maxFontSize}|${typography.minFontSize}|${typography.manualFontSize ?? ''}|${Boolean(typography.lockFontSize)}|${Boolean(typography.autoFitFullScreen)}|${scalingMode}|${lineHeightMult}|${maxWidthPct}|${typography.safeAreaPaddingPct}|${typography.displayMode}|${typography.longTextPolicy}|${Boolean(typography.uppercaseLyrics)}|${textEffect}|${motionStyle}|${typography.letterSpacingEm ?? 0}|${hasProgPreview}|${uniformCapPx}|${rawText}`;
   const cached = layoutCache.get(cacheKey);
   if (cached) {
     return cached;
   }
 
-  const safeFactor = Math.max(0.45, 1 - (typography.safeAreaPaddingPct * 2) / 100);
-  const maxWidth = viewportWidth * safeFactor;
+  const safePadPct = Math.min(24, Math.max(1, Number(typography.safeAreaPaddingPct ?? 4)));
+  const safeFactor = Math.max(0.5, 1 - (safePadPct * 2) / 100);
+  const maxWidth = viewportWidth * safeFactor * (maxWidthPct / 100);
   const maxHeight = viewportHeight * safeFactor;
 
   const normalizedText = typography.uppercaseLyrics ? rawText.toUpperCase() : rawText;
@@ -667,25 +877,26 @@ export function computeDynamicLayout(
 
   const hPadReserve =
     textEffect === 'square_frame' || textEffect === 'glass_pill' || textEffect === 'architectural_block'
-      ? 104
+      ? 72
       : textEffect === 'accent_left_bar' || textEffect === 'editorial_badge'
-      ? 88
+      ? 56
       : typography.textBackgroundOpacity > 0 && textEffect !== 'strip_bars'
-      ? 68
+      ? 48
       : 0;
   const vPadReserve =
     textEffect === 'square_frame' || textEffect === 'glass_pill' || textEffect === 'architectural_block'
-      ? 72
+      ? 48
       : textEffect === 'double_rule' || textEffect === 'cinematic_tracking' || textEffect === 'editorial_badge'
-      ? 76
+      ? 48
       : textEffect === 'accent_left_bar' || textEffect === 'lower_band_rule'
-      ? 42
+      ? 28
       : 0;
 
-  const stripWidthFactor = textEffect === 'strip_bars' ? 0.84 : 1;
-  const safeWidthLimit = Math.max(240, maxWidth * 0.94 * stripWidthFactor - hPadReserve);
-  const progHeightFactor = hasProgPreview ? 0.66 : 1;
-  const safeHeightLimit = Math.max(160, (maxHeight * 0.94 - vPadReserve) * progHeightFactor);
+  const stripWidthFactor = textEffect === 'strip_bars' ? 0.9 : 1;
+  // Use 99% of the user's safe area box without hidden extra margins
+  const safeWidthLimit = Math.max(240, maxWidth * 0.99 * stripWidthFactor - hPadReserve);
+  const progHeightFactor = hasProgPreview ? 0.7 : 1;
+  const safeHeightLimit = Math.max(160, (maxHeight * 0.98 - vPadReserve) * progHeightFactor);
 
   const effectiveLetterSpacing =
     textEffect === 'cinematic_tracking'
@@ -701,23 +912,30 @@ export function computeDynamicLayout(
       typography.displayMode !== 'two_words_progressive');
   const heroScale =
     textEffect === 'editorial_serif' || textEffect === 'serif_sans_contrast'
-      ? 1.22
+      ? 1.1
       : hasHeroScale
-      ? 1.2
+      ? 1.08
       : textEffect === 'mixed_serif_italic'
-      ? 1.06
+      ? 1.04
       : 1;
 
   const measureEffectiveWidth = (ln: string, size: number, applyHeroScale = true): number => {
     const measuredSize = applyHeroScale ? size * heroScale : size;
     const base = measureLineWidthPx(ln, measuredSize, typography.fontFamily, typography.fontWeight);
-    const tracking = Math.max(0, ln.length - 1) * measuredSize * Math.max(0, effectiveLetterSpacing);
-    return base + tracking;
+    const tracking = Math.max(0, ln.length - 1) * measuredSize * effectiveLetterSpacing;
+    return Math.max(0, base + tracking);
   };
 
   const fits = (lines: string[], size: number): boolean => {
-    const lineGapPx = textEffect === 'strip_bars' ? 28 : 8;
-    const lineHeight = size * (hasHeroScale ? 1.24 : 1.26) + lineGapPx;
+    const lineGapPx = textEffect === 'strip_bars' ? 20 : 4;
+    const sampleMetrics = measureTextMetricsPx(
+      lines[0] || 'Ag',
+      size,
+      typography.fontFamily,
+      typography.fontWeight
+    );
+    const effectiveHeightMult = Math.max(lineHeightMult, sampleMetrics.metricHeightRatio * 0.96);
+    const lineHeight = size * effectiveHeightMult + lineGapPx;
     if (lines.length * lineHeight > safeHeightLimit) return false;
     for (let idx = 0; idx < lines.length; idx++) {
       const ln = lines[idx];
@@ -745,29 +963,41 @@ export function computeDynamicLayout(
         result.push(ln);
         continue;
       }
+      // Prioritize balanced 2-line wrapping before shrinking font size
       const twoBalanced = splitBalancedTwoLines(ln);
       if (twoBalanced.every((part) => measureEffectiveWidth(part, targetPx, applyHero) <= safeWidthLimit)) {
         result.push(...twoBalanced);
         continue;
       }
-      const approxCharW = Math.max(0.54, 0.58 + Math.max(0, effectiveLetterSpacing)) * (targetPx * heroScale);
-      let estChars = Math.max(8, Math.floor(safeWidthLimit / approxCharW));
-      let chunks = splitLineAtWordBoundary(ln, estChars);
-      while (
-        estChars > 6 &&
-        chunks.some((part) => measureEffectiveWidth(part, targetPx, applyHero) > safeWidthLimit)
-      ) {
-        estChars -= 2;
-        chunks = splitLineAtWordBoundary(ln, estChars);
+      // Greedy pixel-accurate word wrapping without ever splitting mid-word
+      const wrappedChunks: string[] = [];
+      let current = '';
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (measureEffectiveWidth(candidate, targetPx, applyHero) <= safeWidthLimit) {
+          current = candidate;
+        } else if (current) {
+          wrappedChunks.push(current);
+          current = word;
+        } else {
+          wrappedChunks.push(word);
+          current = '';
+        }
       }
-      result.push(...chunks);
+      if (current) wrappedChunks.push(current);
+      result.push(...wrappedChunks);
     }
     return result;
   };
 
-  if (typography.autoFitFullScreen) {
-    const ceiling = uniformCapPx > 0 ? Math.min(200, uniformCapPx) : 200;
-    const floorMin = Math.max(24, Math.min(typography.minFontSize, ceiling));
+  // MODE B: SMART ADAPTIVE ("fill" / Penuh Layar — short lyrics large, long lyrics wrapped before gentle shrink)
+  if (scalingMode === 'fill' || typography.autoFitFullScreen) {
+    const userMax = Math.min(300, Math.max(48, Number(typography.maxFontSize) || 260));
+    const maxCap = typography.textScalingMode === 'fill'
+      ? Math.min(300, Math.max(userMax, 260))
+      : Math.min(300, Math.max(userMax, 260));
+    const ceiling = uniformCapPx > 0 ? Math.min(maxCap, uniformCapPx) : maxCap;
+    const floorMin = Math.max(24, Math.min(typography.minFontSize || 44, ceiling));
     let low = floorMin;
     let high = ceiling;
     let bestSize = -1;
@@ -803,146 +1033,170 @@ export function computeDynamicLayout(
     });
   }
 
-  const isLockedSize = Boolean(
-    typography.lockFontSize || (typography.manualFontSize && typography.manualFontSize > 0)
+  const rawTarget = Math.min(
+    300,
+    Math.max(
+      24,
+      Math.round(
+        typography.manualFontSize && typography.manualFontSize > 0
+          ? typography.manualFontSize
+          : typography.maxFontSize || 84
+      )
+    )
   );
-  const rawLockedTarget =
-    typography.manualFontSize && typography.manualFontSize > 0
-      ? typography.manualFontSize
-      : typography.maxFontSize;
-  const lockedTargetSize =
-    uniformCapPx > 0 ? Math.min(rawLockedTarget, uniformCapPx) : rawLockedTarget;
 
-  if (isLockedSize && lockedTargetSize > 0) {
-    const wrappedAtTarget = wrapInputLinesToWidth(inputLines, lockedTargetSize);
-    if (fits(wrappedAtTarget, lockedTargetSize)) {
+  // MODE C: MANUAL SIZE ("fixed" — exact user px with screen-boundary overflow guard)
+  if (scalingMode === 'fixed') {
+    const wrappedAtExact = wrapInputLinesToWidth(inputLines, rawTarget);
+    if (fits(wrappedAtExact, rawTarget)) {
       return storeLayoutCache(cacheKey, {
-        fontSize: lockedTargetSize,
-        lines: wrappedAtTarget,
+        fontSize: rawTarget,
+        lines: wrappedAtExact,
         overflowsMinFont: false,
         suggestSplit: false,
       });
     }
-
-    // Re-wrap at each candidate font size instead of locking narrow multi-line wrapping from a huge size!
-    const hardFloor = Math.max(24, Math.min(typography.minFontSize, lockedTargetSize));
+    // Screen-overflow protection: never allow text to clip off the Live Output frame
+    const hardFloor = Math.max(24, Math.min(typography.minFontSize || 24, rawTarget));
     let low = hardFloor;
-    let high = lockedTargetSize;
-    let bestSize = -1;
-    let bestLines = wrappedAtTarget;
-
+    let high = rawTarget - 1;
+    let safeBest = -1;
+    let safeLines = wrappedAtExact;
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
       const candidateLines = wrapInputLinesToWidth(inputLines, mid);
       if (fits(candidateLines, mid)) {
-        bestSize = mid;
-        bestLines = candidateLines;
+        safeBest = mid;
+        safeLines = candidateLines;
         low = mid + 1;
       } else {
         high = mid - 1;
       }
     }
-
-    const resolvedSize = bestSize !== -1 ? bestSize : hardFloor;
-    const resolvedLines = bestSize !== -1 ? bestLines : wrapInputLinesToWidth(inputLines, hardFloor);
+    const guardedSize = safeBest !== -1 ? safeBest : hardFloor;
+    const guardedLines = safeBest !== -1 ? safeLines : wrapInputLinesToWidth(inputLines, hardFloor);
     return storeLayoutCache(cacheKey, {
-      fontSize: resolvedSize,
-      lines: resolvedLines,
-      overflowsMinFont: !fits(resolvedLines, resolvedSize),
+      fontSize: guardedSize,
+      lines: guardedLines,
+      overflowsMinFont: !fits(guardedLines, guardedSize),
       suggestSplit: false,
     });
   }
 
-  const effectiveMaxFont =
-    uniformCapPx > 0 ? Math.min(typography.maxFontSize, uniformCapPx) : typography.maxFontSize;
+  // MODE A: CONSISTENT SIZE ("consistent" & legacy "shrink") — stable base size, balanced wrap first, gentle shrink only if overflow
+  const lockedTargetSize =
+    uniformCapPx > 0 ? Math.min(rawTarget, uniformCapPx) : rawTarget;
 
-  const findMaxFittingSize = (lines: string[]): number => {
-    let low = Math.min(typography.minFontSize, effectiveMaxFont);
-    let high = effectiveMaxFont;
-    let best = -1;
-
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      if (fits(lines, mid)) {
-        best = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-    return best;
-  };
-
-  // EasyWorship-style single_line & scripture projection:
-  // Long verses (>72 chars) wrap into balanced 36-42 char lines so they render at large 68-86px HDMI fonts.
-  // Medium sentences split cleanly into 2 balanced lines whenever 2 lines allow a larger font.
-  if (inputLines.length === 1 && inputLines[0].length > 72) {
-    const multiWrapped = splitLineAtWordBoundary(inputLines[0], 40);
-    const multiSize = findMaxFittingSize(multiWrapped);
-    if (multiSize !== -1) {
-      return storeLayoutCache(cacheKey, {
-        fontSize: multiSize,
-        lines: multiWrapped,
-        overflowsMinFont: false,
-        suggestSplit: false,
-      });
-    }
-  }
-
-  if (
-    (typography.displayMode === 'single_line' || typography.displayMode === 'progressive') &&
-    inputLines.length === 1
-  ) {
-    const single = inputLines[0];
-    const singleSize = findMaxFittingSize([single]);
-    const wordsCount = single.split(/\s+/).filter(Boolean).length;
-    if (wordsCount >= 3 && (singleSize === -1 || singleSize < effectiveMaxFont * 0.92)) {
-      const balanced = splitBalancedTwoLines(single);
-      const balancedSize = findMaxFittingSize(balanced);
-      if (balancedSize > Math.max(singleSize, 0) + 6) {
-        return storeLayoutCache(cacheKey, {
-          fontSize: balancedSize,
-          lines: balanced,
-          overflowsMinFont: false,
-          suggestSplit: false,
-        });
-      }
-    }
-  }
-
-  const bestSize = findMaxFittingSize(inputLines);
-  if (bestSize !== -1) {
+  const wrappedAtTarget = wrapInputLinesToWidth(inputLines, lockedTargetSize);
+  if (fits(wrappedAtTarget, lockedTargetSize)) {
     return storeLayoutCache(cacheKey, {
-      fontSize: bestSize,
-      lines: inputLines,
+      fontSize: lockedTargetSize,
+      lines: wrappedAtTarget,
       overflowsMinFont: false,
       suggestSplit: false,
     });
   }
 
-  // Text doesn't fit on one line at minFontSize
-  if (typography.displayMode === 'single_line' && typography.longTextPolicy === 'wrap_two_lines') {
-    const wrapped = inputLines.flatMap((ln) => splitBalancedTwoLines(ln));
-    const wrappedSize = findMaxFittingSize(wrapped);
-    if (wrappedSize !== -1) {
-      return storeLayoutCache(cacheKey, {
-        fontSize: wrappedSize,
-        lines: wrapped,
-        overflowsMinFont: false,
-        suggestSplit: false,
-      });
+  const hardFloor = Math.max(24, Math.min(typography.minFontSize || 40, lockedTargetSize));
+  let low = hardFloor;
+  let high = lockedTargetSize;
+  let bestSize = -1;
+  let bestLines = wrappedAtTarget;
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidateLines = wrapInputLinesToWidth(inputLines, mid);
+    if (fits(candidateLines, mid)) {
+      bestSize = mid;
+      bestLines = candidateLines;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
     }
   }
 
-  // Fallback: wrap cleanly at word boundaries and suggest splitting to next slide
-  const safeWrapped = inputLines.flatMap((ln) => splitLineAtWordBoundary(ln, 34));
-  const fallbackSize = Math.max(typography.minFontSize, findMaxFittingSize(safeWrapped));
+  const resolvedSize = bestSize !== -1 ? bestSize : hardFloor;
+  const resolvedLines = bestSize !== -1 ? bestLines : wrapInputLinesToWidth(inputLines, hardFloor);
   return storeLayoutCache(cacheKey, {
-    fontSize: fallbackSize === -1 ? typography.minFontSize : fallbackSize,
-    lines: safeWrapped,
-    overflowsMinFont: true,
-    suggestSplit: true,
+    fontSize: resolvedSize,
+    lines: resolvedLines,
+    overflowsMinFont: !fits(resolvedLines, resolvedSize),
+    suggestSplit: false,
   });
+}
+
+/**
+ * Consistent Two-Line Lyrics Group Calculator (Section 4):
+ * Treats Line 1 and Line 2 as ONE typography group so BOTH lines always share
+ * the EXACT same font size (determined by the line needing the most space),
+ * and reserves stable slot heights so Line 1 NEVER resizes or jumps when Line 2 appears.
+ */
+export function computeTwoLineGroupLayout(
+  line1Raw: string,
+  line2Raw: string,
+  typography: TypographyConfig,
+  viewportWidth = 1920,
+  viewportHeight = 1080,
+  uniformCapPx?: number
+): TwoLineGroupLayoutResult {
+  const lineHeightMult =
+    typeof typography.lineHeight === 'number' && Number.isFinite(typography.lineHeight)
+      ? Math.min(1.85, Math.max(0.88, typography.lineHeight))
+      : 1.15;
+
+  const clean1 = (line1Raw || '').trim();
+  const clean2 = (line2Raw || '').trim();
+  const combined = clean2 ? `${clean1}\n${clean2}` : clean1;
+
+  // Compute combined group fit so both lines fit comfortably inside the Live Output frame at ONE shared size
+  const combinedLayout = computeDynamicLayout(combined, typography, viewportWidth, viewportHeight, {
+    uniformCapPx,
+  });
+  const sharedSize = combinedLayout.fontSize;
+
+  // Measure each line individually AT that exact shared font size (fixed mode so neither line diverges!)
+  const lockedTyp: TypographyConfig = {
+    ...typography,
+    textScalingMode: 'fixed',
+    autoFitFullScreen: false,
+    manualFontSize: sharedSize,
+    maxFontSize: sharedSize,
+    lockFontSize: true,
+  };
+  const l1Layout = clean1
+    ? computeDynamicLayout(clean1, lockedTyp, viewportWidth, viewportHeight)
+    : { fontSize: sharedSize, lines: [], overflowsMinFont: false, suggestSplit: false };
+  const l2Layout = clean2
+    ? computeDynamicLayout(clean2, lockedTyp, viewportWidth, viewportHeight)
+    : { fontSize: sharedSize, lines: [], overflowsMinFont: false, suggestSplit: false };
+
+  // Guarantee identical font size across both lines (minimum of both in case of overflow guard)
+  const finalSize = Math.min(sharedSize, l1Layout.fontSize, clean2 ? l2Layout.fontSize : sharedSize);
+  const finalLockedTyp: TypographyConfig = {
+    ...lockedTyp,
+    manualFontSize: finalSize,
+    maxFontSize: finalSize,
+  };
+  const finalL1 = clean1
+    ? computeDynamicLayout(clean1, finalLockedTyp, viewportWidth, viewportHeight)
+    : { fontSize: finalSize, lines: [], overflowsMinFont: false, suggestSplit: false };
+  const finalL2 = clean2
+    ? computeDynamicLayout(clean2, finalLockedTyp, viewportWidth, viewportHeight)
+    : { fontSize: finalSize, lines: [], overflowsMinFont: false, suggestSplit: false };
+
+  const singleRowPx = Math.round(finalSize * lineHeightMult);
+  const line1SlotHeightPx = Math.max(1, finalL1.lines.length) * singleRowPx;
+  const line2SlotHeightPx = Math.max(1, finalL2.lines.length || 1) * singleRowPx;
+
+  return {
+    fontSize: finalSize,
+    line1Lines: finalL1.lines,
+    line2Lines: finalL2.lines,
+    lineHeightMultiplier: lineHeightMult,
+    line1SlotHeightPx,
+    line2SlotHeightPx,
+    overflowsMinFont: combinedLayout.overflowsMinFont || finalL1.overflowsMinFont || finalL2.overflowsMinFont,
+  };
 }
 
 function resolveSlideStanzaKey(slide: SlideContent | null | undefined): string {
@@ -958,8 +1212,12 @@ function resolveSlideStanzaKey(slide: SlideContent | null | undefined): string {
 }
 
 /**
- * Computes layout for the active slide while enforcing uniform font size across peer slides
- * (per bait/stanza or across the entire song) so font size never jumps unexpectedly when changing slides.
+ * Computes slide-aware layout using the centralized Smart Typography Engine.
+ * - In 'consistent' mode: harmonizes font size across peer slides (defaulting to song-wide stability)
+ *   so switching slides NEVER causes random font-size jumps.
+ * - In 'fixed' (Manual) mode: honors exact manual size with per-slide overflow protection.
+ * - In 'fill' (Smart Adaptive) mode: allows short slides to fill the screen up to maxFontSize while
+ *   respecting explicit 'stanza' or 'song' scope when requested.
  */
 export function computeSlideAwareLayout(
   activeSlideText: string,
@@ -971,16 +1229,19 @@ export function computeSlideAwareLayout(
   viewportHeight = 1080,
   options?: DynamicLayoutOptions
 ): DynamicLayoutResult {
-  const isLocked = Boolean(
-    typography.lockFontSize || (typography.manualFontSize && typography.manualFontSize > 0)
-  );
-  const scope: 'stanza' | 'song' | 'slide' = typography.autoFitFullScreen
-    ? typography.autoFitScope || 'stanza'
-    : isLocked
-    ? typography.autoFitScope === 'stanza'
-      ? 'stanza'
-      : 'song'
-    : 'slide';
+  if (typography.textScalingMode === 'fixed') {
+    return computeDynamicLayout(activeSlideText, typography, viewportWidth, viewportHeight, options);
+  }
+
+  const isConsistentMode = typography.textScalingMode === 'consistent';
+  const scope: 'stanza' | 'song' | 'slide' =
+    typography.autoFitScope === 'song' || typography.autoFitScope === 'stanza'
+      ? typography.autoFitScope
+      : typography.autoFitScope === 'slide'
+      ? 'slide'
+      : isConsistentMode
+      ? 'song'
+      : 'slide';
 
   if (scope === 'slide' || !peerSlides || peerSlides.length <= 1) {
     return computeDynamicLayout(activeSlideText, typography, viewportWidth, viewportHeight, options);

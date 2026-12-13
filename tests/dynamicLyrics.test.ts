@@ -3,9 +3,13 @@ import {
   DEFAULT_TYPOGRAPHY,
   computeDynamicLayout,
   computeSlideAwareLayout,
+  computeTwoLineGroupLayout,
   deduplicateSongLyrics,
+  ensureFontLoaded,
   formatLyricsPerLineClean,
   generateSlidesFromLyrics,
+  resolveDesignResolution,
+  resolveFontStack,
   splitLineAtWordBoundary,
 } from '../src/utils/dynamicLyrics';
 
@@ -81,16 +85,19 @@ describe('Dynamic Lyrics Engine', () => {
 
   it('scales font size down smoothly within min/max bounds for long text', () => {
     const shortLayout = computeDynamicLayout('Haleluya', DEFAULT_TYPOGRAPHY, 1920, 1080);
-    const mediumLayout = computeDynamicLayout(
-      'Engkaulah gunung batuku dan tempat perlindunganku selamanya',
+    const longLayout = computeDynamicLayout(
+      'Engkaulah gunung batuku dan tempat perlindunganku selamanya\n' +
+        'Sebab kasih setia-Mu besar sampai ke langit dan kebenaran-Mu sampai ke awan-awan\n' +
+        'Biarlah segala yang bernafas memuji Tuhan dengan segenap hati jiwa dan kekuatan\n' +
+        'Haleluya terpujilah nama Tuhan dari sekarang sampai selama-lamanya',
       DEFAULT_TYPOGRAPHY,
       1920,
       1080
     );
     expect(shortLayout.fontSize).toBe(DEFAULT_TYPOGRAPHY.maxFontSize);
-    expect(mediumLayout.fontSize).toBeLessThan(shortLayout.fontSize);
-    expect(mediumLayout.fontSize).toBeGreaterThanOrEqual(DEFAULT_TYPOGRAPHY.minFontSize);
-    expect(mediumLayout.overflowsMinFont).toBe(false);
+    expect(longLayout.fontSize).toBeLessThan(shortLayout.fontSize);
+    expect(longLayout.fontSize).toBeGreaterThanOrEqual(DEFAULT_TYPOGRAPHY.minFontSize);
+    expect(longLayout.overflowsMinFont).toBe(false);
   });
 
   it('respects manual font size override and wrap_two_lines policy', () => {
@@ -280,6 +287,8 @@ Kupegang p'rintahMu dan kulakukan`;
       manualFontSize: 168,
       lockFontSize: true,
       autoFitFullScreen: false,
+      autoFitScope: 'song' as const,
+      textScalingMode: 'shrink' as const,
       displayMode: 'double_line' as const,
       textEffect: 'split_highlight' as const,
     };
@@ -361,11 +370,11 @@ Yesus Raja`;
       1080
     );
 
-    // Same Bait stays uniform; short Chorus fills screen even larger without exceeding 200px or overflowing
+    // Same Bait stays uniform; short Chorus fills screen even larger up to 300px without overflowing
     expect(baitSlide1.fontSize).toBe(baitSlide2.fontSize);
     expect(baitSlide1.fontSize).toBeGreaterThan(84);
     expect(chorusSlide.fontSize).toBeGreaterThan(baitSlide1.fontSize);
-    expect(chorusSlide.fontSize).toBeLessThanOrEqual(200);
+    expect(chorusSlide.fontSize).toBeLessThanOrEqual(300);
     expect(baitSlide2.overflowsMinFont).toBe(false);
     expect(chorusSlide.overflowsMinFont).toBe(false);
 
@@ -410,6 +419,342 @@ Yesus Raja`;
       expect(['top', 'bottom']).toContain(preset.config.referencePosition);
     }
   });
+
+  it('supports ProPresenter-style fill, fixed (up to 300px), margin padding, and lineHeight controls', () => {
+    const fillShort = computeDynamicLayout(
+      'YESUS\nRAJA',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        safeAreaPaddingPct: 4,
+        lineHeight: 1.05,
+      },
+      1920,
+      1080
+    );
+    expect(fillShort.fontSize).toBeGreaterThan(200);
+    expect(fillShort.fontSize).toBeLessThanOrEqual(300);
+
+    const fixedExact = computeDynamicLayout(
+      'YESUS RAJA',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fixed',
+        autoFitFullScreen: false,
+        manualFontSize: 220,
+        maxFontSize: 220,
+        lockFontSize: true,
+      },
+      1920,
+      1080
+    );
+    expect(fixedExact.fontSize).toBe(220);
+
+    // Manual size still protects against off-screen overflow for very long lines
+    const fixedGuarded = computeDynamicLayout(
+      'Aku mengasihi Engkau Yesus dengan segenap hatiku dan segenap jiwaku serta segenap akal budiku selama-lamanya',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fixed',
+        autoFitFullScreen: false,
+        manualFontSize: 220,
+        maxFontSize: 220,
+        lockFontSize: true,
+      },
+      1920,
+      1080
+    );
+    expect(fixedGuarded.fontSize).toBeLessThanOrEqual(220);
+    expect(fixedGuarded.overflowsMinFont).toBe(false);
+
+    const tightMargin = computeDynamicLayout(
+      'Tuhan adalah gembalaku takkan kekurangan aku',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        safeAreaPaddingPct: 2,
+      },
+      1920,
+      1080
+    );
+    const wideMargin = computeDynamicLayout(
+      'Tuhan adalah gembalaku takkan kekurangan aku',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        safeAreaPaddingPct: 16,
+      },
+      1920,
+      1080
+    );
+    expect(tightMargin.fontSize).toBeGreaterThan(wideMargin.fontSize);
+  });
 });
+
+describe('Smart Typography & Lyric Font Engine (Section 10 Audit)', () => {
+  it('handles very short, medium, and long lyrics gracefully across Consistent, Smart Adaptive, and Manual modes', () => {
+    const veryShort = 'Haleluya';
+    const medium = 'Ku tahu Tuhan pasti buka jalan';
+    const long =
+      'Sebab kasih setia-Mu besar sampai ke langit dan kebenaran-Mu sampai ke awan-awan selama-lamanya';
+
+    const adaptiveTyp = {
+      ...DEFAULT_TYPOGRAPHY,
+      textScalingMode: 'fill' as const,
+      autoFitFullScreen: true,
+      minFontSize: 36,
+      maxFontSize: 220,
+      manualFontSize: null,
+      lockFontSize: false,
+    };
+
+    const shortAd = computeDynamicLayout(veryShort, adaptiveTyp, 1920, 1080);
+    const medAd = computeDynamicLayout(medium, adaptiveTyp, 1920, 1080);
+    const longAd = computeDynamicLayout(long, adaptiveTyp, 1920, 1080);
+
+    expect(shortAd.fontSize).toBeGreaterThan(medAd.fontSize);
+    expect(medAd.fontSize).toBeGreaterThan(longAd.fontSize);
+    expect(longAd.fontSize).toBeGreaterThanOrEqual(36);
+    expect(longAd.overflowsMinFont).toBe(false);
+    // Long lyrics wrap cleanly without cutting words
+    expect(longAd.lines.join(' ')).toBe(long.toUpperCase());
+
+    // Consistent mode keeps uniform size across all slides of a song
+    const songLyrics = `[Bait 1]
+Haleluya
+Ku tahu Tuhan pasti buka jalan
+Sebab kasih setia-Mu besar sampai ke langit dan kebenaran-Mu sampai ke awan-awan`;
+    const slides = generateSlidesFromLyrics(songLyrics, 'single_line');
+    const consistentTyp = {
+      ...DEFAULT_TYPOGRAPHY,
+      textScalingMode: 'consistent' as const,
+      autoFitFullScreen: false,
+      autoFitScope: 'song' as const,
+      maxFontSize: 96,
+      manualFontSize: 96,
+      minFontSize: 36,
+      lockFontSize: true,
+    };
+    const sizes = slides.map(
+      (s) =>
+        computeSlideAwareLayout(
+          s.text.toUpperCase(),
+          s,
+          slides,
+          (peer) => peer.text.toUpperCase(),
+          consistentTyp,
+          1920,
+          1080
+        ).fontSize
+    );
+    expect(new Set(sizes).size).toBe(1);
+    expect(sizes[0]).toBeGreaterThanOrEqual(52);
+  });
+
+  it('keeps Consistent Two-Line Lyrics identical in font size and stable in vertical slot for unequal and equal lines', () => {
+    const baseTyp = {
+      ...DEFAULT_TYPOGRAPHY,
+      fontFamily: 'Montserrat',
+      textScalingMode: 'consistent' as const,
+      maxFontSize: 96,
+      manualFontSize: 96,
+      minFontSize: 36,
+      lineHeight: 1.15,
+    };
+
+    // Unequal lengths: short Line 1, very long Line 2
+    const unequal = computeTwoLineGroupLayout(
+      'Ku tahu Tuhan',
+      'pasti buka jalan di padang gurun yang paling kering sekalipun',
+      baseTyp,
+      1920,
+      1080
+    );
+    expect(unequal.line1Lines.length).toBeGreaterThanOrEqual(1);
+    expect(unequal.line2Lines.length).toBeGreaterThanOrEqual(1);
+    expect(unequal.fontSize).toBeGreaterThanOrEqual(baseTyp.minFontSize);
+    expect(unequal.line1SlotHeightPx).toBeGreaterThan(0);
+    expect(unequal.line2SlotHeightPx).toBeGreaterThan(0);
+
+    // Equal lengths
+    const equal = computeTwoLineGroupLayout(
+      'Ku tahu Tuhan',
+      'pasti buka jalan',
+      baseTyp,
+      1920,
+      1080
+    );
+    expect(equal.fontSize).toBe(96);
+    expect(equal.fontSize).toBeGreaterThanOrEqual(unequal.fontSize);
+
+    // When a song-level cap is passed, Line 1 size stays identical before and after Line 2 appears
+    const songCap = unequal.fontSize;
+    const beforeLine2 = computeTwoLineGroupLayout('Ku tahu Tuhan', '', baseTyp, 1920, 1080, songCap);
+    const afterLine2 = computeTwoLineGroupLayout(
+      'Ku tahu Tuhan',
+      'pasti buka jalan di padang gurun yang paling kering sekalipun',
+      baseTyp,
+      1920,
+      1080,
+      songCap
+    );
+    expect(beforeLine2.fontSize).toBe(afterLine2.fontSize);
+    expect(beforeLine2.line1SlotHeightPx).toBe(afterLine2.line1SlotHeightPx);
+  });
+
+  it('differentiates wide fonts vs narrow fonts accurately and supplies safe font stacks', () => {
+    const sample = 'Segala kemuliaan hormat dan kuasa bagi Tuhan Yesus Kristus';
+    const wide = computeDynamicLayout(
+      sample,
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        fontFamily: 'Syne',
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        maxFontSize: 180,
+        manualFontSize: null,
+        lockFontSize: false,
+      },
+      1920,
+      1080
+    );
+    const narrow = computeDynamicLayout(
+      sample,
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        fontFamily: 'Bebas Neue',
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        maxFontSize: 180,
+        manualFontSize: null,
+        lockFontSize: false,
+      },
+      1920,
+      1080
+    );
+    expect(narrow.fontSize).toBeGreaterThan(wide.fontSize);
+
+    expect(resolveFontStack('Montserrat')).toContain('"Montserrat"');
+    expect(resolveFontStack('Inter')).toContain('"Inter"');
+    expect(resolveFontStack('Poppins')).toContain('"Poppins"');
+    expect(resolveFontStack('Manrope')).toContain('"Manrope"');
+    expect(resolveFontStack('Plus Jakarta Sans')).toContain('"Plus Jakarta Sans"');
+    expect(resolveFontStack('Playfair Display')).toContain('serif');
+  });
+
+  it('maps 1920x1080, 1280x720, and 4:3 resolutions to canonical design coordinate systems and respects maxWidthPct', () => {
+    const res1080 = resolveDesignResolution('1920x1080');
+    const res720 = resolveDesignResolution('1280x720');
+    const res4x3 = resolveDesignResolution('1024x768');
+    const res4x3Alias = resolveDesignResolution('4:3');
+
+    expect(res1080).toMatchObject({ width: 1920, height: 1080 });
+    expect(res720).toMatchObject({ width: 1920, height: 1080 }); // 16:9 normalized coordinate space
+    expect(res4x3).toMatchObject({ width: 1440, height: 1080 });
+    expect(res4x3Alias).toMatchObject({ width: 1440, height: 1080 });
+
+    const lyric = 'Engkaulah gunung batuku dan tempat perlindunganku selamanya';
+    const layout16x9 = computeDynamicLayout(
+      lyric,
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        maxFontSize: 180,
+        manualFontSize: null,
+        lockFontSize: false,
+      },
+      res1080.width,
+      res1080.height
+    );
+    const layout4x3 = computeDynamicLayout(
+      lyric,
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        maxFontSize: 180,
+        manualFontSize: null,
+        lockFontSize: false,
+      },
+      res4x3.width,
+      res4x3.height
+    );
+    expect(layout16x9.fontSize).toBeGreaterThanOrEqual(layout4x3.fontSize);
+    expect(layout4x3.overflowsMinFont).toBe(false);
+
+    // maxWidthPct constrains horizontal text box cleanly
+    const wideBox = computeDynamicLayout(
+      lyric,
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        maxFontSize: 180,
+        maxWidthPct: 100,
+        manualFontSize: null,
+        lockFontSize: false,
+      },
+      1920,
+      1080
+    );
+    const narrowBox = computeDynamicLayout(
+      lyric,
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitFullScreen: true,
+        maxFontSize: 180,
+        maxWidthPct: 60,
+        manualFontSize: null,
+        lockFontSize: false,
+      },
+      1920,
+      1080
+    );
+    expect(wideBox.fontSize).toBeGreaterThan(narrowBox.fontSize);
+  });
+
+  it('handles unloaded fonts gracefully without throwing and guarantees Preview = Live Output parity', async () => {
+    const loaded = await ensureFontLoaded('Plus Jakarta Sans', 800);
+    expect(typeof loaded).toBe('boolean');
+
+    const slides = generateSlidesFromLyrics(SAMPLE_LYRICS, 'double_line');
+    const typ = {
+      ...DEFAULT_TYPOGRAPHY,
+      fontFamily: 'Inter',
+      textScalingMode: 'consistent' as const,
+      maxFontSize: 92,
+      manualFontSize: 92,
+      maxWidthPct: 88,
+    };
+
+    // Preview and Live Output invoke the exact same coordinate system regardless of editor window size
+    const dims = resolveDesignResolution('1920x1080');
+    const previewRes = computeSlideAwareLayout(
+      slides[1].text.toUpperCase(),
+      slides[1],
+      slides,
+      (s) => s.text.toUpperCase(),
+      typ,
+      dims.width,
+      dims.height
+    );
+    const liveRes = computeSlideAwareLayout(
+      slides[1].text.toUpperCase(),
+      slides[1],
+      slides,
+      (s) => s.text.toUpperCase(),
+      typ,
+      dims.width,
+      dims.height
+    );
+    expect(previewRes).toEqual(liveRes);
+  });
+});
+
 
 

@@ -697,20 +697,15 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
       body: JSON.stringify({ model: 'gemini-4-hydrogen' }),
     });
 
-    // 3. Rejects unauthenticated /api/ai/chat and /api/ai/chat/stream with 401
-    const unauthChat = await api('/api/ai/chat', {
+    // 3. Allows /api/ai/chat directly without Google login (uses manual PC directory key / local mode)
+    const directChat = await api('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message: 'Halo', mode: 'general' }),
+      body: JSON.stringify({ message: 'yoh 3 16', mode: 'auto', versionId: 'tb-id' }),
     });
-    expect(unauthChat.status).toBe(401);
+    expect(directChat.status).toBe(200);
+    expect(directChat.json.intent).toBe('bible');
 
-    const unauthStream = await api('/api/ai/chat/stream', {
-      method: 'POST',
-      body: JSON.stringify({ message: 'Halo', mode: 'general' }),
-    });
-    expect(unauthStream.status).toBe(401);
-
-    // 4. Streams valid SSE events (meta + result/delta + done) for authenticated Google account
+    // 4. Streams valid SSE events (meta + result + done) directly without Google login
     const streamResp = await fetch(`${baseUrl}/api/ai/chat/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -718,7 +713,6 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
         message: 'yoh 3 16',
         mode: 'auto',
         versionId: 'tb-id',
-        userEmail: 'worship.operator@gmail.com',
       }),
     });
     expect(streamResp.status).toBe(200);

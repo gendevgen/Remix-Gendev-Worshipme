@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  ExternalLink,
   Eye,
   FileText,
   History,
@@ -14,7 +13,6 @@ import {
   ImagePlus,
   ListPlus,
   Loader2,
-  LogOut,
   Megaphone,
   MessageSquare,
   Mic,
@@ -30,20 +28,11 @@ import {
   Sparkles,
   Square,
   Trash2,
-  UserCheck,
   Wand2,
   X,
   Zap,
 } from 'lucide-react';
 import { api } from '@/src/services/api';
-import {
-  cancelGoogleSignIn,
-  signInWithGoogle,
-  signOutGoogle,
-  subscribeGoogleAuthState,
-  type GoogleAccountProfile,
-} from '@/src/services/googleAuth';
-import { isTauriDesktop } from '@/src/services/platform';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import { SlideCanvas } from '@/src/components/SlideCanvas';
 import { GeminiModelsPanel } from '@/src/components/GeminiModelsPanel';
@@ -212,11 +201,6 @@ export function AiStudioPage() {
     notify,
   } = useWorshipStore();
 
-  const [authReady, setAuthReady] = useState(false);
-  const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
   const [mode, setMode] = useState<AiChatMode>('auto');
   const [rightPanelTab, setRightPanelTab] = useState<'preview' | 'settings'>('preview');
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
@@ -244,26 +228,9 @@ export function AiStudioPage() {
   const [activeModelLabel, setActiveModelLabel] = useState('gemini-4-hydrogen');
   const [geminiConfigured, setGeminiConfigured] = useState(false);
 
-  const googleEmail = googleUser?.email ?? null;
-
-  useEffect(() => {
-    return subscribeGoogleAuthState(({ ready, user }) => {
-      setAuthReady(ready);
-      setGoogleUser(user);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!authReady) return;
-    const accountSessions = loadSavedChatSessions(googleEmail);
-    setSessions(accountSessions);
-    setActiveSessionId(accountSessions[0]?.id || '');
-    setHistoryDrawerOpen(false);
-  }, [authReady, googleEmail]);
-
   const activeSession = useMemo(
-    () => sessions.find((s) => s.id === activeSessionId) || sessions[0] || createFreshSession(googleEmail),
-    [activeSessionId, googleEmail, sessions]
+    () => sessions.find((s) => s.id === activeSessionId) || sessions[0] || createFreshSession(null),
+    [activeSessionId, sessions]
   );
   const messages = activeSession.messages;
 
@@ -284,16 +251,16 @@ export function AiStudioPage() {
           messages: nextMsgs,
         };
       });
-      persistChatSessions(next, googleEmail);
+      persistChatSessions(next, null);
       return next;
     });
   };
 
   const handleStartNewChat = () => {
-    const fresh = createFreshSession(googleEmail);
+    const fresh = createFreshSession(null);
     setSessions((prev) => {
       const next = [fresh, ...prev];
-      persistChatSessions(next, googleEmail);
+      persistChatSessions(next, null);
       return next;
     });
     setActiveSessionId(fresh.id);
@@ -303,51 +270,13 @@ export function AiStudioPage() {
   const handleDeleteSession = (id: string) => {
     setSessions((prev) => {
       const filtered = prev.filter((s) => s.id !== id);
-      const next = filtered.length > 0 ? filtered : [createFreshSession(googleEmail)];
-      persistChatSessions(next, googleEmail);
+      const next = filtered.length > 0 ? filtered : [createFreshSession(null)];
+      persistChatSessions(next, null);
       if (activeSession.id === id) {
         setActiveSessionId(next[0].id);
       }
       return next;
     });
-  };
-
-  const handleGoogleLogin = async () => {
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const profile = await signInWithGoogle();
-      setGoogleUser(profile);
-      notify(`Berhasil masuk dengan akun Google ${profile.email}.`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.';
-      setAuthError(msg);
-      notify(msg);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleCancelGoogleLogin = async () => {
-    await cancelGoogleSignIn();
-    setAuthBusy(false);
-    setAuthError('Proses login Google di browser dibatalkan.');
-  };
-
-  const handleGoogleLogout = async () => {
-    streamAbortRef.current?.abort();
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      await signOutGoogle();
-      setGoogleUser(null);
-      setInputText('');
-      notify('Berhasil keluar dari akun Google Chatbot AI.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal keluar dari akun Google.');
-    } finally {
-      setAuthBusy(false);
-    }
   };
 
   const handleQuickSwitchModel = async (modelId: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite') => {
@@ -385,7 +314,10 @@ export function AiStudioPage() {
   }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const container = chatEndRef.current?.parentElement;
+    if (container) {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages, sending]);
 
   const activeModeMeta = useMemo(
@@ -656,17 +588,13 @@ export function AiStudioPage() {
   };
 
   const handleSendMessage = async (overrideText?: string, overrideMode?: AiChatMode) => {
-    if (!googleUser) {
-      setAuthError('Silakan masuk dengan akun Google Anda terlebih dahulu untuk menggunakan Chatbot AI.');
-      return;
-    }
     const rawText = (overrideText ?? inputText).trim();
     const activeMode = overrideMode ?? mode;
     const attachedImage = !overrideText ? pendingRefImage : null;
     if (!rawText && !attachedImage) return;
     if (sending) return;
 
-    // 1. Reference-image theme creation inside Chatbot AI (linked 1:1 with logged-in Google account)
+    // 1. Reference-image theme creation inside Chatbot AI
     if (attachedImage) {
       const promptLabel =
         rawText ||
@@ -690,8 +618,6 @@ export function AiStudioPage() {
           prompt: rawText,
           mood: 'auto',
           backdropMode: themeBackdropMode,
-          userEmail: googleUser.email,
-          userName: googleUser.displayName,
         });
 
         await saveTheme(res.theme, false);
@@ -699,7 +625,7 @@ export function AiStudioPage() {
         const assistantMsg: ChatMessage = {
           id: `ai-theme-${Date.now()}`,
           role: 'assistant',
-          text: `${res.designNote}\nTema "${res.theme.name}" sudah otomatis disimpan ke daftar Tema aplikasi (${googleUser.email}).`,
+          text: `${res.designNote}\nTema "${res.theme.name}" sudah otomatis disimpan ke daftar Tema aplikasi.`,
           timestamp: nowTimeStr(),
           intent: 'theme',
           activeModel: res.activeModel,
@@ -784,8 +710,6 @@ export function AiStudioPage() {
           model: activeModelLabel,
           versionId: bibleVersionId,
           history: historyPayload,
-          userEmail: googleUser.email,
-          userName: googleUser.displayName,
         },
         {
           signal: controller.signal,
@@ -921,9 +845,9 @@ export function AiStudioPage() {
   const nextPreviewSlideItem = previewSlides[previewState.slideIndex + 1] ?? null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[calc(100vh-5.5rem)]">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[calc(100vh-10.5rem)]">
       {/* LEFT / MAIN COLUMN: UNIFIED CHATBOT AI WORKSPACE */}
-      <section className="lg:col-span-7 xl:col-span-8 flex flex-col rounded-2xl gw-glass-panel overflow-hidden min-h-[600px] max-h-[calc(100vh-5.5rem)]">
+      <section className="lg:col-span-7 xl:col-span-8 flex flex-col rounded-2xl gw-glass-panel overflow-hidden min-h-[520px] max-h-[calc(100vh-10.5rem)]">
         {/* Clean Workspace Header */}
         <div className="px-4 py-3 border-b border-violet-400/20 bg-[#100A24]/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -933,106 +857,62 @@ export function AiStudioPage() {
             <p className="text-xs text-violet-200/75 truncate mt-0.5">
               <span>Model: {activeModelLabel}</span>
               <span aria-hidden="true"> · </span>
-              <span className="text-emerald-300">
-                {googleUser
-                  ? `Akun Google: ${googleUser.email}`
-                  : geminiConfigured
-                  ? 'Wajib Login Google'
-                  : 'Wajib Login Google'}
+              <span className={geminiConfigured ? 'text-emerald-300' : 'text-amber-300'}>
+                {geminiConfigured ? 'Kunci PC Aktif · Fast Streaming' : 'Mode Lokal (Pasang gemini-personal.key di Direktori PC)'}
               </span>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {googleUser && (
-              <div
-                className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#0B071B]/90 p-0.5"
-                title="Pilih kecepatan respon Google Gemini"
+            <div
+              className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#0B071B]/90 p-0.5"
+              title="Pilih kecepatan respon Google Gemini"
+            >
+              <button
+                type="button"
+                onClick={() => void handleQuickSwitchModel('gemini-3.5-flash-lite')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeModelLabel === 'gemini-3.5-flash-lite'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-violet-200/75 hover:text-white'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => void handleQuickSwitchModel('gemini-3.5-flash-lite')}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    activeModelLabel === 'gemini-3.5-flash-lite'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-violet-200/75 hover:text-white'
-                  }`}
-                >
-                  <Zap className="h-3 w-3" /> Cepat
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleQuickSwitchModel('gemini-4-hydrogen')}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    activeModelLabel === 'gemini-4-hydrogen'
-                      ? 'bg-violet-600 text-white'
-                      : 'text-violet-200/75 hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="h-3 w-3" /> Cerdas
-                </button>
-              </div>
-            )}
-            {googleUser && (
-              <div
-                className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/10 pl-1.5 pr-2.5 py-1 max-w-[240px]"
-                title={`Terhubung sebagai ${googleUser.displayName} (${googleUser.email})`}
+                <Zap className="h-3 w-3" /> Cepat
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleQuickSwitchModel('gemini-4-hydrogen')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeModelLabel === 'gemini-4-hydrogen'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-violet-200/75 hover:text-white'
+                }`}
               >
-                {googleUser.photoURL ? (
-                  <img
-                    src={googleUser.photoURL}
-                    alt={googleUser.displayName}
-                    referrerPolicy="no-referrer"
-                    className="h-5 w-5 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <span className="h-5 w-5 rounded-full bg-emerald-500/30 text-emerald-200 text-[10px] font-bold flex items-center justify-center shrink-0">
-                    {googleUser.email.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <span className="text-[11px] font-medium text-emerald-100 truncate">
-                  {googleUser.email}
-                </span>
-                <UserCheck className="h-3 w-3 text-emerald-300 shrink-0" />
-              </div>
-            )}
+                <Sparkles className="h-3 w-3" /> Cerdas
+              </button>
+            </div>
 
-            {googleUser && (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={historyDrawerOpen ? 'default' : 'outline'}
-                  className="h-8 text-xs whitespace-nowrap"
-                  onClick={() => setHistoryDrawerOpen((v) => !v)}
-                  title="Buka riwayat percakapan yang tersimpan otomatis"
-                >
-                  <History className="h-3.5 w-3.5" />
-                  Riwayat ({sessions.length})
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs whitespace-nowrap"
-                  onClick={handleStartNewChat}
-                  title="Mulai percakapan baru (percakapan lama tetap tersimpan di Riwayat)"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Chat Baru
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={authBusy}
-                  onClick={() => void handleGoogleLogout()}
-                  className="h-8 text-xs whitespace-nowrap border-rose-400/35 text-rose-200 hover:bg-rose-500/15 hover:text-white"
-                  title="Keluar dari akun Google ini dan ganti akun lain"
-                >
-                  <LogOut className="h-3.5 w-3.5" /> Keluar
-                </Button>
-              </>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant={historyDrawerOpen ? 'default' : 'outline'}
+              className="h-8 text-xs whitespace-nowrap"
+              onClick={() => setHistoryDrawerOpen((v) => !v)}
+              title="Buka riwayat percakapan yang tersimpan otomatis"
+            >
+              <History className="h-3.5 w-3.5" />
+              Riwayat ({sessions.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs whitespace-nowrap"
+              onClick={handleStartNewChat}
+              title="Mulai percakapan baru (percakapan lama tetap tersimpan di Riwayat)"
+            >
+              <Plus className="h-3.5 w-3.5" /> Chat Baru
+            </Button>
 
             <Button
               type="button"
@@ -1047,127 +927,13 @@ export function AiStudioPage() {
           </div>
         </div>
 
-        {/* Auth Loading or Mandatory Google Sign-In Gate */}
-        {!authReady ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-3">
-            <Loader2 className="h-7 w-7 animate-spin text-violet-400" />
-            <p className="text-sm font-medium text-violet-100">
-              Memeriksa sesi akun Google Anda...
-            </p>
-          </div>
-        ) : !googleUser ? (
-          <div className="flex-1 flex items-center justify-center p-6">
-            <div className="w-full max-w-md rounded-2xl border border-violet-400/25 bg-[#100A26]/90 p-6 text-center space-y-5 shadow-[0_14px_40px_rgba(4,2,18,0.6)]">
-              <div className="mx-auto h-12 w-12 rounded-2xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center">
-                <Sparkles className="h-6 w-6 text-violet-300" />
-              </div>
-
-              <div className="space-y-2">
-                <h2 className="font-display text-lg font-bold text-white">
-                  Masuk dengan Akun Google (Wajib)
-                </h2>
-                <p className="text-xs text-violet-200/80 leading-relaxed">
-                  {isTauriDesktop() ? (
-                    <>
-                      Setiap pengguna wajib login menggunakan akun Google pribadi masing-masing untuk memakai{' '}
-                      <strong>Chatbot AI Google Gemini</strong>. Tombol di bawah akan membuka{' '}
-                      <strong>browser bawaan laptop Anda</strong> untuk memilih akun Google, lalu otomatis kembali ke{' '}
-                      <strong>GENDEV WORSHIPME</strong>.
-                    </>
-                  ) : (
-                    <>
-                      Setiap pengguna wajib login menggunakan akun Google pribadi masing-masing untuk mengakses{' '}
-                      <strong>Chatbot AI Google Gemini</strong> dengan respon cepat real-time. Riwayat chat tersimpan terpisah per akun Google Anda.
-                    </>
-                  )}
-                </p>
-              </div>
-
-              {authError && (
-                <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200 text-left leading-relaxed">
-                  {authError}
-                </div>
-              )}
-
-              <div className="flex flex-col items-center gap-3">
-                <button
-                  type="button"
-                  className="gsi-material-button"
-                  disabled={authBusy}
-                  onClick={() => void handleGoogleLogin()}
-                >
-                  <div className="gsi-material-button-state" />
-                  <div className="gsi-material-button-content-wrapper">
-                    <div className="gsi-material-button-icon">
-                      <svg
-                        version="1.1"
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 48 48"
-                        style={{ display: 'block' }}
-                      >
-                        <path
-                          fill="#EA4335"
-                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                        />
-                        <path
-                          fill="#4285F4"
-                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                        />
-                        <path fill="none" d="M0 0h48v48H0z" />
-                      </svg>
-                    </div>
-                    <span className="gsi-material-button-contents">
-                      {authBusy
-                        ? isTauriDesktop()
-                          ? 'Menunggu Login di Browser...'
-                          : 'Menghubungkan ke Google...'
-                        : 'Masuk dengan Google'}
-                    </span>
-                    <span style={{ display: 'none' }}>Sign in with Google</span>
-                  </div>
-                </button>
-
-                {authBusy && isTauriDesktop() && (
-                  <div className="w-full rounded-xl border border-violet-400/25 bg-[#0B071C]/90 p-3 space-y-2.5 text-xs text-violet-200/85">
-                    <div className="flex items-center justify-center gap-2 text-violet-100 font-medium">
-                      <ExternalLink className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                      <span>Selesaikan pilihan akun Google di browser bawaan laptop Anda...</span>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleCancelGoogleLogin()}
-                      className="h-7 text-[11px]"
-                    >
-                      Batalkan Login
-                    </Button>
-                  </div>
-                )}
-
-                <p className="text-[11px] text-violet-300/70">
-                  Khusus Google Gemini AI · Anda bisa keluar kapan saja untuk berganti akun Google.
-                </p>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Collapsible Persistent Chat History Bar */}
-            {historyDrawerOpen && (
-              <div className="px-4 py-2.5 border-b border-violet-400/20 bg-[#0B071B]/90 space-y-2 shrink-0">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-semibold text-violet-100">
-                    Riwayat Percakapan ({googleUser.email}) — {sessions.length} sesi
-                  </p>
+        {/* Collapsible Persistent Chat History Bar */}
+        {historyDrawerOpen && (
+          <div className="px-4 py-2.5 border-b border-violet-400/20 bg-[#0B071B]/90 space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-violet-100">
+                Riwayat Percakapan — {sessions.length} sesi
+              </p>
                   <button
                     type="button"
                     onClick={() => setHistoryDrawerOpen(false)}
@@ -1254,7 +1020,7 @@ export function AiStudioPage() {
                   >
                     <div className="flex items-center gap-2 text-[11px] text-violet-300/70">
                       <span className="font-medium text-violet-200">
-                        {isUser ? googleUser.displayName || googleUser.email : 'Gemini AI'}
+                        {isUser ? 'Anda' : 'Gemini AI'}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">{msg.timestamp}</span>
@@ -2088,8 +1854,6 @@ export function AiStudioPage() {
             )}
           </form>
         </div>
-          </>
-        )}
       </section>
 
       {/* RIGHT COLUMN: LIVE PREVIEW MONITOR + UNIFIED AI SETTINGS & MODELS */}

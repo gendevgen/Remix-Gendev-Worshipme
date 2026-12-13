@@ -45,6 +45,7 @@ interface SnapshotState {
   fallbackTheme?: WorshipTheme;
   projectorMonitorId: string;
   stageMonitorId: string;
+  projectorResolution: string;
 }
 
 const DEFAULT_LIVE: LiveState = {
@@ -85,6 +86,7 @@ let latestSnapshot: SnapshotState = {
   churchName: 'Gereja Kristen Modern',
   projectorMonitorId: 'display-2',
   stageMonitorId: 'display-3',
+  projectorResolution: '1920x1080',
 };
 
 const stateSubscribers = new Set<(snap: SnapshotState) => void>();
@@ -281,6 +283,7 @@ export function syncPopupOutputState(
     fallbackTheme: resolvedDefault,
     projectorMonitorId: settings.display.projectorMonitorId || 'display-2',
     stageMonitorId: settings.display.stageMonitorId || 'display-3',
+    projectorResolution: settings.display.projectorResolution || '1920x1080',
   };
   emitStateSnapshot();
 }
@@ -326,6 +329,7 @@ function PopupOutputHost({
       bibleTypography={snap.bibleTypography}
       fallbackTheme={snap.fallbackTheme}
       targetMonitorId={snap.projectorMonitorId}
+      designResolution={snap.projectorResolution}
       onClosePopup={onClosePopup}
     />
   );

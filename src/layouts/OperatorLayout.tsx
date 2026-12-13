@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   CalendarDays,
@@ -119,9 +119,15 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
     typoOpen: false,
   });
 
+  const mainRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     return subscribeConsoleToolbarFlags(setConsoleFlags);
   }, []);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [activePage]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -746,6 +752,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
 
       {/* MAIN CONTENT VIEWPORT */}
       <main
+        ref={mainRef}
         className={`relative z-10 flex-1 min-h-0 w-full mx-auto overflow-y-auto ${
           isFullConsole ? 'px-3 py-2 max-w-[1680px] flex flex-col' : 'p-4 md:p-6 max-w-[1440px]'
         }`}

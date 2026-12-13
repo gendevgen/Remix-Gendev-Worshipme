@@ -45,6 +45,7 @@ import {
   persistSafeLiveMode,
   pushLiveUndoSnapshot,
   SAFE_LIVE_DEFAULT_OVERRIDE_SEC,
+  shouldAutoEnableSafeLiveOnFirstGoLive,
 } from '@/src/utils/safeLiveGuard';
 import {
   checkHandlePermission,
@@ -67,42 +68,80 @@ const SAVED_FULL_SETTINGS_KEY = 'gendev_full_settings_v2';
 export function clampFontSizePx(value: unknown, fallback = 84): number {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return fallback;
-  return Math.min(200, Math.max(36, Math.round(num)));
+  return Math.min(300, Math.max(24, Math.round(num)));
 }
 
 export function normalizeStableTypography(typ: TypographyConfig): TypographyConfig {
   const clampedMax = clampFontSizePx(typ.maxFontSize, 84);
+  const clampedMin = Math.min(
+    clampedMax,
+    Math.max(24, Math.round(typeof typ.minFontSize === 'number' && Number.isFinite(typ.minFontSize) ? typ.minFontSize : 36))
+  );
   const clampedManual =
     typ.manualFontSize !== undefined && typ.manualFontSize !== null && typ.manualFontSize > 0
       ? clampFontSizePx(typ.manualFontSize, clampedMax)
       : null;
+  const lineHeight =
+    typeof typ.lineHeight === 'number' && Number.isFinite(typ.lineHeight)
+      ? Math.min(1.85, Math.max(0.88, Number(typ.lineHeight.toFixed(2))))
+      : typ.lineHeight;
+  const safeAreaPaddingPct =
+    typeof typ.safeAreaPaddingPct === 'number' && Number.isFinite(typ.safeAreaPaddingPct)
+      ? Math.min(24, Math.max(1, Math.round(typ.safeAreaPaddingPct)))
+      : 4;
+  const maxWidthPct =
+    typeof typ.maxWidthPct === 'number' && Number.isFinite(typ.maxWidthPct)
+      ? Math.min(100, Math.max(50, Math.round(typ.maxWidthPct)))
+      : typ.maxWidthPct;
 
-  if (typ.autoFitFullScreen) {
+  const mode: 'consistent' | 'fill' | 'shrink' | 'fixed' =
+    typ.textScalingMode === 'consistent' ||
+    typ.textScalingMode === 'fill' ||
+    typ.textScalingMode === 'shrink' ||
+    typ.textScalingMode === 'fixed'
+      ? typ.textScalingMode
+      : typ.autoFitFullScreen
+      ? 'fill'
+      : 'consistent';
+
+  if (mode === 'fill') {
     return {
       ...typ,
+      textScalingMode: 'fill',
       autoFitFullScreen: true,
       autoFitScope:
-        typ.autoFitScope === 'song' || typ.autoFitScope === 'slide' ? typ.autoFitScope : 'stanza',
+        typ.autoFitScope === 'song' || typ.autoFitScope === 'stanza' ? typ.autoFitScope : 'slide',
+      minFontSize: clampedMin,
       maxFontSize: clampedMax,
       manualFontSize: null,
       lockFontSize: false,
+      lineHeight,
+      safeAreaPaddingPct,
+      ...(maxWidthPct !== undefined ? { maxWidthPct } : {}),
     };
   }
 
-  if (typ.lockFontSize === undefined) {
-    return {
-      ...typ,
-      autoFitFullScreen: false,
-      maxFontSize: clampedMax,
-      manualFontSize: clampedManual ?? clampedMax,
-      lockFontSize: true,
-    };
-  }
+  const defaultScope =
+    mode === 'consistent'
+      ? typ.autoFitScope === 'slide' || typ.autoFitScope === 'stanza'
+        ? typ.autoFitScope
+        : 'song'
+      : typ.autoFitScope === 'song' || typ.autoFitScope === 'stanza'
+      ? typ.autoFitScope
+      : 'slide';
+
   return {
     ...typ,
+    textScalingMode: mode,
     autoFitFullScreen: false,
+    autoFitScope: defaultScope,
+    minFontSize: clampedMin,
     maxFontSize: clampedMax,
-    manualFontSize: typ.lockFontSize ? clampedManual ?? clampedMax : clampedManual,
+    manualFontSize: clampedManual ?? clampedMax,
+    lockFontSize: mode === 'fixed' || mode === 'consistent' || Boolean(typ.lockFontSize ?? true),
+    lineHeight,
+    safeAreaPaddingPct,
+    ...(maxWidthPct !== undefined ? { maxWidthPct } : {}),
   };
 }
 
@@ -582,6 +621,9 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [safeLiveMode, setSafeLiveModeState] = useState<boolean>(() => loadPersistedSafeLiveMode());
+  const safeLiveModeRef = useRef<boolean>(safeLiveMode);
+  safeLiveModeRef.current = safeLiveMode;
+  const hasAutoEnabledSafeLiveRef = useRef<boolean>(false);
   const [safeLiveOverrideUntil, setSafeLiveOverrideUntil] = useState<number | null>(null);
   const [safeLiveOverrideSecondsLeft, setSafeLiveOverrideSecondsLeft] = useState<number>(0);
   const [hasPendingSafeLiveChanges, setHasPendingSafeLiveChanges] = useState<boolean>(false);
@@ -1325,9 +1367,30 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     [notify, scheduleLiveStorageSync]
   );
 
+  const autoEnableSafeLiveOnFirstBroadcast = useCallback((): boolean => {
+    if (!shouldAutoEnableSafeLiveOnFirstGoLive(hasAutoEnabledSafeLiveRef.current, safeLiveModeRef.current)) {
+      hasAutoEnabledSafeLiveRef.current = true;
+      return false;
+    }
+    hasAutoEnabledSafeLiveRef.current = true;
+    persistSafeLiveMode(true);
+    safeLiveModeRef.current = true;
+    setSafeLiveModeState(true);
+    setSafeLiveOverrideUntil(null);
+    setSafeLiveOverrideSecondsLeft(0);
+    safeLiveGuardActiveRef.current = true;
+    if (pendingTypoPersistRef.current.livePatch) {
+      delete pendingTypoPersistRef.current.livePatch;
+    }
+    return true;
+  }, []);
+
   const setSafeLiveMode = useCallback(
     (enabled: boolean) => {
+      // Any explicit user toggle (ON or OFF) marks auto-trigger handled so manual OFF stays OFF
+      hasAutoEnabledSafeLiveRef.current = true;
       persistSafeLiveMode(enabled);
+      safeLiveModeRef.current = enabled;
       setSafeLiveModeState(enabled);
       setSafeLiveOverrideUntil(null);
       setSafeLiveOverrideSecondsLeft(0);
@@ -1555,11 +1618,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         : undefined,
       ...buildMediaLivePatch(previewState.item),
     });
+    const autoSafeEnabled = autoEnableSafeLiveOnFirstBroadcast();
     setHasPendingSafeLiveChanges(false);
     setPendingSafeLiveSummary(null);
     setFocusedDeck('preview');
-    notify(`Ditayangkan ke Live: ${previewState.item.title}`);
-  }, [notify, previewState, settings.typography, updateLive]);
+    notify(
+      autoSafeEnabled
+        ? `Ditayangkan ke Live: ${previewState.item.title} · Mode Aman Ibadah otomatis aktif (bisa dimatikan manual kapan saja).`
+        : `Ditayangkan ke Live: ${previewState.item.title}`
+    );
+  }, [autoEnableSafeLiveOnFirstBroadcast, notify, previewState, settings.typography, updateLive]);
 
   const sendItemDirectlyToLive = useCallback(
     async (item: PlaylistItem, slideIndex = 0) => {
@@ -1589,10 +1657,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           : undefined,
         ...buildMediaLivePatch(item),
       });
+      const autoSafeEnabled = autoEnableSafeLiveOnFirstBroadcast();
       setFocusedDeck('preview');
-      notify(`Live: ${item.title}`);
+      notify(
+        autoSafeEnabled
+          ? `Live: ${item.title} · Mode Aman Ibadah otomatis aktif (bisa dimatikan manual kapan saja).`
+          : `Live: ${item.title}`
+      );
     },
-    [notify, settings.typography, updateLive]
+    [autoEnableSafeLiveOnFirstBroadcast, notify, settings.typography, updateLive]
   );
 
   const nextScheduleItemToLive = useCallback(async () => {
@@ -1811,12 +1884,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         theme.backgroundType === 'color' ? theme.backgroundColor || '#090D1F' : undefined;
 
       const baseGlobalTyp = normalizeStableTypography(settingsRef.current.typography);
+      const themeScalingMode =
+        theme.typography.textScalingMode ??
+        (theme.typography.autoFitFullScreen ? 'fill' : 'consistent');
       const chosenTyp = options?.inheritGlobalTypography
         ? baseGlobalTyp
         : normalizeStableTypography({
             ...baseGlobalTyp,
             ...theme.typography,
-            autoFitFullScreen: Boolean(theme.typography.autoFitFullScreen),
+            textScalingMode: themeScalingMode,
+            autoFitFullScreen: themeScalingMode === 'fill',
           });
 
       const finalTyp = normalizeStableTypography({
@@ -2201,11 +2278,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           ? existingCustom.map((t) => (t.id === updatedTheme.id ? updatedTheme : t))
           : [updatedTheme, ...existingCustom];
       const shouldBeDefault = setAsDefaultAll || settings.defaultThemeId === updatedTheme.id;
+      const themeScalingMode =
+        updatedTheme.typography.textScalingMode ??
+        (updatedTheme.typography.autoFitFullScreen ? 'fill' : 'consistent');
       const nextTyp: TypographyConfig = shouldBeDefault
         ? normalizeStableTypography({
             ...settings.typography,
             ...updatedTheme.typography,
-            autoFitFullScreen: Boolean(updatedTheme.typography.autoFitFullScreen),
+            textScalingMode: themeScalingMode,
+            autoFitFullScreen: themeScalingMode === 'fill',
           })
         : settings.typography;
       const nextSettings: AppSettings = {
@@ -2338,10 +2419,14 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   const applyThemeToAllSongs = useCallback(
     async (themeId: string) => {
       const theme = getThemeById(themes, themeId) || themes[0];
+      const themeScalingMode =
+        theme.typography.textScalingMode ??
+        (theme.typography.autoFitFullScreen ? 'fill' : 'consistent');
       const nextTyp: TypographyConfig = normalizeStableTypography({
         ...settings.typography,
         ...theme.typography,
-        autoFitFullScreen: Boolean(theme.typography.autoFitFullScreen),
+        textScalingMode: themeScalingMode,
+        autoFitFullScreen: themeScalingMode === 'fill',
       });
       const nextSettings: AppSettings = {
         ...settings,

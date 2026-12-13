@@ -11,44 +11,67 @@ import { generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
 function clampSafeFontSize(value: unknown, fallback = 84): number {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return fallback;
-  return Math.min(200, Math.max(36, Math.round(num)));
+  return Math.min(300, Math.max(24, Math.round(num)));
 }
 
 function normalizeTypographyForSafePush(typ: TypographyConfig): TypographyConfig {
   const clampedMax = clampSafeFontSize(typ.maxFontSize, 84);
+  const clampedMin = Math.min(clampedMax, clampSafeFontSize(typ.minFontSize, 40));
   const clampedManual =
     typ.manualFontSize !== undefined && typ.manualFontSize !== null && typ.manualFontSize > 0
       ? clampSafeFontSize(typ.manualFontSize, clampedMax)
       : null;
+  const lineHeight =
+    typeof typ.lineHeight === 'number' && Number.isFinite(typ.lineHeight)
+      ? Math.min(1.85, Math.max(0.88, Number(typ.lineHeight.toFixed(2))))
+      : typ.lineHeight;
+  const maxWidthPct =
+    typeof typ.maxWidthPct === 'number' && Number.isFinite(typ.maxWidthPct)
+      ? Math.min(100, Math.max(50, Math.round(typ.maxWidthPct)))
+      : typ.maxWidthPct;
 
-  if (typ.autoFitFullScreen) {
+  const mode: 'consistent' | 'fill' | 'shrink' | 'fixed' =
+    typ.textScalingMode === 'consistent' ||
+    typ.textScalingMode === 'fill' ||
+    typ.textScalingMode === 'shrink' ||
+    typ.textScalingMode === 'fixed'
+      ? typ.textScalingMode
+      : typ.autoFitFullScreen
+      ? 'fill'
+      : 'consistent';
+
+  if (mode === 'fill') {
     return {
       ...typ,
+      textScalingMode: 'fill',
       autoFitFullScreen: true,
       autoFitScope:
-        typ.autoFitScope === 'song' || typ.autoFitScope === 'slide' ? typ.autoFitScope : 'stanza',
+        typ.autoFitScope === 'song' || typ.autoFitScope === 'stanza' ? typ.autoFitScope : 'slide',
       maxFontSize: clampedMax,
+      minFontSize: clampedMin,
       manualFontSize: null,
       lockFontSize: false,
-    };
-  }
-
-  if (typ.lockFontSize === undefined) {
-    return {
-      ...typ,
-      autoFitFullScreen: false,
-      maxFontSize: clampedMax,
-      manualFontSize: clampedManual ?? clampedMax,
-      lockFontSize: true,
+      lineHeight,
+      maxWidthPct,
     };
   }
 
   return {
     ...typ,
+    textScalingMode: mode,
     autoFitFullScreen: false,
+    autoFitScope:
+      typ.autoFitScope === 'song' || typ.autoFitScope === 'stanza'
+        ? typ.autoFitScope
+        : mode === 'consistent'
+        ? 'song'
+        : 'slide',
     maxFontSize: clampedMax,
-    manualFontSize: typ.lockFontSize ? clampedManual ?? clampedMax : clampedManual,
-    lockFontSize: Boolean(typ.lockFontSize),
+    minFontSize: clampedMin,
+    manualFontSize: clampedManual ?? clampedMax,
+    lockFontSize: mode === 'fixed' || mode === 'consistent' || Boolean(typ.lockFontSize ?? true),
+    lineHeight,
+    maxWidthPct,
   };
 }
 
@@ -89,6 +112,17 @@ export function isSafeLiveGuardActive(
   if (!safeLiveMode) return false;
   if (overrideUntilMs !== null && overrideUntilMs > nowMs) return false;
   return true;
+}
+
+/**
+ * Returns true if Mode Aman Ibadah should automatically activate on the very first
+ * Go Live action of a session (while still allowing manual toggle off afterwards).
+ */
+export function shouldAutoEnableSafeLiveOnFirstGoLive(
+  hasAlreadyAutoTriggered: boolean,
+  currentSafeLiveMode: boolean
+): boolean {
+  return !hasAlreadyAutoTriggered && !currentSafeLiveMode;
 }
 
 export function getOverrideSecondsRemaining(

@@ -7,13 +7,13 @@ import {
   Download,
   Film,
   Image as ImageIcon,
-  Lock,
   Maximize2,
+  Minimize2,
   Palette,
   Play,
   Save,
   Sparkles,
-  Unlock,
+  Type as TypeIcon,
   Upload,
   Wand2,
   X,
@@ -31,11 +31,13 @@ import type {
   WorshipTheme,
 } from '@/src/types';
 import { SlideCanvas } from '@/src/components/SlideCanvas';
+import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import { api } from '@/src/services/api';
 import {
   DEFAULT_TYPOGRAPHY,
   computeSlideAwareLayout,
   generateSlidesFromLyrics,
+  resolveDesignResolution,
 } from '@/src/utils/dynamicLyrics';
 import {
   BUILT_IN_WORSHIP_THEMES,
@@ -72,6 +74,9 @@ export function ThemeEditorModal({
   onSave,
   onOpenAiThemeStudio,
 }: ThemeEditorModalProps) {
+  const { settings } = useWorshipStore();
+  const projectorResolution = settings.display.projectorResolution || '1920x1080';
+  const designDims = useMemo(() => resolveDesignResolution(projectorResolution), [projectorResolution]);
   const isEditing = Boolean(initialTheme);
   const [name, setName] = useState(initialTheme?.name || 'Tema Motion Lyric Kustom');
   const [description, setDescription] = useState(
@@ -89,9 +94,15 @@ export function ThemeEditorModal({
   );
   const [typography, setTypography] = useState<TypographyConfig>({
     ...DEFAULT_TYPOGRAPHY,
-    maxFontSize: 84,
-    manualFontSize: 84,
+    maxFontSize: 96,
+    manualFontSize: 96,
+    minFontSize: 36,
+    maxWidthPct: 92,
     lockFontSize: true,
+    textScalingMode: 'consistent',
+    autoFitScope: 'song',
+    safeAreaPaddingPct: 4,
+    lineHeight: 1.15,
     motionLyricStyle: 'standard',
     textAnimation: 'motion_lyric',
     textAnimationSpeedMs: 520,
@@ -108,8 +119,7 @@ export function ThemeEditorModal({
     initialTheme?.customMotionPalette
   );
   const [ioNotice, setIoNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [aiRefining, setAiRefining] = useState(false);
-  const [aiDesignNote, setAiDesignNote] = useState<string | null>(null);
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -121,21 +131,48 @@ export function ThemeEditorModal({
       setCustomMotionPalette(initialTheme.customMotionPalette);
       setBackgroundUrl(initialTheme.backgroundUrl || '');
       setBackgroundColor(initialTheme.backgroundColor || '#090D1F');
+      const resolvedMode: 'consistent' | 'fill' | 'fixed' =
+        initialTheme.typography.textScalingMode === 'fill'
+          ? 'fill'
+          : initialTheme.typography.textScalingMode === 'fixed'
+          ? 'fixed'
+          : initialTheme.typography.textScalingMode === 'consistent' ||
+            initialTheme.typography.textScalingMode === 'shrink'
+          ? 'consistent'
+          : initialTheme.typography.autoFitFullScreen
+          ? 'fill'
+          : 'consistent';
+      const resolvedSize = Math.min(
+        300,
+        Math.max(
+          24,
+          Math.round(
+            initialTheme.typography.manualFontSize ??
+              initialTheme.typography.maxFontSize ??
+              96
+          )
+        )
+      );
+      const resolvedMin = Math.min(
+        resolvedSize,
+        Math.max(24, Math.round(initialTheme.typography.minFontSize ?? 36))
+      );
       setTypography({
         ...DEFAULT_TYPOGRAPHY,
         motionLyricStyle: 'standard',
         textAnimation: 'motion_lyric',
         textAnimationSpeedMs: 520,
         ...initialTheme.typography,
-        maxFontSize:
-          initialTheme.typography.maxFontSize ??
-          initialTheme.typography.manualFontSize ??
-          84,
-        manualFontSize:
-          initialTheme.typography.manualFontSize ??
-          initialTheme.typography.maxFontSize ??
-          84,
-        lockFontSize: initialTheme.typography.lockFontSize ?? true,
+        safeAreaPaddingPct: initialTheme.typography.safeAreaPaddingPct ?? 4,
+        maxWidthPct: initialTheme.typography.maxWidthPct ?? 92,
+        lineHeight: initialTheme.typography.lineHeight ?? 1.15,
+        textScalingMode: resolvedMode,
+        autoFitFullScreen: resolvedMode === 'fill',
+        autoFitScope: resolvedMode === 'consistent' ? 'song' : 'slide',
+        minFontSize: resolvedMin,
+        maxFontSize: resolvedSize,
+        manualFontSize: resolvedMode === 'fill' ? null : resolvedSize,
+        lockFontSize: resolvedMode !== 'fill',
       });
     } else {
       setName('Tema Motion Lyric Kustom');
@@ -147,15 +184,22 @@ export function ThemeEditorModal({
       setBackgroundColor('#090D1F');
       setTypography({
         ...DEFAULT_TYPOGRAPHY,
-        maxFontSize: 84,
-        manualFontSize: 84,
+        maxFontSize: 96,
+        manualFontSize: 96,
+        minFontSize: 36,
+        maxWidthPct: 92,
         lockFontSize: true,
+        textScalingMode: 'consistent',
+        autoFitFullScreen: false,
+        autoFitScope: 'song',
+        safeAreaPaddingPct: 4,
+        lineHeight: 1.15,
         motionLyricStyle: 'standard',
         textAnimation: 'motion_lyric',
         textAnimationSpeedMs: 520,
       });
     }
-    setAiDesignNote(null);
+    setTemplateNotice(null);
     setIoNotice(null);
     setPreviewSlideIndex(0);
     setAnimationNonce((n) => n + 1);
@@ -216,8 +260,8 @@ export function ThemeEditorModal({
       previewSlides,
       formatText,
       typography,
-      1920,
-      1080,
+      designDims.width,
+      designDims.height,
       {
         hasProgressivePreview:
           (typography.displayMode === 'progressive' || typography.displayMode === 'two_words_progressive') &&
@@ -225,7 +269,7 @@ export function ThemeEditorModal({
       }
     );
     return res.fontSize;
-  }, [previewSlide, previewSlides, nextPreviewSlideText, typography]);
+  }, [previewSlide, previewSlides, nextPreviewSlideText, typography, designDims.width, designDims.height]);
 
   if (!open) return null;
 
@@ -374,50 +418,80 @@ export function ThemeEditorModal({
     setCustomMotionPalette(tpl.customMotionPalette);
     if (tpl.backgroundUrl) setBackgroundUrl(tpl.backgroundUrl);
     if (tpl.backgroundColor) setBackgroundColor(tpl.backgroundColor);
+    const tplMode: 'consistent' | 'fill' | 'fixed' =
+      tpl.typography.textScalingMode === 'fill'
+        ? 'fill'
+        : tpl.typography.textScalingMode === 'fixed'
+        ? 'fixed'
+        : tpl.typography.autoFitFullScreen
+        ? 'fill'
+        : 'consistent';
+    const tplSize = Math.min(
+      300,
+      Math.max(24, Math.round(tpl.typography.manualFontSize ?? tpl.typography.maxFontSize ?? 96))
+    );
     setTypography({
       ...DEFAULT_TYPOGRAPHY,
       ...tpl.typography,
-      lockFontSize: tpl.typography.lockFontSize ?? true,
-      manualFontSize: tpl.typography.manualFontSize ?? tpl.typography.maxFontSize,
+      safeAreaPaddingPct: tpl.typography.safeAreaPaddingPct ?? 4,
+      maxWidthPct: tpl.typography.maxWidthPct ?? 92,
+      lineHeight: tpl.typography.lineHeight ?? 1.15,
+      textScalingMode: tplMode,
+      autoFitFullScreen: tplMode === 'fill',
+      autoFitScope: tplMode === 'consistent' ? 'song' : 'slide',
+      lockFontSize: tplMode !== 'fill',
+      minFontSize: Math.min(tplSize, Math.max(24, tpl.typography.minFontSize ?? 36)),
+      maxFontSize: tplSize,
+      manualFontSize: tplMode === 'fill' ? null : tplSize,
     });
     if (!isEditing) {
       setName(`${tpl.name} (Kustom)`);
       setDescription(tpl.description);
     }
-    setAiDesignNote(`Template "${tpl.name}" diterapkan — bebas diubah font, efek, atau latarnya.`);
+    setTemplateNotice(`Template "${tpl.name}" diterapkan — ukuran font, posisi & latar bebas disesuaikan.`);
     setAnimationNonce((n) => n + 1);
   };
 
-  const handleAiRefineTypography = async () => {
-    setAiRefining(true);
-    setAiDesignNote(null);
-    try {
-      const res = await api.refineThemeTypography({
-        name,
-        description,
-        sampleText,
-        backgroundType,
-        motionPreset,
-        currentTypography: typography,
+  const activeScalingMode: 'consistent' | 'fill' | 'fixed' =
+    typography.textScalingMode === 'fill'
+      ? 'fill'
+      : typography.textScalingMode === 'fixed'
+      ? 'fixed'
+      : typography.textScalingMode === 'consistent' || typography.textScalingMode === 'shrink'
+      ? 'consistent'
+      : typography.autoFitFullScreen
+      ? 'fill'
+      : 'consistent';
+
+  const currentManualPx = Math.min(
+    300,
+    Math.max(24, Math.round(typography.manualFontSize || typography.maxFontSize || 96))
+  );
+
+  const applyManualFontSize = (nextPx: number) => {
+    const val = Math.min(300, Math.max(24, Math.round(nextPx)));
+    const nextMin = Math.min(val, Math.max(24, typography.minFontSize ?? 36));
+    if (activeScalingMode === 'fill') {
+      updateTyp({
+        maxFontSize: val,
+        minFontSize: nextMin,
       });
-      setTypography((prev) => ({
-        ...prev,
-        ...res.typography,
-        lockFontSize: true,
-        manualFontSize:
-          res.typography.manualFontSize ?? res.typography.maxFontSize ?? prev.manualFontSize ?? prev.maxFontSize,
-      }));
-      setAiDesignNote(res.designNote || 'Font & ukuran seragam disempurnakan oleh Google AI.');
-      setAnimationNonce((n) => n + 1);
-    } catch (err) {
-      setAiDesignNote(err instanceof Error ? err.message : 'Gagal menyempurnakan font dengan Google AI.');
-    } finally {
-      setAiRefining(false);
+      return;
     }
+    const nextMode: 'consistent' | 'fixed' = activeScalingMode === 'fixed' ? 'fixed' : 'consistent';
+    updateTyp({
+      textScalingMode: nextMode,
+      autoFitFullScreen: false,
+      autoFitScope: nextMode === 'consistent' ? 'song' : 'slide',
+      minFontSize: nextMin,
+      maxFontSize: val,
+      manualFontSize: val,
+      lockFontSize: true,
+    });
   };
 
   const modalNode = (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/82 p-3 sm:p-4">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/82 p-3 sm:p-4">
       <div className="w-full max-w-5xl max-h-[92vh] gw-glass-panel border border-violet-400/25 rounded-2xl shadow-[0_24px_80px_rgba(4,2,18,0.85)] flex flex-col overflow-hidden text-white">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-violet-400/20 flex flex-wrap items-center justify-between gap-3 bg-[#100A24]/90">
@@ -505,9 +579,9 @@ export function ThemeEditorModal({
         )}
 
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 p-5">
-          {/* Left: Live 16:9 Preview & Sample Text */}
-          <div className="lg:col-span-6 flex flex-col gap-3">
+        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5 p-5">
+          {/* Left: Live 16:9 Preview & Sample Text (Pinned beside Inspector on desktop) */}
+          <div className="lg:col-span-6 lg:overflow-y-auto flex flex-col gap-3 lg:pr-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-violet-100">Preview 16:9 Live Motion</span>
               <div className="flex items-center gap-1.5">
@@ -567,6 +641,7 @@ export function ThemeEditorModal({
                 fallbackCustomMotionPalette={backgroundType === 'motion' ? customMotionPalette : undefined}
                 fallbackBackgroundColor={backgroundType === 'color' ? backgroundColor : undefined}
                 animationNonce={animationNonce}
+                designResolution={projectorResolution}
               />
             </div>
 
@@ -606,8 +681,8 @@ export function ThemeEditorModal({
             </div>
           </div>
 
-          {/* Right: Controls */}
-          <div className="lg:col-span-6 space-y-4">
+          {/* Right: Controls (Independently scrollable ProPresenter Inspector) */}
+          <div className="lg:col-span-6 lg:overflow-y-auto space-y-4 lg:pr-1.5">
             {/* 0. Quick Starter Presets (Tema 1-4) */}
             <div className="rounded-2xl border border-violet-400/25 bg-[#140E2C]/85 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -935,31 +1010,197 @@ export function ThemeEditorModal({
               </div>
             </div>
 
-            {/* 3. Typography Details */}
-            <div className="rounded-2xl border border-violet-400/20 bg-[#140E2C]/75 p-3.5 space-y-3">
+            {/* 3. ProPresenter-Style Typography, Scaling & Text Box Controls */}
+            <div className="rounded-2xl border border-violet-400/20 bg-[#140E2C]/75 p-3.5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-white">3. Font, Gaya Teks Tema, Warna &amp; Ukuran Tetap</div>
-                <button
-                  type="button"
-                  disabled={aiRefining}
-                  onClick={() => void handleAiRefineTypography()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-violet-400/45 bg-violet-600/25 hover:bg-violet-600/40 text-[11px] font-semibold text-violet-100 transition disabled:opacity-50"
-                  title="Gunakan kecerdasan Google Gemini untuk memilih font, efek teks, warna & mengunci ukuran seragam"
-                >
-                  <Wand2 className="w-3 h-3" />
-                  {aiRefining ? 'Menyempurnakan...' : 'AI Sempurnakan Font & Tema'}
-                </button>
+                <div className="text-xs font-semibold text-white">
+                  3. Pengaturan Font, Skala Layar &amp; Kotak Teks (Ala ProPresenter)
+                </div>
+                <span className="text-[10px] font-mono text-emerald-300 tabular-nums px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30">
+                  Ukuran Tampil: {previewComputedPx}px
+                </span>
               </div>
 
-              {aiDesignNote && (
+              {templateNotice && (
                 <div className="rounded-xl border border-violet-400/30 bg-violet-500/15 px-3 py-1.5 text-[11px] text-violet-100">
-                  {aiDesignNote}
+                  {templateNotice}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Smart Typography Mode Selector (Consistent / Smart Adaptive / Manual) */}
+              <div className="rounded-xl border border-violet-400/25 bg-[#0D0822]/90 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-violet-100">Mode Typography Engine</span>
+                  <span className="text-[10px] text-violet-300/75">
+                    {activeScalingMode === 'consistent'
+                      ? 'Ukuran font stabil antar-slide ibadah (disarankan)'
+                      : activeScalingMode === 'fill'
+                      ? 'Adaptif Pintar: lirik pendek besar, panjang membungkus seimbang'
+                      : 'Manual: ukuran exact pengguna + pelindung batas layar'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTyp({
+                        textScalingMode: 'consistent',
+                        autoFitFullScreen: false,
+                        autoFitScope: 'song',
+                        lockFontSize: true,
+                        manualFontSize: currentManualPx,
+                        maxFontSize: currentManualPx,
+                      })
+                    }
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                      activeScalingMode === 'consistent'
+                        ? 'bg-violet-600/55 border-violet-400 text-white shadow-[0_0_12px_rgba(139,92,246,0.35)]'
+                        : 'bg-[#140E2C]/80 border-violet-400/20 text-violet-200/80 hover:text-white'
+                    }`}
+                    title="Consistent Size: ukuran font stabil antar-slide dalam satu lagu"
+                  >
+                    <Minimize2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate">Konsisten</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTyp({
+                        textScalingMode: 'fill',
+                        autoFitFullScreen: true,
+                        autoFitScope: 'slide',
+                        lockFontSize: false,
+                        manualFontSize: null,
+                        maxFontSize: Math.max(200, currentManualPx),
+                      })
+                    }
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                      activeScalingMode === 'fill'
+                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-400 text-white shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                        : 'bg-[#140E2C]/80 border-violet-400/20 text-violet-200/80 hover:text-white'
+                    }`}
+                    title="Smart Adaptive: lirik pendek membesar optimal, lirik panjang membungkus seimbang"
+                  >
+                    <Maximize2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate">Adaptif Pintar</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTyp({
+                        textScalingMode: 'fixed',
+                        autoFitFullScreen: false,
+                        autoFitScope: 'slide',
+                        lockFontSize: true,
+                        manualFontSize: currentManualPx,
+                        maxFontSize: currentManualPx,
+                      })
+                    }
+                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                      activeScalingMode === 'fixed'
+                        ? 'bg-fuchsia-600/45 border-fuchsia-400 text-white'
+                        : 'bg-[#140E2C]/80 border-violet-400/20 text-violet-200/80 hover:text-white'
+                    }`}
+                    title="Manual Size: ukuran font persis pengguna (24–300px) dengan perlindungan batas layar"
+                  >
+                    <TypeIcon className="w-3 h-3 shrink-0" />
+                    <span className="truncate">Manual</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Font Size Slider (24-300px) + Numeric Input + Presets */}
+              <div className="space-y-2">
+                <div className="flex justify-between items-center text-[11px] text-violet-200/85 gap-2">
+                  <span className="font-medium">
+                    {activeScalingMode === 'fill' ? 'Batas Maksimal Penuh Layar' : 'Ukuran Font (Fleksibel 24–300px)'}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={24}
+                      max={300}
+                      value={activeScalingMode === 'fill' ? previewComputedPx : currentManualPx}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (!Number.isFinite(raw)) return;
+                        applyManualFontSize(raw);
+                      }}
+                      aria-label="Ukuran Font Tema (px)"
+                      className="w-16 px-1.5 py-0.5 rounded-lg bg-[#0D0822] border border-violet-400/35 text-[11px] text-white font-semibold tabular-nums text-right focus:outline-none focus:border-violet-400"
+                    />
+                    <span className="text-[10px] text-violet-300/75">px</span>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={24}
+                  max={300}
+                  step={2}
+                  value={activeScalingMode === 'fill' ? Math.min(300, Math.max(24, previewComputedPx)) : currentManualPx}
+                  onChange={(e) => applyManualFontSize(Number(e.target.value))}
+                  className="w-full accent-violet-500"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-violet-300/70 mr-0.5">Cepat:</span>
+                  {[48, 72, 96, 120, 150, 180, 220, 260, 300].map((px) => {
+                    const isActive = activeScalingMode !== 'fill' && currentManualPx === px;
+                    return (
+                      <button
+                        key={px}
+                        type="button"
+                        onClick={() => applyManualFontSize(px)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-semibold border transition cursor-pointer ${
+                          isActive
+                            ? 'bg-violet-600 border-violet-400 text-white shadow-[0_0_8px_rgba(139,92,246,0.6)]'
+                            : 'bg-[#0D0822]/80 border-violet-400/20 text-violet-200/80 hover:text-white hover:border-violet-400/50'
+                        }`}
+                      >
+                        {px}px
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Font Family, Weight, Text Effect */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] text-violet-200/75 mb-1">Gaya &amp; Efek Teks Tema</label>
+                  <label className="block text-[11px] text-violet-200/75 mb-1">Jenis Font</label>
+                  <select
+                    value={typography.fontFamily}
+                    onChange={(e) => updateTyp({ fontFamily: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#0D0822] border border-violet-400/25 text-xs text-white"
+                  >
+                    {WORSHIP_FONT_OPTIONS.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-violet-200/75 mb-1">Ketebalan</label>
+                  <select
+                    value={typography.fontWeight}
+                    onChange={(e) => updateTyp({ fontWeight: Number(e.target.value) })}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#0D0822] border border-violet-400/25 text-xs text-white"
+                  >
+                    <option value={400}>Regular (400)</option>
+                    <option value={500}>Medium (500)</option>
+                    <option value={600}>SemiBold (600)</option>
+                    <option value={700}>Bold (700)</option>
+                    <option value={800}>ExtraBold (800)</option>
+                    <option value={900}>Black (900)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-violet-200/75 mb-1">Gaya &amp; Efek Teks</label>
                   <select
                     value={typography.textEffect || 'none'}
                     onChange={(e) => {
@@ -975,266 +1216,243 @@ export function ThemeEditorModal({
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <label className="block text-[11px] text-violet-200/75 mb-1">Jenis Font Tema</label>
-                  <select
-                    value={typography.fontFamily}
-                    onChange={(e) => updateTyp({ fontFamily: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#0D0822] border border-violet-400/25 text-xs text-white"
-                  >
-                    {WORSHIP_FONT_OPTIONS.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </div>
 
+              {/* ProPresenter Text Box Alignment & Position */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] text-violet-200/75 mb-1">Ketebalan</label>
-                  <select
-                    value={typography.fontWeight}
-                    onChange={(e) => updateTyp({ fontWeight: Number(e.target.value) })}
-                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#0D0822] border border-violet-400/25 text-xs text-white"
-                  >
-                    <option value={500}>Medium (500)</option>
-                    <option value={600}>SemiBold (600)</option>
-                    <option value={700}>Bold (700)</option>
-                    <option value={800}>ExtraBold (800)</option>
-                    <option value={900}>Black (900)</option>
-                  </select>
+                  <label className="block text-[11px] text-violet-200/75 mb-1">Perataan Horizontal</label>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-violet-400/25 bg-[#0D0822] p-0.5 text-[11px]">
+                    {(
+                      [
+                        ['left', 'Kiri'],
+                        ['center', 'Tengah'],
+                        ['right', 'Kanan'],
+                      ] as const
+                    ).map(([alignId, label]) => (
+                      <button
+                        key={alignId}
+                        type="button"
+                        onClick={() => updateTyp({ textAlign: alignId })}
+                        className={`py-1 rounded-lg font-medium transition cursor-pointer ${
+                          typography.textAlign === alignId
+                            ? 'bg-violet-600 text-white'
+                            : 'text-violet-200/75 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-violet-200/75 mb-1">Perataan</label>
-                  <select
-                    value={typography.textAlign}
-                    onChange={(e) =>
-                      updateTyp({ textAlign: e.target.value as TypographyConfig['textAlign'] })
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#0D0822] border border-violet-400/25 text-xs text-white"
-                  >
-                    <option value="center">Tengah</option>
-                    <option value="left">Kiri</option>
-                    <option value="right">Kanan</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                {/* Font Size Mode Selector: Auto-Fit Penuh Layar / Tetap Seragam / Auto Dinamis */}
-                <div className="rounded-xl border border-violet-400/25 bg-[#0D0822]/90 p-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-violet-100">Mode Ukuran Font Tema</span>
-                    <span className="text-[10px] font-mono text-emerald-300 tabular-nums">
-                      Aktif: {previewComputedPx}px
-                      {typography.autoFitFullScreen ? ' · Penuh Layar Aman' : ''}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateTyp({
-                          autoFitFullScreen: true,
-                          autoFitScope: typography.autoFitScope || 'stanza',
-                          lockFontSize: false,
-                          manualFontSize: null,
-                        })
-                      }
-                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                        typography.autoFitFullScreen
-                          ? 'bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-400 text-white shadow-[0_0_12px_rgba(16,185,129,0.4)]'
-                          : 'bg-[#140E2C]/80 border-violet-400/20 text-violet-200/80 hover:text-white'
-                      }`}
-                      title="Otomatis besarkan font hingga maksimal 200px memenuhi layar sesuai lirik tanpa keluar batas layar"
-                    >
-                      <Maximize2 className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Penuh Layar</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const px = typography.manualFontSize || typography.maxFontSize || 84;
-                        updateTyp({
-                          autoFitFullScreen: false,
-                          lockFontSize: true,
-                          manualFontSize: px,
-                          maxFontSize: px,
-                        });
-                      }}
-                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                        !typography.autoFitFullScreen && (typography.lockFontSize ?? true)
-                          ? 'bg-emerald-600/30 border-emerald-400/70 text-emerald-100'
-                          : 'bg-[#140E2C]/80 border-violet-400/20 text-violet-200/80 hover:text-white'
-                      }`}
-                      title="Kunci ukuran font seragam di angka px yang Anda tentukan"
-                    >
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Tetap Seragam</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const px = typography.manualFontSize || typography.maxFontSize || 84;
-                        updateTyp({
-                          autoFitFullScreen: false,
-                          lockFontSize: false,
-                          manualFontSize: null,
-                          maxFontSize: px,
-                        });
-                      }}
-                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                        !typography.autoFitFullScreen && !(typography.lockFontSize ?? true)
-                          ? 'bg-violet-600/40 border-violet-400 text-white'
-                          : 'bg-[#140E2C]/80 border-violet-400/20 text-violet-200/80 hover:text-white'
-                      }`}
-                    >
-                      <Unlock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Auto Dinamis</span>
-                    </button>
-                  </div>
-
-                  {(typography.autoFitFullScreen || (typography.lockFontSize ?? true)) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[10px] text-violet-200/75">Konsistensi Antar Slide:</span>
-                      <div className="inline-flex rounded-lg border border-violet-400/25 bg-[#140E2C] overflow-hidden text-[10px]">
-                        {(
-                          [
-                            ['stanza', 'Per Bait'],
-                            ['song', 'Seluruh Lagu'],
-                            ['slide', 'Per Slide'],
-                          ] as const
-                        ).map(([scopeId, scopeLabel]) => {
-                          const currentScope =
-                            typography.autoFitScope ||
-                            (typography.autoFitFullScreen ? 'stanza' : 'song');
-                          const active = currentScope === scopeId;
-                          return (
-                            <button
-                              key={scopeId}
-                              type="button"
-                              onClick={() => updateTyp({ autoFitScope: scopeId })}
-                              className={`px-2 py-1 font-medium transition ${
-                                active
-                                  ? 'bg-violet-600 text-white'
-                                  : 'text-violet-200/75 hover:text-white hover:bg-violet-500/20'
-                              }`}
-                            >
-                              {scopeLabel}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                  <div className="sm:col-span-1">
-                    <div className="flex justify-between items-center text-[11px] text-violet-200/75 mb-1 gap-2">
-                      <span>{typography.autoFitFullScreen ? 'Batas Manual' : 'Ukuran Tetap'}</span>
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="number"
-                          min={36}
-                          max={200}
-                          value={typography.manualFontSize || typography.maxFontSize}
-                          onChange={(e) => {
-                            const raw = Number(e.target.value);
-                            if (!Number.isFinite(raw)) return;
-                            const val = Math.min(200, Math.max(36, Math.round(raw)));
-                            updateTyp({
-                              autoFitFullScreen: false,
-                              maxFontSize: val,
-                              manualFontSize: val,
-                              lockFontSize: true,
-                            });
-                          }}
-                          aria-label="Ukuran Font Tema (px)"
-                          className="w-14 px-1.5 py-0.5 rounded-lg bg-[#0D0822] border border-violet-400/30 text-[11px] text-white font-semibold tabular-nums text-right focus:outline-none focus:border-violet-400"
-                        />
-                        <span className="text-[10px] text-violet-300/70">px</span>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min={36}
-                      max={200}
-                      step={2}
-                      value={Math.min(200, Math.max(36, typography.manualFontSize || typography.maxFontSize))}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        updateTyp({
-                          autoFitFullScreen: false,
-                          maxFontSize: val,
-                          manualFontSize: val,
-                          lockFontSize: true,
-                        });
-                      }}
-                      className="w-full accent-violet-500"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={typography.textColor}
-                      onChange={(e) => updateTyp({ textColor: e.target.value })}
-                      className="w-8 h-7 rounded cursor-pointer bg-transparent border border-violet-400/30"
-                    />
-                    <div className="text-[11px] text-violet-100">Warna Teks</div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={typography.accentColor || '#FDE68A'}
-                      onChange={(e) => updateTyp({ accentColor: e.target.value })}
-                      className="w-8 h-7 rounded cursor-pointer bg-transparent border border-violet-400/30"
-                    />
-                    <div className="text-[11px] text-violet-100">Warna Aksen</div>
-                  </div>
-                </div>
-
-                {/* Quick Font Size Presets */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[10px] text-violet-300/70 mr-1">Preset Ukuran:</span>
-                  {[64, 74, 84, 96, 114, 132, 150, 180, 200].map((px) => {
-                    const currentSize = typography.manualFontSize || typography.maxFontSize;
-                    const isActive = !typography.autoFitFullScreen && currentSize === px;
-                    return (
+                  <label className="block text-[11px] text-violet-200/75 mb-1">Posisi Vertikal</label>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-violet-400/25 bg-[#0D0822] p-0.5 text-[11px]">
+                    {(
+                      [
+                        ['top', 'Atas'],
+                        ['middle', 'Tengah'],
+                        ['bottom', 'Bawah'],
+                      ] as const
+                    ).map(([vId, label]) => (
                       <button
-                        key={px}
+                        key={vId}
                         type="button"
-                        onClick={() =>
-                          updateTyp({
-                            autoFitFullScreen: false,
-                            maxFontSize: px,
-                            manualFontSize: px,
-                            lockFontSize: true,
-                          })
-                        }
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-semibold border transition ${
-                          isActive
-                            ? 'bg-violet-600 border-violet-400 text-white shadow-[0_0_8px_rgba(139,92,246,0.6)]'
-                            : 'bg-[#0D0822]/80 border-violet-400/20 text-violet-200/80 hover:text-white hover:border-violet-400/50'
+                        onClick={() => updateTyp({ verticalAlign: vId })}
+                        className={`py-1 rounded-lg font-medium transition cursor-pointer ${
+                          (typography.verticalAlign || 'middle') === vId
+                            ? 'bg-violet-600 text-white'
+                            : 'text-violet-200/75 hover:text-white'
                         }`}
                       >
-                        {px}px
+                        {label}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-1">
+              {/* Smart Typography Bounds: Max Width, Min Font, Max Font */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <div className="flex justify-between text-[11px] text-violet-200/75 mb-1">
+                    <span>Lebar Maksimal</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {Math.min(100, Math.max(50, typography.maxWidthPct ?? 92))}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={100}
+                    step={2}
+                    value={Math.min(100, Math.max(50, typography.maxWidthPct ?? 92))}
+                    onChange={(e) => updateTyp({ maxWidthPct: Number(e.target.value) })}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-[11px] text-violet-200/75 mb-1">
+                    <span>Min Font</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {Math.min(currentManualPx, Math.max(24, typography.minFontSize ?? 36))}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={24}
+                    max={160}
+                    step={2}
+                    value={Math.min(160, Math.max(24, typography.minFontSize ?? 36))}
+                    onChange={(e) => {
+                      const nextMin = Number(e.target.value);
+                      updateTyp({
+                        minFontSize: nextMin,
+                        maxFontSize: Math.max(nextMin, typography.maxFontSize || 96),
+                      });
+                    }}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-[11px] text-violet-200/75 mb-1">
+                    <span>Max Font</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {Math.min(300, Math.max(24, typography.maxFontSize || 96))}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={48}
+                    max={300}
+                    step={2}
+                    value={Math.min(300, Math.max(48, typography.maxFontSize || 96))}
+                    onChange={(e) => {
+                      const nextMax = Number(e.target.value);
+                      updateTyp({
+                        maxFontSize: nextMax,
+                        minFontSize: Math.min(nextMax, typography.minFontSize ?? 36),
+                        ...(activeScalingMode !== 'fill' ? { manualFontSize: nextMax } : {}),
+                      });
+                    }}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+              </div>
+
+              {/* ProPresenter Spacing & Margin Sliders */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <div className="flex justify-between text-[11px] text-violet-200/75 mb-1">
+                    <span>Margin Layar</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {typography.safeAreaPaddingPct ?? 4}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={18}
+                    step={1}
+                    value={Math.min(18, Math.max(1, typography.safeAreaPaddingPct ?? 4))}
+                    onChange={(e) => updateTyp({ safeAreaPaddingPct: Number(e.target.value) })}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-[11px] text-violet-200/75 mb-1">
+                    <span>Tinggi Baris</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {(typography.lineHeight ?? 1.15).toFixed(2)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={90}
+                    max={180}
+                    step={5}
+                    value={Math.round((typography.lineHeight ?? 1.15) * 100)}
+                    onChange={(e) => updateTyp({ lineHeight: Number(e.target.value) / 100 })}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-[11px] text-violet-200/75 mb-1">
+                    <span>Jarak Huruf</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {(typography.letterSpacingEm ?? 0).toFixed(2)}em
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-4}
+                    max={24}
+                    step={1}
+                    value={Math.round((typography.letterSpacingEm ?? 0) * 100)}
+                    onChange={(e) => updateTyp({ letterSpacingEm: Number(e.target.value) / 100 })}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+              </div>
+
+              {/* Colors & Text Box Opacity */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center pt-0.5">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="color"
+                    value={typography.textColor}
+                    onChange={(e) => updateTyp({ textColor: e.target.value })}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border border-violet-400/30"
+                  />
+                  <span className="text-[11px] text-violet-100">Teks</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="color"
+                    value={typography.accentColor || '#FDE68A'}
+                    onChange={(e) => updateTyp({ accentColor: e.target.value })}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border border-violet-400/30"
+                  />
+                  <span className="text-[11px] text-violet-100">Aksen</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="color"
+                    value={typography.outlineColor || '#000000'}
+                    onChange={(e) => updateTyp({ outlineColor: e.target.value })}
+                    className="w-7 h-7 rounded cursor-pointer bg-transparent border border-violet-400/30"
+                  />
+                  <span className="text-[11px] text-violet-100">Outline</span>
+                </label>
+
+                <div>
+                  <div className="flex justify-between text-[10px] text-violet-200/75 mb-0.5">
+                    <span>Kotak Teks</span>
+                    <span className="text-white font-semibold tabular-nums">
+                      {Math.round((typography.textBackgroundOpacity ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={85}
+                    step={5}
+                    value={Math.round((typography.textBackgroundOpacity ?? 0) * 100)}
+                    onChange={(e) => updateTyp({ textBackgroundOpacity: Number(e.target.value) / 100 })}
+                    className="w-full accent-violet-500"
+                  />
+                </div>
+              </div>
+
+              {/* Clean Readability Toggles */}
+              <div className="flex flex-wrap gap-2 pt-0.5">
                 {[
                   { key: 'uppercaseLyrics' as const, label: 'HURUF BESAR' },
                   { key: 'textShadow' as const, label: 'Bayangan' },
@@ -1246,7 +1464,7 @@ export function ThemeEditorModal({
                       key={toggle.key}
                       type="button"
                       onClick={() => updateTyp({ [toggle.key]: !active })}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
                         active
                           ? 'bg-violet-600/30 border-violet-400/60 text-white'
                           : 'bg-[#0D0822]/70 border-violet-400/20 text-violet-200/75 hover:text-white'
@@ -1257,22 +1475,6 @@ export function ThemeEditorModal({
                     </button>
                   );
                 })}
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateTyp({
-                      textBackgroundOpacity: (typography.textBackgroundOpacity ?? 0) > 0 ? 0 : 0.36,
-                    })
-                  }
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${
-                    (typography.textBackgroundOpacity ?? 0) > 0
-                      ? 'bg-violet-600/30 border-violet-400/60 text-white'
-                      : 'bg-[#0D0822]/70 border-violet-400/20 text-violet-200/75 hover:text-white'
-                  }`}
-                >
-                  {(typography.textBackgroundOpacity ?? 0) > 0 && <Check className="w-3 h-3" />}
-                  Kotak Teks
-                </button>
               </div>
             </div>
           </div>

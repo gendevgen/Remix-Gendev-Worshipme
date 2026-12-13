@@ -9,6 +9,7 @@ import {
   isSafeLiveGuardActive,
   LIVE_UNDO_MAX_HISTORY,
   pushLiveUndoSnapshot,
+  shouldAutoEnableSafeLiveOnFirstGoLive,
 } from '@/src/utils/safeLiveGuard';
 
 function makeSongItem(id: string, title: string, rawLyrics: string): PlaylistItem {
@@ -230,5 +231,15 @@ describe('Mode Aman Ibadah (safeLiveGuard)', () => {
     expect(patch.item).toBeUndefined();
     expect(patch.typography?.fontFamily).toBe('Oswald');
     expect(patch.bibleTypography?.fontSize).toBe(78);
+  });
+
+  it('auto-enables Mode Aman only on first Go Live and respects manual OFF afterwards', () => {
+    // First Go Live when currently OFF -> auto-enables
+    expect(shouldAutoEnableSafeLiveOnFirstGoLive(false, false)).toBe(true);
+    // Already ON on first Go Live -> no redundant toggle needed
+    expect(shouldAutoEnableSafeLiveOnFirstGoLive(false, true)).toBe(false);
+    // After already auto-triggered once (or manually disabled by operator) -> stays OFF on next Go Live
+    expect(shouldAutoEnableSafeLiveOnFirstGoLive(true, false)).toBe(false);
+    expect(shouldAutoEnableSafeLiveOnFirstGoLive(true, true)).toBe(false);
   });
 });

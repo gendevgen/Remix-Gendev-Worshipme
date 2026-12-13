@@ -159,6 +159,17 @@ export interface TypographyConfig {
   manualFontSize?: number | null;
   lockFontSize?: boolean;
   autoFitFullScreen?: boolean;
+  /** Smart Typography Engine mode:
+   * - consistent: stable uniform font size across slides (with balanced wrapping first)
+   * - fill: Smart Adaptive (short lyrics large, long lyrics wrapped then gently scaled within min/max)
+   * - fixed: Manual Size (exact user px with screen-boundary overflow protection)
+   * - shrink: legacy alias preserved for backward compatibility with older themes
+   */
+  textScalingMode?: 'consistent' | 'fill' | 'shrink' | 'fixed';
+  /** Custom line-height multiplier (e.g. 0.9 to 1.8) */
+  lineHeight?: number;
+  /** Maximum horizontal text container width as percentage of Live Output safe width (50-100) */
+  maxWidthPct?: number;
   autoFitScope?: 'stanza' | 'song' | 'slide';
   textColor: string;
   accentColor?: string;
@@ -613,7 +624,7 @@ export interface AiThemeFromImagePayload {
   prompt?: string;
   mood?: 'auto' | 'praise_energetic' | 'worship_calm' | 'minimalist_modern' | 'classic_serif';
   backdropMode?: 'motion_ai' | 'svg_ai' | 'reference_image';
-  userEmail: string;
+  userEmail?: string;
   userName?: string;
 }
 

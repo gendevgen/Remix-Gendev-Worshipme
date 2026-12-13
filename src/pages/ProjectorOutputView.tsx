@@ -12,6 +12,7 @@ import {
   setTauriOutputFullscreen,
 } from '@/src/services/platform';
 import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
+import { resolveDesignResolution } from '@/src/utils/dynamicLyrics';
 
 export interface ProjectorOutputContentProps {
   liveState: LiveState;
@@ -20,6 +21,7 @@ export interface ProjectorOutputContentProps {
   bibleTypography?: BibleTypographyConfig;
   fallbackTheme?: WorshipTheme;
   targetMonitorId?: string;
+  designResolution?: string;
   onClosePopup?: () => void;
 }
 
@@ -38,6 +40,7 @@ export function ProjectorOutputContent({
   bibleTypography,
   fallbackTheme,
   targetMonitorId = 'display-2',
+  designResolution = '1920x1080',
   onClosePopup,
 }: ProjectorOutputContentProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -45,6 +48,7 @@ export function ProjectorOutputContent({
   const lastAudioSeekNonceRef = useRef<number>(0);
   const idleTimerRef = useRef<number | null>(null);
   const desktopMode = isTauriDesktop();
+  const designDims = resolveDesignResolution(designResolution);
   const resolvedAudioUrl = useResolvedMediaUrl(
     liveState.activeMediaType === 'audio' ? liveState.activeMediaUrl : null
   );
@@ -54,7 +58,7 @@ export function ProjectorOutputContent({
   const [scale, setScale] = useState(() => {
     const w = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
     const h = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
-    return Math.max(0.2, Math.min(w / 1920, h / 1080));
+    return Math.max(0.2, Math.min(w / designDims.width, h / designDims.height));
   });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -90,7 +94,7 @@ export function ProjectorOutputContent({
       const w = Math.round(rect?.width || win.innerWidth || doc.documentElement.clientWidth || 1280);
       const h = Math.round(rect?.height || win.innerHeight || doc.documentElement.clientHeight || 720);
       if (w > 0 && h > 0) {
-        setScale(Math.max(0.2, Math.min(w / 1920, h / 1080)));
+        setScale(Math.max(0.2, Math.min(w / designDims.width, h / designDims.height)));
       }
       void syncFullscreenState();
     };
@@ -118,7 +122,7 @@ export function ProjectorOutputContent({
       observer?.disconnect();
       if (idleTimerRef.current) win.clearTimeout(idleTimerRef.current);
     };
-  }, [getHostEnv, syncFullscreenState]);
+  }, [designDims.height, designDims.width, getHostEnv, syncFullscreenState]);
 
   const handleCloseProjector = useCallback(async () => {
     const { doc, win } = getHostEnv();
@@ -330,6 +334,7 @@ export function ProjectorOutputContent({
         mediaIsPlaying={liveState.mediaIsPlaying}
         mediaVolume={liveState.mediaVolume}
         scale={scale}
+        designResolution={designResolution}
       />
 
       {showControls && (
@@ -383,6 +388,7 @@ export function ProjectorOutputView() {
       bibleTypography={settings.bibleTypography}
       fallbackTheme={defaultTheme}
       targetMonitorId={settings.display.projectorMonitorId}
+      designResolution={settings.display.projectorResolution}
     />
   );
 }

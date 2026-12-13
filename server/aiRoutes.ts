@@ -1,5 +1,6 @@
 import express from 'express';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import dotenv from 'dotenv';
@@ -184,10 +185,57 @@ function buildLowThinkingConfig(modelId: string): { thinkingConfig?: { thinkingL
   return {};
 }
 
-let cachedEnvFileMtimeMs = -1;
-let cachedEnvFileKey: string | null = null;
+let cachedKeyFileSignature = '';
+let cachedKeyFileValue: string | null = null;
 let cachedGeminiClientKey: string | null = null;
 let cachedGeminiClient: GoogleGenAI | null = null;
+
+function parsePersonalGeminiKeyFile(raw: string): string | null {
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || trimmed.startsWith(';')) {
+      continue;
+    }
+    const stripped = trimmed
+      .replace(/^(?:WORSHIPME_GEMINI_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*/i, '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .trim();
+    if (stripped.length >= 18 && stripped !== 'MY_GEMINI_API_KEY' && !/\s/.test(stripped)) {
+      return stripped;
+    }
+  }
+  return null;
+}
+
+function getPcDirectoryKeyFileCandidates(): string[] {
+  const candidates: string[] = [];
+  const cwd = process.cwd();
+  const homeDir = os.homedir();
+  const publicEnv = process.env.PUBLIC || (process.platform === 'win32' ? 'C:\\Users\\Public' : '');
+
+  if (publicEnv) {
+    const publicRoot = path.join(publicEnv, 'Documents', 'GENDEV WORSHIPME');
+    candidates.push(
+      path.join(publicRoot, 'gemini-personal.key'),
+      path.join(publicRoot, 'gemini-api-key.txt')
+    );
+  }
+  if (homeDir) {
+    const userDocsRoot = path.join(homeDir, 'Documents', 'GENDEV WORSHIPME');
+    candidates.push(
+      path.join(userDocsRoot, 'gemini-personal.key'),
+      path.join(userDocsRoot, 'gemini-api-key.txt')
+    );
+  }
+  candidates.push(
+    path.resolve(cwd, 'data', 'gemini-personal.key'),
+    path.resolve(cwd, 'data', 'gemini-api-key.txt'),
+    path.resolve(cwd, 'gemini-personal.key'),
+    path.resolve(cwd, 'gemini-api-key.txt')
+  );
+  return candidates;
+}
 
 export function resolveGeminiApiKey(): string | null {
   const envKey = (
@@ -200,14 +248,37 @@ export function resolveGeminiApiKey(): string | null {
   if (envKey && envKey !== 'MY_GEMINI_API_KEY') {
     return envKey;
   }
-  const candidateFiles = ['.env.local', '.env'];
-  for (const filename of candidateFiles) {
+
+  // 1. Check PC directory key files (e.g. C:\Users\Public\Documents\GENDEV WORSHIPME\gemini-personal.key)
+  for (const keyPath of getPcDirectoryKeyFileCandidates()) {
+    try {
+      if (!fs.existsSync(keyPath)) continue;
+      const mtimeMs = fs.statSync(keyPath).mtimeMs;
+      const sig = `${keyPath}:${mtimeMs}`;
+      if (cachedKeyFileValue && cachedKeyFileSignature === sig) {
+        return cachedKeyFileValue;
+      }
+      const parsedKey = parsePersonalGeminiKeyFile(fs.readFileSync(keyPath, 'utf-8'));
+      if (parsedKey) {
+        cachedKeyFileValue = parsedKey;
+        cachedKeyFileSignature = sig;
+        return parsedKey;
+      }
+    } catch {
+      // Ignore unreadable key file candidates
+    }
+  }
+
+  // 2. Fallback to local .env.local / .env files
+  const candidateEnvFiles = ['.env.local', '.env'];
+  for (const filename of candidateEnvFiles) {
     try {
       const envPath = path.resolve(process.cwd(), filename);
       if (fs.existsSync(envPath)) {
         const mtimeMs = fs.statSync(envPath).mtimeMs;
-        if (cachedEnvFileKey && mtimeMs === cachedEnvFileMtimeMs) {
-          return cachedEnvFileKey;
+        const sig = `${envPath}:${mtimeMs}`;
+        if (cachedKeyFileValue && cachedKeyFileSignature === sig) {
+          return cachedKeyFileValue;
         }
         const parsed = dotenv.parse(fs.readFileSync(envPath, 'utf-8'));
         const fileKey = (
@@ -218,9 +289,8 @@ export function resolveGeminiApiKey(): string | null {
           ''
         ).trim();
         if (fileKey && fileKey !== 'MY_GEMINI_API_KEY') {
-          cachedEnvFileKey = fileKey;
-          cachedEnvFileMtimeMs = mtimeMs;
-          process.env.WORSHIPME_GEMINI_KEY = fileKey;
+          cachedKeyFileValue = fileKey;
+          cachedKeyFileSignature = sig;
           return fileKey;
         }
       }
@@ -228,8 +298,8 @@ export function resolveGeminiApiKey(): string | null {
       // Ignore local env file read failures
     }
   }
-  cachedEnvFileKey = null;
-  cachedEnvFileMtimeMs = -1;
+  cachedKeyFileValue = null;
+  cachedKeyFileSignature = '';
   return null;
 }
 
@@ -254,135 +324,6 @@ function getGeminiClient(): GoogleGenAI | null {
     },
   });
   return cachedGeminiClient;
-}
-
-let cachedFirebaseApiKey: string | null | undefined;
-let cachedFirebaseCfgMtimeMs = -1;
-function getFirebaseWebApiKey(): string | null {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const mtimeMs = fs.statSync(cfgPath).mtimeMs;
-      if (cachedFirebaseApiKey !== undefined && mtimeMs === cachedFirebaseCfgMtimeMs) {
-        return cachedFirebaseApiKey;
-      }
-      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { apiKey?: string };
-      const k = String(parsed.apiKey || '').trim();
-      cachedFirebaseApiKey = k || null;
-      cachedFirebaseCfgMtimeMs = mtimeMs;
-      return cachedFirebaseApiKey;
-    }
-  } catch {
-    // Ignore read error
-  }
-  cachedFirebaseApiKey = null;
-  cachedFirebaseCfgMtimeMs = -1;
-  return null;
-}
-
-interface VerifiedGoogleUser {
-  uid: string;
-  email: string;
-  name: string;
-  expiresAt: number;
-}
-
-const verifiedGoogleTokenCache = new Map<string, VerifiedGoogleUser>();
-const TOKEN_CACHE_TTL_MS = 10 * 60 * 1000;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-async function verifyGoogleAccountRequest(
-  req: express.Request
-): Promise<{ ok: true; email: string; name: string; uid: string } | { ok: false; status: number; error: string }> {
-  const authHeader = String(req.headers.authorization || '').trim();
-  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
-  const idToken = bearerMatch?.[1]?.trim() || '';
-  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-  const fallbackEmail = String(body.userEmail || '').trim().slice(0, 160);
-  const fallbackName = String(body.userName || '').trim().slice(0, 100);
-
-  if (idToken) {
-    const tokenHash = crypto.createHash('sha256').update(idToken).digest('hex');
-    const cached = verifiedGoogleTokenCache.get(tokenHash);
-    if (cached && cached.expiresAt > Date.now()) {
-      return { ok: true, uid: cached.uid, email: cached.email, name: cached.name };
-    }
-
-    const firebaseApiKey = getFirebaseWebApiKey();
-    if (!firebaseApiKey) {
-      return {
-        ok: false,
-        status: 503,
-        error: 'Konfigurasi autentikasi Google belum tersedia di server.',
-      };
-    }
-
-    try {
-      const resp = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken }),
-          signal: AbortSignal.timeout(4500),
-        }
-      );
-      if (!resp.ok) {
-        return {
-          ok: false,
-          status: 401,
-          error: 'Sesi akun Google Anda tidak valid atau sudah berakhir. Silakan masuk ulang dengan akun Google.',
-        };
-      }
-      const data = (await resp.json()) as {
-        users?: Array<{ localId?: string; email?: string; displayName?: string }>;
-      };
-      const user = data.users?.[0];
-      const email = String(user?.email || '').trim();
-      const uid = String(user?.localId || '').trim();
-      if (!email || !uid) {
-        return {
-          ok: false,
-          status: 401,
-          error: 'Akun Google tidak memiliki alamat email terverifikasi.',
-        };
-      }
-      const name = String(user?.displayName || fallbackName || email.split('@')[0]).trim();
-      if (verifiedGoogleTokenCache.size >= 256) {
-        const oldestKey = verifiedGoogleTokenCache.keys().next().value;
-        if (oldestKey) verifiedGoogleTokenCache.delete(oldestKey);
-      }
-      verifiedGoogleTokenCache.set(tokenHash, {
-        uid,
-        email,
-        name,
-        expiresAt: Date.now() + TOKEN_CACHE_TTL_MS,
-      });
-      return { ok: true, uid, email, name };
-    } catch {
-      return {
-        ok: false,
-        status: 401,
-        error: 'Gagal memverifikasi sesi akun Google. Periksa koneksi internet lalu coba masuk kembali.',
-      };
-    }
-  }
-
-  // In offline automated tests (VITEST), still enforce a valid userEmail so auth guards are testable
-  if (process.env.VITEST && EMAIL_REGEX.test(fallbackEmail)) {
-    return {
-      ok: true,
-      uid: `test-${fallbackEmail}`,
-      email: fallbackEmail,
-      name: fallbackName || fallbackEmail.split('@')[0],
-    };
-  }
-
-  return {
-    ok: false,
-    status: 401,
-    error: 'Wajib login dengan akun Google Anda terlebih dahulu untuk menggunakan Chatbot AI.',
-  };
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -2809,13 +2750,8 @@ Contoh lirik: ${String(sampleText).slice(0, 400)}`,
       userName = '',
     } = req.body ?? {};
 
-    const auth = await verifyGoogleAccountRequest(req);
-    if (!auth.ok) {
-      res.status(auth.status).json({ error: auth.error });
-      return;
-    }
-    const cleanEmail = auth.email;
-    const verifiedUserName = auth.name || String(userName || '').trim();
+    const cleanEmail = String(userEmail || 'lokal@gendev-worship.local').trim();
+    const verifiedUserName = String(userName || 'Operator').trim();
 
     const rawInputStr = String(imageBase64 || '').trim();
     const dataUrlMatch = rawInputStr.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -3468,8 +3404,7 @@ Jika perintah meminta pengumuman/alert singkat, isi juga "shortAlert" (maks 85 k
   }
 
   function buildChatContext(
-    req: express.Request,
-    auth: { email: string; name: string }
+    req: express.Request
   ): { error?: string; ctx?: ParsedChatContext } {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const rawMessage = String(body.message || '').trim().slice(0, 4000);
@@ -3544,8 +3479,8 @@ Jika perintah meminta pengumuman/alert singkat, isi juga "shortAlert" (maks 85 k
         rawMessage,
         lower,
         versionId,
-        userEmail: auth.email,
-        userName: auth.name,
+        userEmail: String(body.userEmail || 'lokal@gendev-worship.local').trim(),
+        userName: String(body.userName || 'Operator').trim(),
         safeHistory,
         activeModel,
         ai,
@@ -3565,7 +3500,6 @@ Jika perintah meminta pengumuman/alert singkat, isi juga "shortAlert" (maks 85 k
     ];
     const systemInstruction =
       `Anda adalah Chatbot AI Google Gemini di dalam aplikasi presentasi gereja GENDEV WORSHIPME (seperti EasyWorship). ` +
-      `Sesi aktif untuk akun Google: ${ctx.userName ? `${ctx.userName} (${ctx.userEmail})` : ctx.userEmail}. ` +
       `Jawablah dalam Bahasa Indonesia yang hangat, cepat, ringkas, akurat, dan langsung ke inti pertanyaan. ` +
       `Anda dapat membantu tanya-jawab umum, menyusun liturgi ibadah, renungan, ide pujian, tips multimedia proyektor, terjemahan, dan pertanyaan Alkitab. ` +
       `Jika pengguna ingin menayangkan lirik atau ayat, ingatkan bahwa mereka bisa mengetik "lirik <judul>" atau referensi seperti "maz 1 1-10".`;
@@ -4075,16 +4009,10 @@ Berikan ringkasan pastoral singkat (1-2 kalimat) dan daftar 3-5 referensi ayat A
     return null;
   }
 
-  // ==================== FAST SSE STREAMING GEMINI CHATBOT (MANDATORY GOOGLE ACCOUNT) ====================
+  // ==================== FAST SSE STREAMING GEMINI CHATBOT (LOCAL PC KEY / SERVER KEY) ====================
   router.post('/chat/stream', async (req, res) => {
     const startedAt = Date.now();
-    const auth = await verifyGoogleAccountRequest(req);
-    if (!auth.ok) {
-      res.status(auth.status).json({ error: auth.error });
-      return;
-    }
-
-    const built = buildChatContext(req, auth);
+    const built = buildChatContext(req);
     if (built.error || !built.ctx) {
       res.status(400).json({ error: built.error || 'Pesan tidak valid.' });
       return;
@@ -4098,8 +4026,10 @@ Berikan ringkasan pastoral singkat (1-2 kalimat) dan daftar 3-5 referensi ayat A
     res.flushHeaders();
 
     let clientClosed = false;
-    req.on('close', () => {
-      clientClosed = true;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+      }
     });
 
     const sendEvent = (payload: Record<string, unknown>) => {
@@ -4126,16 +4056,10 @@ Berikan ringkasan pastoral singkat (1-2 kalimat) dan daftar 3-5 referensi ayat A
 
       if (!ctx.ai) {
         const fallbackReply =
-          `Kunci API Google Gemini (**WORSHIPME_GEMINI_KEY**) belum terpasang di server saat ini sehingga chat umum Gemini belum bisa merespons.\n\n` +
-          `**Cara mengaktifkan (10 detik):**\n` +
-          `1. Di AI Studio, buka panel **Settings → Secrets** lalu tambahkan secret baru bernama **` +
-          `WORSHIPME_GEMINI_KEY` +
-          `** berisi kunci API Gemini gratis Anda.\n` +
-          `2. Jika menjalankan server lokal, isi **` +
-          `WORSHIPME_GEMINI_KEY` +
-          `** di file ` +
-          `\`.env\`` +
-          ` lalu mulai ulang server.\n\n` +
+          `Kunci API Google Gemini belum ditemukan di direktori PC atau server saat ini.\n\n` +
+          `**Cara mengaktifkan (manual lewat direktori PC):**\n` +
+          `1. Simpan kunci API Gemini gratis Anda di file \`gemini-personal.key\` pada folder \`C:\\Users\\Public\\Documents\\GENDEV WORSHIPME\\\` (atau \`Documents\\GENDEV WORSHIPME\\\`).\n` +
+          `2. Atau isi \`WORSHIPME_GEMINI_KEY\` / \`GEMINI_API_KEY\` pada file \`.env\` di folder aplikasi.\n\n` +
           `*(Pencarian ayat Alkitab TB & lirik lagu lokal tetap berjalan langsung tanpa kunci API.)*`;
         const latencyMs = Date.now() - startedAt;
         sendEvent({
@@ -4200,16 +4124,10 @@ Berikan ringkasan pastoral singkat (1-2 kalimat) dan daftar 3-5 referensi ayat A
     }
   });
 
-  // ==================== STANDARD GEMINI CHATBOT ENDPOINT (MANDATORY GOOGLE ACCOUNT) ====================
+  // ==================== STANDARD GEMINI CHATBOT ENDPOINT (LOCAL PC KEY / SERVER KEY) ====================
   router.post('/chat', async (req, res) => {
     const startedAt = Date.now();
-    const auth = await verifyGoogleAccountRequest(req);
-    if (!auth.ok) {
-      res.status(auth.status).json({ error: auth.error });
-      return;
-    }
-
-    const built = buildChatContext(req, auth);
+    const built = buildChatContext(req);
     if (built.error || !built.ctx) {
       res.status(400).json({ error: built.error || 'Pesan tidak valid.' });
       return;
@@ -4225,10 +4143,10 @@ Berikan ringkasan pastoral singkat (1-2 kalimat) dan daftar 3-5 referensi ayat A
     if (!ctx.ai) {
       res.json({
         reply:
-          `Kunci API Google Gemini (**WORSHIPME_GEMINI_KEY**) belum terpasang di server saat ini sehingga chat umum Gemini belum bisa merespons.\n\n` +
-          `**Cara mengaktifkan (10 detik):**\n` +
-          `1. Di AI Studio, buka panel **Settings → Secrets** lalu tambahkan secret baru bernama **WORSHIPME_GEMINI_KEY** berisi kunci API Gemini gratis Anda.\n` +
-          `2. Jika menjalankan server lokal, isi **WORSHIPME_GEMINI_KEY** di file \`.env\` lalu mulai ulang server.\n\n` +
+          `Kunci API Google Gemini belum ditemukan di direktori PC atau server saat ini.\n\n` +
+          `**Cara mengaktifkan (manual lewat direktori PC):**\n` +
+          `1. Simpan kunci API Gemini gratis Anda di file \`gemini-personal.key\` pada folder \`C:\\Users\\Public\\Documents\\GENDEV WORSHIPME\\\` (atau \`Documents\\GENDEV WORSHIPME\\\`).\n` +
+          `2. Atau isi \`WORSHIPME_GEMINI_KEY\` / \`GEMINI_API_KEY\` pada file \`.env\` di folder aplikasi.\n\n` +
           `*(Pencarian ayat Alkitab TB & lirik lagu lokal tetap berjalan langsung tanpa kunci API.)*`,
         intent: 'general',
         offlineFallback: true,

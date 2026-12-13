@@ -255,18 +255,18 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
               <strong className="text-white">Model Aktif Khusus Gemini:</strong> Semua model non-Gemini (Ollama &amp; pihak ketiga) telah dihapus agar koneksi lebih stabil dan respon chat jauh lebih cepat dengan streaming real-time.
             </p>
             <p>
-              <strong className="text-white">Akses Akun Google:</strong>{' '}
+              <strong className="text-white">Kunci Direktori PC (Tanpa Login Google):</strong>{' '}
               {personalGemini?.configured ? (
                 <span className="text-emerald-300 font-medium">
-                  Terhubung aman melalui konfigurasi Google Gemini laptop ({personalGemini.source === 'os_keyring' ? 'OS Keyring' : 'gemini-personal.key'}).
+                  Terhubung aman melalui konfigurasi Google Gemini di direktori PC ({personalGemini.source === 'os_keyring' ? 'OS Keyring' : 'gemini-personal.key'}).
                 </span>
               ) : isTauriDesktop() ? (
                 <span>
-                  Chatbot AI memakai login akun Google pribadi via browser bawaan laptop dan langsung terhubung ke Google Gemini API.
+                  Chatbot AI membaca kunci API Gemini langsung dari file <code className="font-mono text-violet-100">gemini-personal.key</code> di folder <code className="font-mono text-violet-100">C:\Users\Public\Documents\GENDEV WORSHIPME</code> tanpa perlu login akun Google.
                 </span>
               ) : (
                 <span>
-                  Berjalan otomatis via proxy server Google Gemini terenkripsi dengan koneksi keep-alive dan streaming langsung.
+                  Berjalan otomatis via file kunci direktori PC (<code className="font-mono text-violet-100">gemini-personal.key</code> / <code className="font-mono text-violet-100">.env</code>) atau server proxy Gemini dengan streaming langsung tanpa login Google.
                 </span>
               )}
             </p>

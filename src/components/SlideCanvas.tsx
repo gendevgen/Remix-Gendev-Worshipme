@@ -11,8 +11,12 @@ import type {
 import { api } from '@/src/services/api';
 import {
   computeBibleSlideLayout,
-  computeDynamicLayout,
   computeSlideAwareLayout,
+  computeTwoLineGroupLayout,
+  ensureFontLoaded,
+  resolveDesignResolution,
+  resolveFontStack,
+  subscribeFontMetricsChange,
 } from '@/src/utils/dynamicLyrics';
 import { requestLocalMediaBlobUrl } from '@/src/utils/localFolderMedia';
 import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
@@ -332,46 +336,7 @@ function isHexDarkColor(hex?: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.42;
 }
 
-function resolveFontStack(fontFamily?: string): string {
-  const f = (fontFamily || 'Plus Jakarta Sans').trim();
-  const low = f.toLowerCase();
-  if (/fraunces|lora|bitter|cormorant|playfair|merriweather|cinzel/.test(low)) {
-    return `"${f}", "Georgia", "Palatino Linotype", "Book Antiqua", serif`;
-  }
-  if (/big shoulders|anton|bebas|archivo black|oswald|barlow/.test(low)) {
-    return `"${f}", "Impact", "Arial Narrow", "Arial Black", sans-serif`;
-  }
-  if (/jetbrains|mono|code|consolas/.test(low)) {
-    return `"${f}", "Cascadia Code", "Consolas", "Courier New", monospace`;
-  }
-  if (/righteous|syne|bricolage|space grotesk|permanent marker/.test(low)) {
-    return `"${f}", "Trebuchet MS", "Segoe UI", sans-serif`;
-  }
-  if (/dancing script/.test(low)) {
-    return `"${f}", "Brush Script MT", "Georgia", cursive`;
-  }
-  return `"${f}", "Verdana", "Plus Jakarta Sans", sans-serif`;
-}
 
-let sharedFontsReady = typeof document === 'undefined' || !('fonts' in document);
-let sharedFontsHooked = false;
-const fontsReadyListeners = new Set<() => void>();
-
-function subscribeSharedFontsReady(cb: () => void): () => void {
-  if (sharedFontsReady) return () => {};
-  fontsReadyListeners.add(cb);
-  if (!sharedFontsHooked && typeof document !== 'undefined' && 'fonts' in document) {
-    sharedFontsHooked = true;
-    void document.fonts.ready.then(() => {
-      sharedFontsReady = true;
-      fontsReadyListeners.forEach((fn) => fn());
-      fontsReadyListeners.clear();
-    });
-  }
-  return () => {
-    fontsReadyListeners.delete(cb);
-  };
-}
 
 function renderTemaProceduralArt(preset: MotionBackdropPreset, uid: string) {
   if (preset === 'swiss_grid_slate') {
@@ -1071,7 +1036,8 @@ interface SlideCanvasProps {
   emergencyMessage?: string;
   alertMessage?: string;
   alertVisible?: boolean;
-  scale?: number; // Scale factor relative to 1920x1080 virtual stage
+  scale?: number; // Scale factor relative to virtual design stage
+  designResolution?: string; // Canonical Live Output coordinate resolution (e.g., 1920x1080, 1280x720, 4:3)
   className?: string;
   activeMediaUrl?: string | null;
   activeMediaType?: 'video' | 'audio' | 'image' | 'youtube' | null;
@@ -1109,6 +1075,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   alertMessage = '',
   alertVisible = false,
   scale = 1,
+  designResolution = '1920x1080',
   className = '',
   activeMediaUrl,
   activeMediaType,
@@ -1135,7 +1102,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const [ytDirectStreamUrl, setYtDirectStreamUrl] = useState<string | null>(null);
   const [ytUseStandardDomain, setYtUseStandardDomain] = useState(false);
   const [measuredBox, setMeasuredBox] = useState<{ width: number; height: number } | null>(null);
-  const [fontRevision, setFontRevision] = useState(() => (sharedFontsReady ? 1 : 0));
+  const [fontRevision, setFontRevision] = useState(0);
+  const designDims = useMemo(() => resolveDesignResolution(designResolution), [designResolution]);
 
   React.useEffect(() => {
     if (isBlackScreen || thumbnailMode) return;
@@ -1177,26 +1145,22 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
   React.useEffect(() => {
     if (thumbnailMode) return;
-    const cleanups: Array<() => void> = [];
-    if (!sharedFontsReady) {
-      cleanups.push(
-        subscribeSharedFontsReady(() => {
-          setFontRevision((v) => v + 1);
-        })
-      );
+    const unsub = subscribeFontMetricsChange(() => {
+      setFontRevision((v) => v + 1);
+    });
+    const ownerDoc = canvasRef.current?.ownerDocument;
+    void ensureFontLoaded(typography.fontFamily, typography.fontWeight, ownerDoc);
+    if (bibleTypography?.fontFamily) {
+      void ensureFontLoaded(bibleTypography.fontFamily, bibleTypography.fontWeight ?? 700, ownerDoc);
     }
-    const ownerFonts = canvasRef.current?.ownerDocument?.fonts;
-    if (ownerFonts && ownerFonts !== document.fonts && ownerFonts.status !== 'loaded') {
-      let active = true;
-      void ownerFonts.ready.then(() => {
-        if (active) setFontRevision((v) => v + 1);
-      });
-      cleanups.push(() => {
-        active = false;
-      });
-    }
-    return () => cleanups.forEach((fn) => fn());
-  }, [thumbnailMode]);
+    return unsub;
+  }, [
+    thumbnailMode,
+    typography.fontFamily,
+    typography.fontWeight,
+    bibleTypography?.fontFamily,
+    bibleTypography?.fontWeight,
+  ]);
 
   const resolvedYoutubeId =
     activeMediaType === 'youtube'
@@ -1673,32 +1637,39 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     return applyCase(slide.text || '');
   }, [slide, isTwoWordsProgressive, twoWordsData.activeLines, isProgressiveDualLine, progressivePair.activeLine, typography.uppercaseLyrics]);
 
-  const lockedSizeTarget = typography.autoFitFullScreen
+  const isFillMode =
+    typography.textScalingMode === 'fill' || Boolean(typography.autoFitFullScreen);
+  const isConsistentMode = typography.textScalingMode === 'consistent';
+
+  const lockedSizeTarget = isFillMode
     ? null
     : typography.manualFontSize && typography.manualFontSize > 0
-    ? Math.min(200, Math.max(36, typography.manualFontSize))
-    : typography.lockFontSize
-    ? Math.min(200, Math.max(36, typography.maxFontSize))
+    ? Math.min(300, Math.max(24, typography.manualFontSize))
+    : typography.lockFontSize ||
+      isConsistentMode ||
+      typography.textScalingMode === 'fixed' ||
+      typography.textScalingMode === 'shrink'
+    ? Math.min(300, Math.max(24, typography.maxFontSize))
     : null;
 
   const layout = useMemo(() => {
     const effectiveTyp: TypographyConfig = isTwoWordsProgressive
       ? {
           ...typography,
-          maxFontSize: lockedSizeTarget ?? (typography.autoFitFullScreen ? 200 : Math.min(typography.maxFontSize, 148)),
-          minFontSize: Math.max(typography.minFontSize, 40),
-          safeAreaPaddingPct: Math.min(typography.safeAreaPaddingPct ?? 8, 5),
+          maxFontSize: lockedSizeTarget ?? (isFillMode ? 300 : Math.min(300, typography.maxFontSize)),
+          minFontSize: Math.max(24, Math.min(typography.minFontSize, 40)),
+          safeAreaPaddingPct: Math.min(typography.safeAreaPaddingPct ?? 4, 6),
         }
       : isProgressiveDualLine
       ? {
           ...typography,
-          maxFontSize: lockedSizeTarget ?? Math.min(200, typography.maxFontSize),
-          minFontSize: Math.max(typography.minFontSize, 40),
-          safeAreaPaddingPct: Math.min(typography.safeAreaPaddingPct ?? 8, 6),
+          maxFontSize: lockedSizeTarget ?? Math.min(300, typography.maxFontSize),
+          minFontSize: Math.max(24, Math.min(typography.minFontSize, 40)),
+          safeAreaPaddingPct: Math.min(typography.safeAreaPaddingPct ?? 4, 6),
         }
       : {
           ...typography,
-          maxFontSize: Math.min(200, typography.maxFontSize),
+          maxFontSize: Math.min(300, Math.max(24, typography.maxFontSize || 84)),
           manualFontSize: lockedSizeTarget,
         };
 
@@ -1732,8 +1703,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       peerSlides,
       getPeerText,
       effectiveTyp,
-      1920,
-      1080,
+      designDims.width,
+      designDims.height,
       { hasProgressivePreview }
     );
   }, [
@@ -1741,48 +1712,62 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     slide,
     peerSlides,
     typography,
+    isFillMode,
     isTwoWordsProgressive,
     isProgressiveDualLine,
     twoWordsData.previewLines.length,
     progressivePair.previewLine,
     lockedSizeTarget,
+    designDims.width,
+    designDims.height,
     fontRevision,
   ]);
 
-  const previewLineLayout = useMemo(() => {
-    if (!isProgressiveDualLine || !progressivePair.previewLine) return null;
-    const targetNextMax = Math.max(44, Math.min(78, Math.round(layout.fontSize * 0.62)));
-    return computeDynamicLayout(
+  const twoLineGroupLayout = useMemo(() => {
+    if (!isProgressiveDualLine) return null;
+    return computeTwoLineGroupLayout(
+      progressivePair.activeLine,
       progressivePair.previewLine,
       {
         ...typography,
-        maxFontSize: targetNextMax,
-        minFontSize: Math.max(30, Math.round(targetNextMax * 0.68)),
-        safeAreaPaddingPct: Math.min(typography.safeAreaPaddingPct ?? 8, 6),
-        manualFontSize: null,
+        maxFontSize: lockedSizeTarget ?? Math.min(300, typography.maxFontSize),
+        minFontSize: Math.max(24, Math.min(typography.minFontSize ?? 36, 40)),
+        safeAreaPaddingPct: Math.min(typography.safeAreaPaddingPct ?? 4, 6),
+        manualFontSize: lockedSizeTarget,
       },
-      1920,
-      1080
+      designDims.width,
+      designDims.height,
+      layout.fontSize
     );
-  }, [isProgressiveDualLine, progressivePair.previewLine, typography, layout.fontSize, fontRevision]);
+  }, [
+    isProgressiveDualLine,
+    progressivePair.activeLine,
+    progressivePair.previewLine,
+    typography,
+    lockedSizeTarget,
+    designDims.width,
+    designDims.height,
+    layout.fontSize,
+    fontRevision,
+  ]);
 
   const effectiveScale = thumbnailMode
     ? scale
     : measuredBox
-    ? Math.max(0.06, Math.min(measuredBox.width / 1920, measuredBox.height / 1080))
+    ? Math.max(0.06, Math.min(measuredBox.width / designDims.width, measuredBox.height / designDims.height))
     : scale;
   const docLowSpec =
     typeof document !== 'undefined' && document.documentElement.classList.contains('gw-low-spec');
   const shouldAnimateBackdrop = (animateBackdrop ?? !thumbnailMode) && !lowSpecMode && !docLowSpec;
 
-  const scaledFontPx = Math.max(6.5, Number((layout.fontSize * effectiveScale * 0.96).toFixed(2)));
-  const scaledPreviewPx = previewLineLayout
-    ? Math.max(5.5, Number((previewLineLayout.fontSize * effectiveScale * 0.96).toFixed(2)))
-    : Math.max(5.5, Number((scaledFontPx * 0.6).toFixed(2)));
+  const scaledFontPx = Math.max(6.5, Number((layout.fontSize * effectiveScale).toFixed(2)));
+  const scaledTwoLinePx = twoLineGroupLayout
+    ? Math.max(6.5, Number((twoLineGroupLayout.fontSize * effectiveScale).toFixed(2)))
+    : scaledFontPx;
   const safePadPct =
     isProgressiveDualLine || isTwoWordsProgressive
-      ? Math.min(typography.safeAreaPaddingPct ?? 8, 6)
-      : typography.safeAreaPaddingPct ?? 8;
+      ? Math.min(typography.safeAreaPaddingPct ?? 4, 6)
+      : typography.safeAreaPaddingPct ?? 4;
 
   const justifyContent =
     typography.verticalAlign === 'top'
@@ -1810,8 +1795,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
   const bibleLayout = useMemo(() => {
     if (!isScriptureSlide || !slide) return null;
-    return computeBibleSlideLayout(slide, peerSlides, resolvedBibleTyp, 1920, 1080);
-  }, [isScriptureSlide, slide, peerSlides, resolvedBibleTyp, fontRevision]);
+    return computeBibleSlideLayout(slide, peerSlides, resolvedBibleTyp, designDims.width, designDims.height);
+  }, [isScriptureSlide, slide, peerSlides, resolvedBibleTyp, designDims.width, designDims.height, fontRevision]);
 
   if (isBlackScreen) {
     return (
@@ -2149,7 +2134,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       <h2
                         className="font-display font-extrabold tracking-[0.04em] uppercase leading-[1.12]"
                         style={{
-                          fontFamily: `"${typography.fontFamily}", "Plus Jakarta Sans", sans-serif`,
+                          fontFamily: resolveFontStack(typography.fontFamily),
                           fontSize: `${titlePx}px`,
                           color: '#FEF08A',
                           textShadow: textShadowStyle,
@@ -2281,7 +2266,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       <h2
                         className="font-display font-extrabold tracking-[0.03em] uppercase leading-[1.15]"
                         style={{
-                          fontFamily: `"${typography.fontFamily}", "Plus Jakarta Sans", sans-serif`,
+                          fontFamily: resolveFontStack(typography.fontFamily),
                           fontSize: `${headingPx}px`,
                           color: '#FEF08A',
                           textShadow: textShadowStyle,
@@ -2671,7 +2656,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   fontStyle: isMixedItalicLine ? 'italic' : 'normal',
                   transform: isBrushSwoosh ? 'skewX(-5deg)' : undefined,
                   lineHeight:
-                    isBlockbusterStack || motionStyle === 'poster_hero_stack'
+                    typeof typography.lineHeight === 'number' && Number.isFinite(typography.lineHeight)
+                      ? Math.min(1.85, Math.max(0.88, typography.lineHeight))
+                      : isBlockbusterStack || motionStyle === 'poster_hero_stack'
                       ? 0.94
                       : motionStyle === 'monolith_column'
                       ? 0.98
@@ -2681,7 +2668,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       ? 1.04
                       : effect === 'editorial_serif'
                       ? 1.12
-                      : 1.16,
+                      : 1.15,
                   fontSize: `${fontPx}px`,
                   letterSpacing: computedLetterSpacing,
                   color,
@@ -2722,6 +2709,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
             const bracketArm = Math.max(10, Math.round(44 * effectiveScale));
             const bracketThick = Math.max(2, Math.round(5 * effectiveScale));
+            const resolvedMaxWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? 100));
             const activeFrameStyle: React.CSSProperties = {
               backgroundColor:
                 effect === 'glass_pill'
@@ -2833,25 +2821,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 effect === 'kinetic_corner_brackets'
                   ? 'fit-content'
                   : '100%',
-              maxWidth: '100%',
-              marginLeft:
-                textAlign === 'center' &&
-                (effect === 'square_frame' ||
-                  effect === 'glass_pill' ||
-                  effect === 'architectural_block' ||
-                  effect === 'editorial_badge' ||
-                  effect === 'kinetic_corner_brackets')
-                  ? 'auto'
-                  : undefined,
-              marginRight:
-                textAlign === 'center' &&
-                (effect === 'square_frame' ||
-                  effect === 'glass_pill' ||
-                  effect === 'architectural_block' ||
-                  effect === 'editorial_badge' ||
-                  effect === 'kinetic_corner_brackets')
-                  ? 'auto'
-                  : undefined,
+              maxWidth: `${resolvedMaxWidthPct}%`,
+              marginLeft: textAlign === 'left' ? 0 : 'auto',
+              marginRight: textAlign === 'right' ? 0 : 'auto',
               rowGap:
                 effect === 'strip_bars'
                   ? `${Math.max(2, Math.round(12 * effectiveScale))}px`
@@ -3094,17 +3066,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             if (isTwoWordsProgressive) {
               const activePx = Math.max(
                 8,
-                Math.round(
-                  (lockedSizeTarget || typography.autoFitFullScreen
-                    ? Math.min(layout.fontSize, 200)
-                    : Math.min(layout.fontSize, 148)) *
-                    effectiveScale *
-                    0.96
-                )
+                Math.round(Math.min(layout.fontSize, 300) * effectiveScale)
               );
               const nextPx = Math.max(
                 6,
-                Math.round(Math.max(44, Math.min(84, layout.fontSize * 0.56)) * effectiveScale * 0.96)
+                Math.round(Math.max(36, Math.min(96, layout.fontSize * 0.56)) * effectiveScale)
               );
               return (
                 <div className={`w-full mx-auto flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}>
@@ -3182,62 +3148,103 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             }
 
             if (isProgressiveDualLine) {
+              const line1Items = twoLineGroupLayout?.line1Lines ?? layout.lines;
+              const line2Items = twoLineGroupLayout?.line2Lines ?? (progressivePair.previewLine ? [progressivePair.previewLine] : []);
+              const line1MinHeightPx = twoLineGroupLayout
+                ? Math.max(10, Math.round(twoLineGroupLayout.line1SlotHeightPx * effectiveScale))
+                : undefined;
+              const line2MinHeightPx = twoLineGroupLayout
+                ? Math.max(10, Math.round(twoLineGroupLayout.line2SlotHeightPx * effectiveScale))
+                : undefined;
+              const slotGapPx = Math.max(
+                4,
+                Math.round((twoLineGroupLayout ? Math.max(16, twoLineGroupLayout.fontSize * 0.24) : 24) * effectiveScale)
+              );
+              const line2AnimClass = transitionClass || 'ew-anim-fade_up';
+
               return (
-                <div className={`w-full mx-auto flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}>
+                <div
+                  className={`w-full flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}
+                  style={{
+                    maxWidth: `${resolvedMaxWidthPct}%`,
+                    marginLeft: textAlign === 'left' ? 0 : 'auto',
+                    marginRight: textAlign === 'right' ? 0 : 'auto',
+                  }}
+                >
+                  {/* Group Container: Line 1 & Line 2 share ONE unified font size & stable vertical anchor */}
                   <div
-                    key={`prog-active-${slide.id}-${progressivePair.activeLine}-${effect}-${motionStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
-                    className={`flex flex-col ${alignItemsClass}`}
+                    className={`w-full flex flex-col ${alignItemsClass}`}
                     style={activeFrameStyle}
                   >
                     {renderDoubleRuleTop()}
-                    {layout.lines.map((line, i) => {
-                      const kineticRole = resolveProgressiveKineticRole(i, layout.lines.length);
-                      const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
-                        line,
-                        i,
-                        layout.lines.length,
-                        scaledFontPx,
-                        kineticRole
-                      );
-                      return renderAnimatedParagraph(
-                        `${i}-${line}`,
-                        formattedLine,
-                        lineStyle,
-                        i,
-                        layout.lines.length,
-                        'tracking-[-0.01em]',
-                        gradientCss
-                      );
-                    })}
-                    {renderDoubleRuleBottom(layout.lines.length)}
-                  </div>
 
-                  {progressivePair.previewLine && (
+                    {/* Baris 1 — stable anchor: never changes size or shifts when Baris 2 appears */}
                     <div
-                      key={`prog-next-${slide.id}-${progressivePair.previewLine}`}
-                      className="transition-opacity duration-300 ease-out"
+                      key={`prog-line1-${progressivePair.activeLine}-${effect}-${motionStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                      className={`w-full flex flex-col justify-end ${alignItemsClass}`}
+                      style={{ minHeight: line1MinHeightPx ? `${line1MinHeightPx}px` : undefined }}
+                    >
+                      {line1Items.map((line, i) => {
+                        const kineticRole = resolveProgressiveKineticRole(i, line1Items.length);
+                        const { text: formattedLine, style: lineStyle, gradientCss } = getLineStyleForEffect(
+                          line,
+                          i,
+                          line1Items.length,
+                          scaledTwoLinePx,
+                          kineticRole
+                        );
+                        return renderAnimatedParagraph(
+                          `l1-${i}-${line}`,
+                          formattedLine,
+                          lineStyle,
+                          i,
+                          line1Items.length,
+                          'tracking-[-0.01em]',
+                          gradientCss
+                        );
+                      })}
+                    </div>
+
+                    {/* Baris 2 — identical font size, enters smoothly inside fixed slot without shifting Baris 1 */}
+                    <div
+                      className={`w-full flex flex-col justify-start ${alignItemsClass}`}
                       style={{
-                        marginTop: `${Math.max(4, Math.round(26 * effectiveScale))}px`,
+                        marginTop: `${slotGapPx}px`,
+                        minHeight: line2MinHeightPx ? `${line2MinHeightPx}px` : undefined,
                       }}
                     >
-                      {(previewLineLayout?.lines ?? [progressivePair.previewLine]).map((nextLn, i) => (
-                        <p
-                          key={i}
-                          className="leading-[1.24] whitespace-pre-wrap break-words"
-                          style={{
-                            fontFamily: resolveFontStack(typography.fontFamily),
-                            fontWeight: Math.max(500, typography.fontWeight - 200),
-                            fontSize: `${scaledPreviewPx}px`,
-                            color: typography.textColor,
-                            opacity: 0.62,
-                            textShadow: previewShadowStyle,
-                          }}
+                      {line2Items.length > 0 && (
+                        <div
+                          key={`prog-line2-${slide.id}-${progressivePair.previewLine}`}
+                          className={`w-full flex flex-col ${alignItemsClass} ${line2AnimClass}`}
+                          style={{ animationDuration: `${animDurationMs}ms` }}
                         >
-                          {nextLn}
-                        </p>
-                      ))}
+                          {line2Items.map((nextLn, i) => (
+                            <p
+                              key={`l2-${i}-${nextLn}`}
+                              className="whitespace-pre-wrap break-words tracking-[-0.01em]"
+                              style={{
+                                fontFamily: resolveFontStack(typography.fontFamily),
+                                fontWeight: typography.fontWeight,
+                                fontSize: `${scaledTwoLinePx}px`,
+                                lineHeight: twoLineGroupLayout?.lineHeightMultiplier ?? typography.lineHeight ?? 1.18,
+                                letterSpacing: typography.letterSpacingEm ? `${typography.letterSpacingEm}em` : undefined,
+                                color: typography.textColor,
+                                opacity: 0.72,
+                                textShadow: textShadowStyle,
+                                ...textStrokeExtras,
+                                ...hdFontCrispCss,
+                              }}
+                            >
+                              {nextLn}
+                            </p>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
+
+                    {renderDoubleRuleBottom(line1Items.length + line2Items.length)}
+                  </div>
 
                   {slide.reference && (
                     <p

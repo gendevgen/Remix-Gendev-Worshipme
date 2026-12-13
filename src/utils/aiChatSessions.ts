@@ -43,14 +43,13 @@ export function getChatStorageKey(email?: string | null): string {
   return normalized ? `${CHAT_SESSIONS_STORAGE_KEY}_${normalized}` : `${CHAT_SESSIONS_STORAGE_KEY}_guest`;
 }
 
-export function createWelcomeMessage(email?: string | null): ChatMessage {
+export function createWelcomeMessage(_email?: string | null): ChatMessage {
   return {
     id: `welcome-${Date.now()}`,
     role: 'assistant',
     timestamp: nowTimeStr(),
-    text: email
-      ? `Halo! Anda masuk sebagai ${email}. Saya siap membantu ibadah & multimedia gereja Anda secara online (lirik lagu, ayat Alkitab, slide khotbah/warta, latar 16:9, maupun merancang Tema & Motion Lyric otomatis dari gambar referensi yang Anda unggah/tempel). Semua percakapan & pembuatan tema tersimpan per akun Google Anda.`
-      : 'Halo! Silakan masuk dengan akun Google Anda untuk menggunakan Chatbot AI dan pembuat Tema Motion Lyric otomatis per akun.',
+    text:
+      'Halo! Saya Chatbot AI Google Gemini. Siap membantu mencari lirik lagu, ayat Alkitab cepat, menyusun slide khotbah/warta, latar 16:9, maupun merancang Tema & Motion Lyric dari gambar referensi. Kunci API dibaca langsung dari direktori PC Anda tanpa perlu login Google.',
   };
 }
 

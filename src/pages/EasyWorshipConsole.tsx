@@ -1626,11 +1626,16 @@ export function EasyWorshipConsole() {
   }, []);
 
   const applyTheme = (t: WorshipTheme, target: 'preview' | 'live' | 'all') => {
+    const themeScalingMode =
+      t.typography.textScalingMode ?? (t.typography.autoFitFullScreen ? 'fill' : 'consistent');
+    const resolvedThemeTyp: TypographyConfig = {
+      ...settings.typography,
+      ...t.typography,
+      textScalingMode: themeScalingMode,
+      autoFitFullScreen: themeScalingMode === 'fill',
+    };
     if (target === 'preview') {
-      const mergedTyp: TypographyConfig = {
-        ...settings.typography,
-        ...t.typography,
-      };
+      const mergedTyp: TypographyConfig = resolvedThemeTyp;
       if (previewState.item) {
         const updated = applyThemeToPlaylistItem(previewState.item, t, {
           inheritGlobalTypography: false,
@@ -1653,10 +1658,7 @@ export function EasyWorshipConsole() {
       setPreviewAnimNonce((n) => n + 1);
     } else if (target === 'live') {
       if (safeLiveGuardActive) {
-        const mergedTyp: TypographyConfig = {
-          ...settings.typography,
-          ...t.typography,
-        };
+        const mergedTyp: TypographyConfig = resolvedThemeTyp;
         if (previewState.item) {
           const updated = applyThemeToPlaylistItem(previewState.item, t, {
             inheritGlobalTypography: false,
@@ -1686,10 +1688,7 @@ export function EasyWorshipConsole() {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
       }
-      const mergedLiveTyp: TypographyConfig = {
-        ...settings.typography,
-        ...t.typography,
-      };
+      const mergedLiveTyp: TypographyConfig = resolvedThemeTyp;
       if (liveState.item) {
         const updatedLive = applyThemeToPlaylistItem(liveState.item, t, {
           inheritGlobalTypography: false,
@@ -2400,9 +2399,12 @@ export function EasyWorshipConsole() {
 
   const adjustFontSize = (delta: number) => {
     const currentPx = previewState.typography.manualFontSize || previewState.typography.maxFontSize || 84;
-    const nextPx = Math.min(200, Math.max(36, currentPx + delta));
+    const nextPx = Math.min(300, Math.max(24, currentPx + delta));
+    const nextMode = previewState.typography.textScalingMode === 'fixed' ? 'fixed' : 'consistent';
     updateTypography({
+      textScalingMode: nextMode,
       autoFitFullScreen: false,
+      autoFitScope: nextMode === 'consistent' ? 'song' : 'slide',
       manualFontSize: nextPx,
       maxFontSize: nextPx,
       lockFontSize: true,
@@ -3807,6 +3809,7 @@ export function EasyWorshipConsole() {
                       churchName={settings.general.churchName}
                       animationNonce={previewAnimNonce}
                       scale={0.28}
+                      designResolution={settings.display.projectorResolution}
                     />
                   </div>
                   {previewSlideCount > 1 && (
@@ -4210,6 +4213,7 @@ export function EasyWorshipConsole() {
                       mediaVolume={0}
                       animationNonce={liveAnimNonce}
                       scale={0.24}
+                      designResolution={settings.display.projectorResolution}
                     />
                   </div>
                 </div>
@@ -4701,52 +4705,52 @@ export function EasyWorshipConsole() {
               <button
                 type="button"
                 onClick={() => {
-                  const nextAutoFull = !previewState.typography.autoFitFullScreen;
-                  const px = previewState.typography.manualFontSize || previewState.typography.maxFontSize || 84;
+                  const isFill =
+                    previewState.typography.textScalingMode === 'fill' ||
+                    Boolean(previewState.typography.autoFitFullScreen);
+                  const nextAutoFull = !isFill;
+                  const px = previewState.typography.manualFontSize || previewState.typography.maxFontSize || 96;
                   updateTypography({
+                    textScalingMode: nextAutoFull ? 'fill' : 'consistent',
                     autoFitFullScreen: nextAutoFull,
-                    autoFitScope: previewState.typography.autoFitScope || 'stanza',
+                    autoFitScope: nextAutoFull ? 'slide' : 'song',
                     lockFontSize: !nextAutoFull,
                     manualFontSize: nextAutoFull ? null : px,
-                    maxFontSize: px,
+                    maxFontSize: nextAutoFull ? Math.max(200, px) : px,
                   });
                 }}
                 className={`h-7 px-2 text-[10px] border-l border-violet-400/25 inline-flex items-center gap-1 transition-colors ${
+                  previewState.typography.textScalingMode === 'fill' ||
                   previewState.typography.autoFitFullScreen
                     ? 'bg-emerald-600/35 text-emerald-100 font-semibold'
                     : 'text-violet-300 hover:bg-violet-500/25'
                 }`}
-                title="Otomatis besarkan font memenuhi layar sesuai lirik per bait/preset tanpa keluar layar"
+                title="Mode Adaptif Pintar: lirik pendek besar optimal, panjang membungkus seimbang"
               >
-                Penuh
+                Adaptif
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const currentlyLocked =
-                    !previewState.typography.autoFitFullScreen &&
-                    (previewState.typography.lockFontSize ?? Boolean(previewState.typography.manualFontSize));
-                  const nextLock = !currentlyLocked;
-                  const px = previewState.typography.manualFontSize || previewState.typography.maxFontSize || 84;
+                  const isFixed = previewState.typography.textScalingMode === 'fixed';
+                  const px = previewState.typography.manualFontSize || previewState.typography.maxFontSize || 96;
                   updateTypography({
+                    textScalingMode: isFixed ? 'consistent' : 'fixed',
                     autoFitFullScreen: false,
-                    lockFontSize: nextLock,
-                    manualFontSize: nextLock ? px : null,
+                    autoFitScope: isFixed ? 'song' : 'slide',
+                    lockFontSize: true,
+                    manualFontSize: px,
                     maxFontSize: px,
                   });
                 }}
                 className={`h-7 px-2 text-[10px] border-l border-violet-400/25 inline-flex items-center gap-1 transition-colors ${
-                  !previewState.typography.autoFitFullScreen &&
-                  (previewState.typography.lockFontSize ?? Boolean(previewState.typography.manualFontSize))
-                    ? 'bg-emerald-500/20 text-emerald-200 font-semibold'
+                  previewState.typography.textScalingMode === 'fixed'
+                    ? 'bg-fuchsia-600/35 text-fuchsia-100 font-semibold'
                     : 'text-violet-300 hover:bg-violet-500/25'
                 }`}
-                title="Kunci ukuran font seragam di semua slide agar tidak tiba-tiba mengecil/membesar"
+                title="Tukar Mode Konsisten (stabil antar-slide) dan Manual (ukuran exact + pelindung batas layar)"
               >
-                {!previewState.typography.autoFitFullScreen &&
-                (previewState.typography.lockFontSize ?? Boolean(previewState.typography.manualFontSize))
-                  ? 'Terkunci'
-                  : 'Auto'}
+                {previewState.typography.textScalingMode === 'fixed' ? 'Manual' : 'Konsisten'}
               </button>
             </div>
 

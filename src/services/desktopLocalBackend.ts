@@ -2944,10 +2944,7 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
     } as T;
   }
   if (pathname === '/api/ai/chat' && method === 'POST') {
-    const userEmail = String(body.userEmail || '').trim();
-    if (!userEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail)) {
-      throw new Error('Wajib login dengan akun Google Anda terlebih dahulu untuk menggunakan Chatbot AI.');
-    }
+    const userEmail = String(body.userEmail || 'lokal@gendev-worship.local').trim();
     const message = String(body.message || '').trim();
     const mode = String(body.mode || 'auto');
     const versionId = String(body.versionId || 'tb-id');
