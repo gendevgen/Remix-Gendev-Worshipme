@@ -1300,6 +1300,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     };
   }, [bgType, bgUrl]);
 
+  const routedVideoEffectivePlaying = Boolean(
+    mediaIsPlaying && !isBlackScreen && !isLogoScreen && !isEmergencyScreen
+  );
+
   React.useEffect(() => {
     const vid = videoRef.current;
     if (!vid || bgType !== 'video') return;
@@ -1308,8 +1312,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       vid.muted = mediaVolume <= 0.01;
       vid.playbackRate = Math.min(2, Math.max(0.5, activeMediaRate || 1));
       vid.loop = Boolean(activeMediaLoop);
-      if (mediaIsPlaying) {
-        void vid.play().catch(() => {});
+      if (routedVideoEffectivePlaying) {
+        void vid.play().catch(() => {
+          vid.muted = true;
+          void vid.play().catch(() => {});
+        });
       } else {
         vid.pause();
       }
@@ -1317,7 +1324,15 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       vid.muted = true;
       void vid.play().catch(() => {});
     }
-  }, [bgType, effectiveVideoUrl, isRoutedVideo, mediaIsPlaying, mediaVolume, activeMediaRate, activeMediaLoop]);
+  }, [
+    bgType,
+    effectiveVideoUrl,
+    isRoutedVideo,
+    routedVideoEffectivePlaying,
+    mediaVolume,
+    activeMediaRate,
+    activeMediaLoop,
+  ]);
 
   // Apply operator seek updates to routed video
   React.useEffect(() => {
@@ -1401,6 +1416,31 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   React.useEffect(() => {
     if (thumbnailMode || !activeSyncKey) return;
     return subscribeMediaSyncMessages((msg) => {
+      if (msg.type === 'stop') {
+        if (msg.mediaKey && msg.mediaKey !== activeSyncKey) return;
+        if (videoRef.current) {
+          videoRef.current.pause();
+          try {
+            videoRef.current.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+        if (ytStreamVideoRef.current) {
+          ytStreamVideoRef.current.pause();
+          try {
+            ytStreamVideoRef.current.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+        if (youtubeIframeRef.current) {
+          sendYouTubePlayerCommand(youtubeIframeRef.current, 'pauseVideo');
+          sendYouTubePlayerCommand(youtubeIframeRef.current, 'stopVideo');
+        }
+        return;
+      }
+
       if (msg.mediaKey !== activeSyncKey) return;
 
       if (msg.type === 'query_live_time') {
@@ -1421,28 +1461,35 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
       if (msg.type === 'sync') {
         const targetSec = Math.max(0, msg.currentTime + (msg.isPlaying ? (Date.now() - msg.ts) / 1000 : 0));
+        const shouldPlay = Boolean(msg.isPlaying && !isBlackScreen && !isLogoScreen && !isEmergencyScreen);
 
         if (isYoutubeLive) {
           if (ytDirectStreamUrl && ytStreamVideoRef.current) {
             const vid = ytStreamVideoRef.current;
             if (Math.abs(vid.playbackRate - msg.playbackRate) > 0.01) vid.playbackRate = msg.playbackRate;
             if (vid.loop !== msg.loop) vid.loop = msg.loop;
-            if (msg.forceSeek || Math.abs(vid.currentTime - targetSec) > 0.4) {
+            if (msg.forceSeek || Math.abs(vid.currentTime - targetSec) > 0.25) {
               vid.currentTime = targetSec;
             }
-            if (msg.isPlaying && vid.paused) void vid.play().catch(() => {});
-            else if (!msg.isPlaying && !vid.paused) vid.pause();
+            if (shouldPlay && vid.paused) {
+              void vid.play().catch(() => {
+                vid.muted = true;
+                void vid.play().catch(() => {});
+              });
+            } else if (!shouldPlay && !vid.paused) {
+              vid.pause();
+            }
           } else {
             pendingSeekTargetRef.current = { sec: msg.currentTime, ts: msg.ts };
             const frame = youtubeIframeRef.current;
             if (frame && ytPlayerReadyRef.current) {
-              if (msg.forceSeek || Math.abs(ytCurrentTimeRef.current - targetSec) > 0.6) {
+              if (msg.forceSeek || Math.abs(ytCurrentTimeRef.current - targetSec) > 0.45) {
                 ytCurrentTimeRef.current = targetSec;
                 sendYouTubePlayerCommand(frame, 'seekTo', [targetSec, true]);
               }
-              if (msg.isPlaying && ytPlayerStateRef.current !== 1) {
+              if (shouldPlay && ytPlayerStateRef.current !== 1) {
                 sendYouTubePlayerCommand(frame, 'playVideo');
-              } else if (!msg.isPlaying && ytPlayerStateRef.current === 1) {
+              } else if (!shouldPlay && ytPlayerStateRef.current === 1) {
                 sendYouTubePlayerCommand(frame, 'pauseVideo');
               }
             }
@@ -1451,15 +1498,31 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           const vid = videoRef.current;
           if (Math.abs(vid.playbackRate - msg.playbackRate) > 0.01) vid.playbackRate = msg.playbackRate;
           if (vid.loop !== msg.loop) vid.loop = msg.loop;
-          if (msg.forceSeek || Math.abs(vid.currentTime - targetSec) > 0.4) {
+          if (msg.forceSeek || Math.abs(vid.currentTime - targetSec) > 0.25) {
             vid.currentTime = targetSec;
           }
-          if (msg.isPlaying && vid.paused) void vid.play().catch(() => {});
-          else if (!msg.isPlaying && !vid.paused) vid.pause();
+          if (shouldPlay && vid.paused) {
+            void vid.play().catch(() => {
+              vid.muted = true;
+              void vid.play().catch(() => {});
+            });
+          } else if (!shouldPlay && !vid.paused) {
+            vid.pause();
+          }
         }
       }
     });
-  }, [activeSyncKey, isRoutedVideo, isYoutubeLive, mediaIsPlaying, thumbnailMode, ytDirectStreamUrl]);
+  }, [
+    activeSyncKey,
+    isBlackScreen,
+    isEmergencyScreen,
+    isLogoScreen,
+    isRoutedVideo,
+    isYoutubeLive,
+    mediaIsPlaying,
+    thumbnailMode,
+    ytDirectStreamUrl,
+  ]);
 
   // Listen for YouTube onReady / infoDelivery / onError + reliable listening handshake loop
   React.useEffect(() => {
@@ -1987,9 +2050,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           ref={videoRef}
           key={effectiveVideoUrl}
           src={effectiveVideoUrl}
-          autoPlay
+          autoPlay={isRoutedVideo ? routedVideoEffectivePlaying : true}
           loop={isRoutedVideo ? Boolean(activeMediaLoop) : true}
-          muted={!isRoutedVideo}
+          muted={!isRoutedVideo || mediaVolume <= 0.01}
           playsInline
           onLoadedMetadata={(e) => {
             if (!isRoutedVideo) return;
@@ -2000,6 +2063,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               } catch {
                 // Ignore pre-seek timing
               }
+            }
+            if (!routedVideoEffectivePlaying) {
+              el.pause();
             }
             if (!thumbnailMode && activeSyncKey) {
               postMediaSyncMessage({ type: 'query_preview_time', mediaKey: activeSyncKey });

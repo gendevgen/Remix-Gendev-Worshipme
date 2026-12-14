@@ -26,6 +26,11 @@ import {
   mergeWithBuiltInThemes,
 } from '@/src/utils/worshipThemes';
 import { extractYouTubeVideoId } from '@/src/utils/youtube';
+import {
+  buildMediaSyncKey,
+  getPreviewMediaSnapshot,
+  postMediaSyncMessage,
+} from '@/src/utils/mediaSyncChannel';
 import { api } from '@/src/services/api';
 import {
   getCurrentViewMode,
@@ -1326,11 +1331,60 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     [editorState.backgroundUrl, settings.customThemes, settings.defaultThemeId, settings.songThemeMap, settings.typography]
   );
 
+  const lastKnownPlaylistIndexRef = useRef<number>(-1);
+
+  const findPlaylistIndexForItem = useCallback(
+    (
+      list: PlaylistItem[],
+      candidate: PlaylistItem | null | undefined,
+      activeMediaUrl?: string | null,
+      youtubeVideoId?: string | null
+    ): number => {
+      if (list.length === 0) return -1;
+      if (candidate?.id) {
+        const byId = list.findIndex((p) => p.id === candidate.id);
+        if (byId >= 0) return byId;
+      }
+      const candidateUrl = (candidate?.backgroundUrl || candidate?.slides?.[0]?.backgroundUrl || activeMediaUrl || '').trim();
+      const candidateYtId =
+        youtubeVideoId ||
+        (candidateUrl ? extractYouTubeVideoId(candidateUrl) : null) ||
+        (candidate?.sourceId ? extractYouTubeVideoId(candidate.sourceId) : null);
+
+      if (candidateYtId) {
+        const byYt = list.findIndex((p) => {
+          const pUrl = p.backgroundUrl || p.slides?.[0]?.backgroundUrl || p.sourceId || '';
+          return extractYouTubeVideoId(pUrl) === candidateYtId;
+        });
+        if (byYt >= 0) return byYt;
+      }
+      if (candidateUrl) {
+        const byUrl = list.findIndex(
+          (p) =>
+            p.backgroundUrl === candidateUrl ||
+            p.slides?.[0]?.backgroundUrl === candidateUrl ||
+            p.sourceId === candidateUrl
+        );
+        if (byUrl >= 0) return byUrl;
+      }
+      if (candidate?.sourceId) {
+        const bySource = list.findIndex((p) => p.sourceId && p.sourceId === candidate.sourceId);
+        if (bySource >= 0) return bySource;
+      }
+      return -1;
+    },
+    []
+  );
+
   const sendPlaylistItemToPreview = useCallback(
     (item: PlaylistItem, slideIndex = 0) => {
       if (previewStateRef.current.item?.id !== item.id && hasTemporaryTypographyOverrideRef.current) {
         hasTemporaryTypographyOverrideRef.current = false;
         setHasTemporaryTypographyOverride(false);
+      }
+      const matchedIdx = findPlaylistIndexForItem(playlistRef.current, item);
+      if (matchedIdx >= 0) {
+        lastKnownPlaylistIndexRef.current = matchedIdx;
       }
       const effectiveTyp: TypographyConfig = item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
@@ -1346,7 +1400,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }));
       setFocusedDeck('preview');
     },
-    [settings.typography]
+    [findPlaylistIndexForItem, settings.typography]
   );
 
   const nextPreviewSlide = useCallback(() => {
@@ -1595,22 +1649,29 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     notify('Undo Live berhasil — Layar Proyektor kembali ke tampilan sebelumnya.');
   }, [notify, updateLive]);
 
-  const buildMediaLivePatch = (item: PlaylistItem): Partial<LiveState> => {
+  const buildMediaLivePatch = (
+    item: PlaylistItem,
+    opts?: { syncFromPreviewSnapshot?: boolean }
+  ): Partial<LiveState> => {
     if (item.type === 'media') {
       const candidateUrl = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
       const ytId = extractYouTubeVideoId(candidateUrl || item.sourceId || '');
       if (ytId) {
+        const snap = opts?.syncFromPreviewSnapshot
+          ? getPreviewMediaSnapshot(buildMediaSyncKey('youtube', ytId))
+          : null;
+        const resumeSec = snap && snap.currentTime > 0.2 ? Number(snap.currentTime.toFixed(2)) : 0;
         return {
           activeMediaUrl: candidateUrl || `https://www.youtube.com/watch?v=${ytId}`,
           activeMediaType: 'youtube',
           activeMediaTitle: item.title,
           youtubeVideoId: ytId,
-          activeMediaSeekSec: 0,
+          activeMediaSeekSec: resumeSec,
           activeMediaSeekNonce: Date.now(),
-          activeMediaRate: 1,
-          activeMediaLoop: false,
+          activeMediaRate: snap?.playbackRate ?? 1,
+          activeMediaLoop: snap?.loop ?? false,
           mediaIsPlaying: true,
-          mediaVolume: 1,
+          mediaVolume: snap && snap.volume > 0.05 ? snap.volume : 0.9,
           isBlackScreen: false,
           isClearScreen: true,
           isLogoScreen: false,
@@ -1622,17 +1683,22 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           item.operatorNotes === 'audio' ||
           /\.(mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(candidateUrl);
         if (item.backgroundType === 'video' || item.slides?.[0]?.backgroundType === 'video' || isAudioTrack) {
+          const mediaKind: 'audio' | 'video' = isAudioTrack ? 'audio' : 'video';
+          const snap = opts?.syncFromPreviewSnapshot
+            ? getPreviewMediaSnapshot(buildMediaSyncKey(mediaKind, candidateUrl))
+            : null;
+          const resumeSec = snap && snap.currentTime > 0.2 ? Number(snap.currentTime.toFixed(2)) : 0;
           return {
             activeMediaUrl: candidateUrl,
-            activeMediaType: isAudioTrack ? 'audio' : 'video',
+            activeMediaType: mediaKind,
             activeMediaTitle: item.title,
             youtubeVideoId: null,
-            activeMediaSeekSec: 0,
+            activeMediaSeekSec: resumeSec,
             activeMediaSeekNonce: Date.now(),
-            activeMediaRate: 1,
-            activeMediaLoop: false,
+            activeMediaRate: snap?.playbackRate ?? 1,
+            activeMediaLoop: snap?.loop ?? false,
             mediaIsPlaying: true,
-            mediaVolume: 1,
+            mediaVolume: snap && snap.volume > 0.05 ? snap.volume : 0.9,
             isBlackScreen: false,
             isClearScreen: !isAudioTrack,
             isLogoScreen: false,
@@ -1641,11 +1707,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
+    if (liveStateRef.current.activeMediaType) {
+      postMediaSyncMessage({ type: 'stop' });
+    }
     return {
       activeMediaUrl: null,
       activeMediaType: null,
       activeMediaTitle: null,
       youtubeVideoId: null,
+      activeMediaSeekSec: 0,
+      activeMediaSeekNonce: Date.now(),
       mediaIsPlaying: false,
       isBlackScreen: false,
       isClearScreen: false,
@@ -1662,6 +1733,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     if (!previewState.item) {
       notify('Pilih slide atau item di Preview terlebih dahulu.');
       return;
+    }
+    const matchedIdx = findPlaylistIndexForItem(playlistRef.current, previewState.item);
+    if (matchedIdx >= 0) {
+      lastKnownPlaylistIndexRef.current = matchedIdx;
     }
     const effectiveTyp: TypographyConfig = normalizeStableTypography(
       previewState.item.customTypography
@@ -1689,6 +1764,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       maxPreviewIdx,
       Math.max(0, Math.floor(Number(previewState.slideIndex) || 0))
     );
+    const mediaPatch = buildMediaLivePatch(previewState.item, { syncFromPreviewSnapshot: true });
     await updateLive({
       item: syncedItem,
       slideIndex: clampedPreviewSlideIndex,
@@ -1697,7 +1773,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       bibleTypography: settingsRef.current.bibleTypography
         ? { ...settingsRef.current.bibleTypography }
         : undefined,
-      ...buildMediaLivePatch(previewState.item),
+      ...mediaPatch,
     });
     const autoSafeEnabled = autoEnableSafeLiveOnFirstBroadcast();
     setHasPendingSafeLiveChanges(false);
@@ -1708,13 +1784,17 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         ? `Ditayangkan ke Live: ${previewState.item.title} · Mode Aman Ibadah otomatis aktif (bisa dimatikan manual kapan saja).`
         : `Ditayangkan ke Live: ${previewState.item.title}`
     );
-  }, [autoEnableSafeLiveOnFirstBroadcast, notify, previewState, settings.typography, updateLive]);
+  }, [autoEnableSafeLiveOnFirstBroadcast, findPlaylistIndexForItem, notify, previewState, settings.typography, updateLive]);
 
   const sendItemDirectlyToLive = useCallback(
     async (item: PlaylistItem, slideIndex = 0) => {
       if (liveStateRef.current.isLiveLocked) {
         notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
         return;
+      }
+      const matchedIdx = findPlaylistIndexForItem(playlistRef.current, item);
+      if (matchedIdx >= 0) {
+        lastKnownPlaylistIndexRef.current = matchedIdx;
       }
       const keepTemporaryTyp =
         hasTemporaryTypographyOverrideRef.current &&
@@ -1755,48 +1835,67 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           : `Live: ${item.title}`
       );
     },
-    [autoEnableSafeLiveOnFirstBroadcast, notify, settings.typography, updateLive]
+    [autoEnableSafeLiveOnFirstBroadcast, findPlaylistIndexForItem, notify, settings.typography, updateLive]
   );
+
+  const resolveCurrentScheduleIndex = useCallback((): number => {
+    const list = playlistRef.current;
+    if (list.length === 0) return -1;
+    const fromPreview = findPlaylistIndexForItem(
+      list,
+      previewStateRef.current.item,
+      liveStateRef.current.activeMediaUrl,
+      liveStateRef.current.youtubeVideoId
+    );
+    if (fromPreview >= 0) return fromPreview;
+    const fromLive = findPlaylistIndexForItem(
+      list,
+      liveStateRef.current.item,
+      liveStateRef.current.activeMediaUrl,
+      liveStateRef.current.youtubeVideoId
+    );
+    if (fromLive >= 0) return fromLive;
+    if (lastKnownPlaylistIndexRef.current >= 0 && lastKnownPlaylistIndexRef.current < list.length) {
+      return lastKnownPlaylistIndexRef.current;
+    }
+    return -1;
+  }, [findPlaylistIndexForItem]);
 
   const nextScheduleItemToLive = useCallback(async () => {
     if (liveStateRef.current.isLiveLocked) {
       notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
       return;
     }
-    if (playlist.length === 0) {
+    const list = playlistRef.current;
+    if (list.length === 0) {
       notify('Schedule kosong.');
       return;
     }
-    const currentIdx = previewState.item
-      ? playlist.findIndex((p) => p.id === previewState.item?.id)
-      : liveState.item
-      ? playlist.findIndex((p) => p.id === liveState.item?.id)
-      : -1;
-    const nextIdx = currentIdx >= 0 ? Math.min(playlist.length - 1, currentIdx + 1) : 0;
-    const targetItem = playlist[nextIdx];
+    const currentIdx = resolveCurrentScheduleIndex();
+    const nextIdx = currentIdx >= 0 ? Math.min(list.length - 1, currentIdx + 1) : 0;
+    const targetItem = list[nextIdx];
     if (!targetItem) return;
+    lastKnownPlaylistIndexRef.current = nextIdx;
     await sendItemDirectlyToLive(targetItem, 0);
-  }, [liveState.item, notify, playlist, previewState.item, sendItemDirectlyToLive]);
+  }, [notify, resolveCurrentScheduleIndex, sendItemDirectlyToLive]);
 
   const prevScheduleItemToLive = useCallback(async () => {
     if (liveStateRef.current.isLiveLocked) {
       notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
       return;
     }
-    if (playlist.length === 0) {
+    const list = playlistRef.current;
+    if (list.length === 0) {
       notify('Schedule kosong.');
       return;
     }
-    const currentIdx = previewState.item
-      ? playlist.findIndex((p) => p.id === previewState.item?.id)
-      : liveState.item
-      ? playlist.findIndex((p) => p.id === liveState.item?.id)
-      : 0;
-    const prevIdx = Math.max(0, currentIdx - 1);
-    const targetItem = playlist[prevIdx];
+    const currentIdx = resolveCurrentScheduleIndex();
+    const prevIdx = currentIdx >= 0 ? Math.max(0, currentIdx - 1) : 0;
+    const targetItem = list[prevIdx];
     if (!targetItem) return;
+    lastKnownPlaylistIndexRef.current = prevIdx;
     await sendItemDirectlyToLive(targetItem, 0);
-  }, [liveState.item, notify, playlist, previewState.item, sendItemDirectlyToLive]);
+  }, [notify, resolveCurrentScheduleIndex, sendItemDirectlyToLive]);
 
   const nextLiveSlide = useCallback(async () => {
     if (liveStateRef.current.isLiveLocked) {

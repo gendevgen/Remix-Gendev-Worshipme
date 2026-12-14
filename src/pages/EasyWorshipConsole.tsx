@@ -168,6 +168,8 @@ import {
 } from '@/src/utils/bibleEngine';
 import {
   buildMediaSyncKey,
+  clearPreviewMediaSnapshot,
+  postMediaSyncMessage,
   subscribeMediaSyncMessages,
 } from '@/src/utils/mediaSyncChannel';
 import { formatBytes, formatDuration } from '@/src/lib/utils';
@@ -1196,6 +1198,27 @@ export function EasyWorshipConsole() {
   }, [folderMediaEntries, mediaCat, mediaItems, mediaQuery]);
 
   const lastSyncedLiveMediaKeyRef = useRef<string | null>(null);
+  const lastNonMediaPreviewRef = useRef<{ item: PlaylistItem; slideIndex: number } | null>(null);
+
+  useEffect(() => {
+    const it = previewState.item;
+    if (!it) return;
+    const url = it.backgroundUrl || it.slides?.[0]?.backgroundUrl || '';
+    const isMediaPlayerItem =
+      it.type === 'media' &&
+      (Boolean(extractYouTubeVideoId(url || it.sourceId || '')) ||
+        it.operatorNotes === 'audio' ||
+        it.operatorNotes === 'video' ||
+        it.backgroundType === 'video' ||
+        it.slides?.[0]?.backgroundType === 'video' ||
+        /\.(mp4|webm|mov|mkv|avi|m4v|mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(url));
+    if (!isMediaPlayerItem) {
+      lastNonMediaPreviewRef.current = {
+        item: it,
+        slideIndex: previewState.slideIndex,
+      };
+    }
+  }, [previewState.item, previewState.slideIndex]);
 
   const openMediaInPreview = useCallback(
     async (descriptor: PreviewMediaDescriptor, goLiveNow = false) => {
@@ -1203,7 +1226,12 @@ export function EasyWorshipConsole() {
         descriptor.kind === 'youtube'
           ? descriptor.youtubeVideoId || extractYouTubeVideoId(descriptor.url)
           : null;
-      const item: PlaylistItem = {
+      const matchingExisting = playlist.find((p) => {
+        const pUrl = p.backgroundUrl || p.slides?.[0]?.backgroundUrl || p.sourceId || '';
+        if (ytId) return extractYouTubeVideoId(pUrl) === ytId;
+        return p.backgroundUrl === descriptor.url || p.slides?.[0]?.backgroundUrl === descriptor.url;
+      });
+      const item: PlaylistItem = matchingExisting ?? {
         id: `pl-media-ctrl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         type: 'media',
         sourceId: ytId || descriptor.url,
@@ -1241,6 +1269,9 @@ export function EasyWorshipConsole() {
         const key = `${descriptor.kind}:${ytId || descriptor.url}`;
         lastSyncedLiveMediaKeyRef.current = key;
         await updateLive({
+          item,
+          slideIndex: 0,
+          progressiveStep: 0,
           activeMediaUrl: descriptor.url,
           activeMediaType: descriptor.kind,
           activeMediaTitle: descriptor.title,
@@ -1261,10 +1292,226 @@ export function EasyWorshipConsole() {
         );
       }
     },
-    [liveState.mediaVolume, notify, setFocusedDeck, setPreviewState, updateLive]
+    [liveState.mediaVolume, notify, playlist, setFocusedDeck, setPreviewState, updateLive]
   );
 
+  const handleCloseMediaAndSyncLive = useCallback(async () => {
+    lastSyncedLiveMediaKeyRef.current = null;
+    clearPreviewMediaSnapshot();
+    postMediaSyncMessage({ type: 'stop' });
+
+    const isVideoOrAudioItem = (item: PlaylistItem | null | undefined): boolean => {
+      if (!item || item.type !== 'media') return false;
+      const url = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+      return Boolean(
+        extractYouTubeVideoId(url || item.sourceId || '') ||
+          item.operatorNotes === 'audio' ||
+          item.operatorNotes === 'video' ||
+          item.backgroundType === 'video' ||
+          item.slides?.[0]?.backgroundType === 'video' ||
+          /\.(mp4|webm|mov|mkv|avi|m4v|mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(url)
+      );
+    };
+
+    const findIndexInPlaylist = (candidate: PlaylistItem | null | undefined): number => {
+      if (!candidate || playlist.length === 0) return -1;
+      const byId = playlist.findIndex((pl) => pl.id === candidate.id);
+      if (byId >= 0) return byId;
+      const cUrl = candidate.backgroundUrl || candidate.slides?.[0]?.backgroundUrl || '';
+      const cYt = extractYouTubeVideoId(cUrl || candidate.sourceId || '');
+      if (cYt) {
+        const byYt = playlist.findIndex((pl) => {
+          const pUrl = pl.backgroundUrl || pl.slides?.[0]?.backgroundUrl || pl.sourceId || '';
+          return extractYouTubeVideoId(pUrl) === cYt;
+        });
+        if (byYt >= 0) return byYt;
+      }
+      if (cUrl) {
+        const byUrl = playlist.findIndex(
+          (pl) => pl.backgroundUrl === cUrl || pl.slides?.[0]?.backgroundUrl === cUrl
+        );
+        if (byUrl >= 0) return byUrl;
+      }
+      if (candidate.sourceId) {
+        const bySrc = playlist.findIndex((pl) => pl.sourceId && pl.sourceId === candidate.sourceId);
+        if (bySrc >= 0) return bySrc;
+      }
+      return -1;
+    };
+
+    const currentPreview = previewState.item;
+    const isCurrentPreviewMedia = isVideoOrAudioItem(currentPreview);
+
+    // If operator already navigated Preview to a non-media slide and clicked Live header Close,
+    // immediately stop Live media and match Live Output to that exact Preview slide.
+    if (currentPreview && !isCurrentPreviewMedia) {
+      const effectiveTyp = currentPreview.customTypography
+        ? { ...settings.typography, ...currentPreview.customTypography }
+        : { ...settings.typography };
+      const targetSlideIndex = Math.min(
+        Math.max(0, (currentPreview.slides?.length ?? 1) - 1),
+        Math.max(0, previewState.slideIndex)
+      );
+
+      await updateLive({
+        item: currentPreview,
+        slideIndex: targetSlideIndex,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+        bibleTypography: settings.bibleTypography ? { ...settings.bibleTypography } : undefined,
+        activeMediaUrl: null,
+        activeMediaType: null,
+        activeMediaTitle: null,
+        youtubeVideoId: null,
+        activeMediaSeekSec: 0,
+        activeMediaSeekNonce: Date.now(),
+        mediaIsPlaying: false,
+        isClearScreen: false,
+        isBlackScreen: false,
+        isLogoScreen: false,
+        isEmergencyScreen: false,
+      });
+
+      notify(`Media ditutup — Live Output kembali sama persis dengan Preview (${currentPreview.title}).`);
+      return;
+    }
+
+    // Locate the media item being closed inside the current Playlist
+    let currentIdx = findIndexInPlaylist(currentPreview);
+    if (currentIdx < 0) {
+      currentIdx = findIndexInPlaylist(liveState.item);
+    }
+    if (currentIdx < 0 && (liveState.youtubeVideoId || liveState.activeMediaUrl)) {
+      currentIdx = playlist.findIndex((pl) => {
+        const pUrl = pl.backgroundUrl || pl.slides?.[0]?.backgroundUrl || pl.sourceId || '';
+        if (liveState.youtubeVideoId) {
+          return extractYouTubeVideoId(pUrl) === liveState.youtubeVideoId;
+        }
+        return (
+          Boolean(liveState.activeMediaUrl) &&
+          (pl.backgroundUrl === liveState.activeMediaUrl ||
+            pl.slides?.[0]?.backgroundUrl === liveState.activeMediaUrl)
+        );
+      });
+    }
+
+    const nextItem =
+      currentIdx >= 0 && currentIdx + 1 < playlist.length ? playlist[currentIdx + 1] : null;
+
+    // Case A: Next playlist item exists and is a regular slide/song/scripture/image -> show in BOTH Preview & Live
+    if (nextItem && !isVideoOrAudioItem(nextItem)) {
+      const effectiveTyp = nextItem.customTypography
+        ? { ...settings.typography, ...nextItem.customTypography }
+        : { ...settings.typography };
+
+      setPreviewState((prev) => ({
+        ...prev,
+        item: nextItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+      }));
+
+      await updateLive({
+        item: nextItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+        bibleTypography: settings.bibleTypography ? { ...settings.bibleTypography } : undefined,
+        activeMediaUrl: null,
+        activeMediaType: null,
+        activeMediaTitle: null,
+        youtubeVideoId: null,
+        activeMediaSeekSec: 0,
+        activeMediaSeekNonce: Date.now(),
+        mediaIsPlaying: false,
+        isClearScreen: false,
+        isBlackScreen: false,
+        isLogoScreen: false,
+        isEmergencyScreen: false,
+      });
+
+      notify(`Media ditutup — Lanjut ke playlist berikutnya: ${nextItem.title}`);
+      return;
+    }
+
+    // Case B: Next playlist item exists and is another video/audio/YouTube media -> load paused in Preview, Black Screen on Live
+    if (nextItem && isVideoOrAudioItem(nextItem)) {
+      const effectiveTyp = nextItem.customTypography
+        ? { ...settings.typography, ...nextItem.customTypography }
+        : { ...settings.typography };
+
+      setPreviewState((prev) => ({
+        ...prev,
+        item: nextItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+      }));
+
+      await updateLive({
+        item: null,
+        slideIndex: 0,
+        progressiveStep: 0,
+        activeMediaUrl: null,
+        activeMediaType: null,
+        activeMediaTitle: null,
+        youtubeVideoId: null,
+        activeMediaSeekSec: 0,
+        activeMediaSeekNonce: Date.now(),
+        mediaIsPlaying: false,
+        isClearScreen: false,
+        isBlackScreen: true,
+        isLogoScreen: false,
+        isEmergencyScreen: false,
+      });
+
+      notify(`Media ditutup — Playlist berikutnya (${nextItem.title}) siap di Preview, Live Black Screen.`);
+      return;
+    }
+
+    // Case C: No next item in Playlist (last item or standalone media) -> display Black Screen
+    setPreviewState((prev) => ({
+      ...prev,
+      item: null,
+      slideIndex: 0,
+      progressiveStep: 0,
+    }));
+
+    await updateLive({
+      item: null,
+      slideIndex: 0,
+      progressiveStep: 0,
+      activeMediaUrl: null,
+      activeMediaType: null,
+      activeMediaTitle: null,
+      youtubeVideoId: null,
+      activeMediaSeekSec: 0,
+      activeMediaSeekNonce: Date.now(),
+      mediaIsPlaying: false,
+      isClearScreen: false,
+      isBlackScreen: true,
+      isLogoScreen: false,
+      isEmergencyScreen: false,
+    });
+
+    notify('Media ditutup — Tidak ada playlist berikutnya, menampilkan Black Screen.');
+  }, [
+    liveState.activeMediaUrl,
+    liveState.item,
+    liveState.youtubeVideoId,
+    notify,
+    playlist,
+    previewState.item,
+    previewState.slideIndex,
+    setPreviewState,
+    settings.bibleTypography,
+    settings.typography,
+    updateLive,
+  ]);
+
   // Automatically bring active Live offline video / YouTube controls into Center Preview
+  // IMPORTANT: Never replace an existing matching PlaylistItem with a synthetic ID so Next/Prev playlist order never breaks!
   useEffect(() => {
     const activeType = liveState.activeMediaType;
     const activeUrl = liveState.activeMediaUrl;
@@ -1283,32 +1530,79 @@ export function EasyWorshipConsole() {
       liveState.activeMediaTitle ||
       (activeType === 'youtube' ? `YouTube (${ytId})` : 'Video Live');
 
-    setPreviewState((prev) => ({
-      ...prev,
-      item: {
-        id: `pl-live-sync-${Date.now()}`,
-        type: 'media',
-        sourceId: ytId || url,
-        title,
-        subtitle: activeType === 'youtube' ? 'YouTube Live' : 'Media Offline',
-        backgroundUrl: url,
-        backgroundType: activeType === 'audio' ? 'color' : 'video',
-        operatorNotes: activeType,
-        slides: [
-          {
-            id: `sl-live-sync-${Date.now()}`,
-            label: title,
-            text: '',
-            lines: [],
-            backgroundUrl: activeType === 'audio' ? undefined : url,
-            backgroundType: activeType === 'audio' ? undefined : 'video',
-          },
-        ],
-      },
-      slideIndex: 0,
-      progressiveStep: 0,
-    }));
-  }, [liveState.activeMediaTitle, liveState.activeMediaType, liveState.activeMediaUrl, liveState.youtubeVideoId, setPreviewState]);
+    setPreviewState((prev) => {
+      // Keep current Preview item untouched if it already matches this Live media (preserves real playlist ID!)
+      if (prev.item?.type === 'media') {
+        const curUrl = prev.item.backgroundUrl || prev.item.slides?.[0]?.backgroundUrl || '';
+        const curYt = extractYouTubeVideoId(curUrl || prev.item.sourceId || '');
+        if ((ytId && curYt === ytId) || (activeUrl && curUrl === activeUrl)) {
+          return prev;
+        }
+      }
+
+      // Reuse matching real item from Playlist or liveState.item before falling back to synthetic ID
+      const matchingInPlaylist = playlist.find((pl) => {
+        const pUrl = pl.backgroundUrl || pl.slides?.[0]?.backgroundUrl || pl.sourceId || '';
+        if (ytId) return extractYouTubeVideoId(pUrl) === ytId;
+        return Boolean(activeUrl) && (pl.backgroundUrl === activeUrl || pl.slides?.[0]?.backgroundUrl === activeUrl);
+      });
+      if (matchingInPlaylist) {
+        return {
+          ...prev,
+          item: matchingInPlaylist,
+          slideIndex: 0,
+          progressiveStep: 0,
+        };
+      }
+
+      if (liveState.item?.type === 'media') {
+        const lUrl = liveState.item.backgroundUrl || liveState.item.slides?.[0]?.backgroundUrl || '';
+        const lYt = extractYouTubeVideoId(lUrl || liveState.item.sourceId || '');
+        if ((ytId && lYt === ytId) || (activeUrl && lUrl === activeUrl)) {
+          return {
+            ...prev,
+            item: liveState.item,
+            slideIndex: 0,
+            progressiveStep: 0,
+          };
+        }
+      }
+
+      return {
+        ...prev,
+        item: {
+          id: `pl-live-sync-${Date.now()}`,
+          type: 'media',
+          sourceId: ytId || url,
+          title,
+          subtitle: activeType === 'youtube' ? 'YouTube Live' : 'Media Offline',
+          backgroundUrl: url,
+          backgroundType: activeType === 'audio' ? 'color' : 'video',
+          operatorNotes: activeType,
+          slides: [
+            {
+              id: `sl-live-sync-${Date.now()}`,
+              label: title,
+              text: '',
+              lines: [],
+              backgroundUrl: activeType === 'audio' ? undefined : url,
+              backgroundType: activeType === 'audio' ? undefined : 'video',
+            },
+          ],
+        },
+        slideIndex: 0,
+        progressiveStep: 0,
+      };
+    });
+  }, [
+    liveState.activeMediaTitle,
+    liveState.activeMediaType,
+    liveState.activeMediaUrl,
+    liveState.item,
+    liveState.youtubeVideoId,
+    playlist,
+    setPreviewState,
+  ]);
 
   const handleSearchYouTubeInMediaTab = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -3925,15 +4219,8 @@ export function EasyWorshipConsole() {
           ) : activePreviewMedia ? (
             <PreviewMediaStageControls
               media={activePreviewMedia}
-              autoPlayOnLoad={true}
-              onExitMediaPreview={() => {
-                const firstSlideItem = playlist.find((pl) => pl.type !== 'media');
-                if (firstSlideItem) {
-                  sendPlaylistItemToPreview(firstSlideItem, 0);
-                } else {
-                  setPreviewState((p) => ({ ...p, item: null, slideIndex: 0 }));
-                }
-              }}
+              autoPlayOnLoad={false}
+              onExitMediaPreview={handleCloseMediaAndSyncLive}
             />
           ) : (
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
@@ -3953,6 +4240,7 @@ export function EasyWorshipConsole() {
                       fallbackBackgroundColor={previewState.item?.backgroundColor}
                       typography={previewState.typography}
                       bibleTypography={settings.bibleTypography}
+                      isBlackScreen={!previewState.item && liveState.isBlackScreen}
                       logoConfig={settings.logo}
                       churchName={settings.general.churchName}
                       animationNonce={previewAnimNonce}
@@ -4298,11 +4586,24 @@ export function EasyWorshipConsole() {
                       <GripVertical className="h-3.5 w-3.5" />
                     </button>
                     <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)] shrink-0" />
-                    <span className="font-display text-xs font-bold text-white whitespace-nowrap">
+                    <span className="font-display text-xs font-bold text-white truncate">
                       Live Output (Proyektor)
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {(liveState.activeMediaType === 'video' ||
+                      liveState.activeMediaType === 'youtube' ||
+                      liveState.activeMediaType === 'audio') && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCloseMediaAndSyncLive()}
+                        title="Tutup media di Live Output — lanjut ke playlist berikutnya atau Black Screen"
+                        aria-label="Tutup Media Live"
+                        className="h-7 px-2 rounded-lg border border-rose-400/45 bg-rose-500/20 text-rose-100 hover:bg-rose-500/35 hover:text-white text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                      >
+                        <X className="h-3 w-3" /> Tutup
+                      </button>
+                    )}
                     <span className="px-2 py-0.5 rounded-full bg-[#1C143D] border border-violet-400/25 text-[11px] font-mono tabular-nums text-violet-100">
                       {liveBadge}
                     </span>

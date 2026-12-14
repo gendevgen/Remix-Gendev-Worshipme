@@ -443,7 +443,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
   );
 
   const handleSelectOfflineTrack = useCallback(
-    (track: OfflineTrack, autoPlay = true) => {
+    (track: OfflineTrack, autoPlay = false) => {
       cancelFade();
       autoFadedIdRef.current = null;
       setDeckMode('offline');
@@ -459,7 +459,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
   );
 
   const handleSelectYtTrack = useCallback(
-    (track: YoutubeTrack, autoPlay = true) => {
+    (track: YoutubeTrack, autoPlay = false) => {
       cancelFade();
       autoFadedIdRef.current = null;
       setDeckMode('youtube');
@@ -923,7 +923,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                 thumbnailUrl: ytItem.thumbnailUrl,
                 url: ytItem.url,
               },
-              true
+              false
             );
           }
         } else if (directId) {
@@ -948,7 +948,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
               thumbnailUrl: fallbackItem.thumbnailUrl,
               url: fallbackItem.url,
             },
-            true
+            false
           );
         } else {
           setYtResults([]);
@@ -971,7 +971,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
   const ytStageUrl = useMemo(() => {
     if (!activeYtTrack) return '';
     return buildYouTubeEmbedUrl(activeYtTrack.videoId, {
-      autoplay: true,
+      autoplay: false,
       muted: false,
       loop,
       controls: true,
@@ -1007,7 +1007,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
             folderLabel: first.folderLabel,
             sourceKind: 'folder',
           },
-          true
+          false
         );
       }
     },
@@ -1293,7 +1293,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                     return (
                       <div
                         key={item.id}
-                        onClick={() => handleSelectOfflineTrack(item, true)}
+                        onClick={() => handleSelectOfflineTrack(item, false)}
                         className={`rounded-xl border p-2 cursor-pointer flex items-center gap-2.5 transition-all ${
                           isLiveMatch
                             ? 'border-emerald-400/60 bg-emerald-500/15'
@@ -1327,7 +1327,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleSelectOfflineTrack(item, true);
+                                handleSelectOfflineTrack(item, false);
                               }}
                               className="px-2 py-0.5 rounded-lg bg-[#23194B] hover:bg-violet-600 text-violet-100 hover:text-white text-[11px] font-medium transition-colors"
                             >
@@ -1475,7 +1475,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                           key={`res-${yt.videoId}`}
                           onClick={() => {
                             addToYouTubeQueue(yt);
-                            handleSelectYtTrack(track, true);
+                            handleSelectYtTrack(track, false);
                           }}
                           className={`rounded-xl border p-2 cursor-pointer flex items-center gap-2.5 transition-colors ${
                             activeYtTrack?.videoId === yt.videoId
@@ -1502,7 +1502,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   addToYouTubeQueue(yt);
-                                  handleSelectYtTrack(track, true);
+                                  handleSelectYtTrack(track, false);
                                 }}
                                 className="px-2 py-0.5 rounded-lg bg-[#23194B] hover:bg-violet-600 text-violet-100 hover:text-white text-[11px] font-medium transition-colors"
                               >
@@ -1563,7 +1563,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                       return (
                         <div
                           key={yt.id}
-                          onClick={() => handleSelectYtTrack(yt, true)}
+                          onClick={() => handleSelectYtTrack(yt, false)}
                           className={`rounded-xl border p-2 cursor-pointer flex items-center gap-2.5 transition-colors ${
                             isLiveMatch
                               ? 'border-emerald-400/60 bg-emerald-500/15'
@@ -1591,7 +1591,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleSelectYtTrack(yt, true);
+                                  handleSelectYtTrack(yt, false);
                                 }}
                                 className="px-2 py-0.5 rounded-lg bg-[#23194B] hover:bg-violet-600 text-violet-100 hover:text-white text-[11px] font-medium transition-colors"
                               >

@@ -7,11 +7,11 @@ import {
   Pause,
   Play,
   Repeat,
-  RotateCcw,
   Square,
   Tv2,
   Volume2,
   VolumeX,
+  X,
   Youtube,
 } from 'lucide-react';
 import { api } from '@/src/services/api';
@@ -34,7 +34,9 @@ import {
 } from '@/src/utils/persistentMediaDb';
 import {
   buildMediaSyncKey,
+  clearPreviewMediaSnapshot,
   postMediaSyncMessage,
+  setPreviewMediaSnapshot,
   subscribeMediaSyncMessages,
 } from '@/src/utils/mediaSyncChannel';
 import {
@@ -55,12 +57,12 @@ export interface PreviewMediaDescriptor {
 interface PreviewMediaStageControlsProps {
   media: PreviewMediaDescriptor;
   autoPlayOnLoad?: boolean;
-  onExitMediaPreview?: () => void;
+  onExitMediaPreview?: () => void | Promise<void>;
 }
 
 export function PreviewMediaStageControls({
   media,
-  autoPlayOnLoad = true,
+  autoPlayOnLoad = false,
   onExitMediaPreview,
 }: PreviewMediaStageControlsProps) {
   const { settings, liveState, updateLive, folderMediaEntries, notify } = useWorshipStore();
@@ -79,12 +81,6 @@ export function PreviewMediaStageControls({
     }
     return liveState.activeMediaUrl === media.url && liveState.activeMediaType === media.kind;
   }, [liveState.activeMediaType, liveState.activeMediaUrl, liveState.youtubeVideoId, media.kind, media.url, resolvedYoutubeId]);
-
-  const anyMediaOnLive = Boolean(
-    liveState.activeMediaType === 'video' ||
-      liveState.activeMediaType === 'audio' ||
-      liveState.activeMediaType === 'youtube'
-  );
 
   const [isPlaying, setIsPlaying] = useState<boolean>(
     isCurrentOnLive ? Boolean(liveState.mediaIsPlaying) : autoPlayOnLoad
@@ -124,14 +120,20 @@ export function PreviewMediaStageControls({
   const lastLocalPlayEditRef = useRef(0);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
+  const isPlayingRef = useRef(isPlaying);
+  const awaitingLiveSnapRef = useRef(false);
   const ytClockAnchorRef = useRef<{ time: number; atMs: number }>({ time: 0, atMs: 0 });
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
 
   const syncMediaKey = useMemo(
     () =>
       media.kind === 'youtube' && resolvedYoutubeId
         ? buildMediaSyncKey('youtube', resolvedYoutubeId)
-        : media.kind === 'video'
-        ? buildMediaSyncKey('video', media.url)
+        : media.kind === 'video' || media.kind === 'audio'
+        ? buildMediaSyncKey(media.kind, media.url)
         : '',
     [media.kind, media.url, resolvedYoutubeId]
   );
@@ -213,16 +215,63 @@ export function PreviewMediaStageControls({
     setYtErrorNote(null);
     autoFadedKeyRef.current = null;
     if (isCurrentOnLive) {
+      awaitingLiveSnapRef.current = true;
       setIsPlaying(Boolean(liveState.mediaIsPlaying));
       setVolume(liveState.mediaVolume ?? 0.9);
       if (syncMediaKey) {
         postMediaSyncMessage({ type: 'query_live_time', mediaKey: syncMediaKey });
       }
+      const releaseTimer = window.setTimeout(() => {
+        awaitingLiveSnapRef.current = false;
+      }, 600);
+      return () => window.clearTimeout(releaseTimer);
     } else {
-      setIsPlaying(autoPlayOnLoad);
+      awaitingLiveSnapRef.current = false;
+      setIsPlaying(Boolean(autoPlayOnLoad));
+      if (localVideoRef.current) {
+        localVideoRef.current.pause();
+        try {
+          localVideoRef.current.currentTime = 0;
+        } catch {
+          // ignore pre-metadata reset
+        }
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [media.url, media.kind, resolvedYoutubeId, autoPlayOnLoad]);
+
+  // Keep in-memory Preview snapshot fresh so pressing Go Live (F5) mirrors exact timecode, speed, loop & volume
+  useEffect(() => {
+    if (!syncMediaKey) return;
+    setPreviewMediaSnapshot(syncMediaKey, {
+      currentTime: currentTimeRef.current,
+      duration: durationRef.current,
+      isPlaying,
+      playbackRate,
+      loop,
+      volume,
+      updatedAt: Date.now(),
+    });
+  }, [syncMediaKey, currentTime, duration, isPlaying, playbackRate, loop, volume]);
+
+  // Ensure Preview media ALWAYS stops cleanly when PreviewMediaStageControls unmounts (zero phantom background audio/video!)
+  useEffect(() => {
+    return () => {
+      if (fadeRafRef.current) {
+        cancelAnimationFrame(fadeRafRef.current);
+        fadeRafRef.current = null;
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.pause();
+      }
+      if (ytStreamVideoRef.current) {
+        ytStreamVideoRef.current.pause();
+      }
+      if (ytIframeRef.current) {
+        sendYouTubePlayerCommand(ytIframeRef.current, 'pauseVideo');
+      }
+    };
+  }, []);
 
   // If Preview just mounted while Live is already playing, snap Preview once to Live's timestamp;
   // also answer query_preview_time from Live/Projector immediately so new outputs start in lockstep.
@@ -232,6 +281,7 @@ export function PreviewMediaStageControls({
     return subscribeMediaSyncMessages((msg) => {
       if (msg.mediaKey !== syncMediaKey) return;
       if (msg.type === 'query_preview_time') {
+        if (awaitingLiveSnapRef.current) return;
         postMediaSyncMessage({
           type: 'sync',
           mediaKey: syncMediaKey,
@@ -247,18 +297,27 @@ export function PreviewMediaStageControls({
       }
       if (snapped || msg.type !== 'live_time_report') return;
       snapped = true;
+      awaitingLiveSnapRef.current = false;
       const targetSec = Math.max(
         0,
         msg.currentTime + (msg.isPlaying ? (Date.now() - msg.ts) / 1000 : 0)
       );
-      if (targetSec > 0.35) {
+      if (targetSec > 0.25) {
         currentTimeRef.current = targetSec;
         ytClockAnchorRef.current = { time: targetSec, atMs: performance.now() };
         setCurrentTime(targetSec);
         if (media.kind !== 'youtube' && localVideoRef.current) {
-          localVideoRef.current.currentTime = targetSec;
+          try {
+            localVideoRef.current.currentTime = targetSec;
+          } catch {
+            // ignore before metadata
+          }
         } else if (ytDirectStreamUrl && ytStreamVideoRef.current) {
-          ytStreamVideoRef.current.currentTime = targetSec;
+          try {
+            ytStreamVideoRef.current.currentTime = targetSec;
+          } catch {
+            // ignore before metadata
+          }
         } else {
           pendingYtSeekRef.current = targetSec;
           if (ytReadyRef.current && ytIframeRef.current) {
@@ -269,10 +328,11 @@ export function PreviewMediaStageControls({
     });
   }, [getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, media.kind, playbackRate, syncMediaKey, ytDirectStreamUrl]);
 
-  // Continuous 350ms master sync heartbeat from Preview -> Live Output (tight duration & timecode lock)
+  // Continuous 250ms master sync heartbeat from Preview -> Live Output (tight frame & timecode lock)
   useEffect(() => {
     if (!isCurrentOnLive || !syncMediaKey) return;
     const sendHeartbeat = () => {
+      if (awaitingLiveSnapRef.current) return;
       postMediaSyncMessage({
         type: 'sync',
         mediaKey: syncMediaKey,
@@ -285,7 +345,7 @@ export function PreviewMediaStageControls({
       });
     };
     sendHeartbeat();
-    const timer = window.setInterval(sendHeartbeat, 350);
+    const timer = window.setInterval(sendHeartbeat, 250);
     return () => window.clearInterval(timer);
   }, [getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, playbackRate, syncMediaKey]);
 
@@ -321,7 +381,7 @@ export function PreviewMediaStageControls({
     }
   }, [resolvedYoutubeId]);
 
-  // Apply volume, speed, loop to offline <video>
+  // Apply play/pause, volume, speed, loop strictly to offline <video> so Preview NEVER lags behind Live!
   useEffect(() => {
     const el = localVideoRef.current;
     if (!el || media.kind === 'youtube') return;
@@ -329,9 +389,20 @@ export function PreviewMediaStageControls({
     el.muted = muteOperatorPreview || volume <= 0.005;
     el.playbackRate = playbackRate;
     el.loop = loop;
-  }, [media.kind, volume, muteOperatorPreview, playbackRate, loop]);
+    if (isPlaying) {
+      if (el.paused) {
+        void el.play().catch(() => {
+          // If unmuted autoplay was blocked by browser policy, mute preview and still keep lockstep playback running
+          el.muted = true;
+          void el.play().catch(() => {});
+        });
+      }
+    } else if (!el.paused) {
+      el.pause();
+    }
+  }, [media.kind, isPlaying, volume, muteOperatorPreview, playbackRate, loop, resolvedPersistentUrl, recoveredBlobUrl]);
 
-  // Apply volume, speed, loop to YouTube direct stream <video> fallback
+  // Apply play/pause, volume, speed, loop strictly to YouTube direct stream <video> fallback
   useEffect(() => {
     const el = ytStreamVideoRef.current;
     if (!el || media.kind !== 'youtube' || !ytDirectStreamUrl) return;
@@ -339,7 +410,17 @@ export function PreviewMediaStageControls({
     el.muted = muteOperatorPreview || volume <= 0.005;
     el.playbackRate = playbackRate;
     el.loop = loop;
-  }, [media.kind, ytDirectStreamUrl, volume, muteOperatorPreview, playbackRate, loop]);
+    if (isPlaying) {
+      if (el.paused) {
+        void el.play().catch(() => {
+          el.muted = true;
+          void el.play().catch(() => {});
+        });
+      }
+    } else if (!el.paused) {
+      el.pause();
+    }
+  }, [media.kind, ytDirectStreamUrl, isPlaying, volume, muteOperatorPreview, playbackRate, loop]);
 
   const applyYtPlayerControls = useCallback(() => {
     const frame = ytIframeRef.current;
@@ -435,7 +516,12 @@ export function PreviewMediaStageControls({
           setCurrentTime(data.info.currentTime);
         }
         if (data.info.playerState === 1) {
-          if (performance.now() - lastLocalPlayEditRef.current > 350) {
+          // Guard against YouTube iframe unsolicited autoplay when Preview is supposed to remain paused
+          if (!isPlayingRef.current && performance.now() - lastLocalPlayEditRef.current > 350) {
+            if (ytIframeRef.current) {
+              sendYouTubePlayerCommand(ytIframeRef.current, 'pauseVideo');
+            }
+          } else if (performance.now() - lastLocalPlayEditRef.current > 350) {
             setIsPlaying(true);
           }
         } else if (data.info.playerState === 2) {
@@ -493,8 +579,10 @@ export function PreviewMediaStageControls({
 
   const handlePlayPause = useCallback(async () => {
     cancelFade();
+    awaitingLiveSnapRef.current = false;
     lastLocalPlayEditRef.current = performance.now();
     const nextPlaying = !isPlaying;
+    const exactNow = getAuthoritativeTime();
     if (media.kind !== 'youtube') {
       const el = localVideoRef.current;
       if (el) {
@@ -508,13 +596,20 @@ export function PreviewMediaStageControls({
       sendYouTubePlayerCommand(ytIframeRef.current, nextPlaying ? 'playVideo' : 'pauseVideo');
     }
     setIsPlaying(nextPlaying);
-    broadcastSyncToLive({ currentTime, isPlaying: nextPlaying, forceSeek: true });
-    pushLiveMediaPatch({ mediaIsPlaying: nextPlaying });
-  }, [broadcastSyncToLive, cancelFade, currentTime, isPlaying, media.kind, pushLiveMediaPatch, ytDirectStreamUrl]);
+    broadcastSyncToLive({ currentTime: exactNow, isPlaying: nextPlaying, forceSeek: true });
+    pushLiveMediaPatch({
+      mediaIsPlaying: nextPlaying,
+      activeMediaSeekSec: exactNow,
+      activeMediaSeekNonce: Date.now(),
+    });
+  }, [broadcastSyncToLive, cancelFade, getAuthoritativeTime, isPlaying, media.kind, pushLiveMediaPatch, ytDirectStreamUrl]);
 
   const handleStop = useCallback(() => {
     cancelFade();
+    awaitingLiveSnapRef.current = false;
     lastLocalPlayEditRef.current = performance.now();
+    currentTimeRef.current = 0;
+    ytClockAnchorRef.current = { time: 0, atMs: performance.now() };
     if (media.kind !== 'youtube' && localVideoRef.current) {
       localVideoRef.current.pause();
       localVideoRef.current.currentTime = 0;
@@ -539,6 +634,7 @@ export function PreviewMediaStageControls({
 
   const handleSeekTo = useCallback(
     (sec: number) => {
+      awaitingLiveSnapRef.current = false;
       const clamped = Math.max(0, duration > 0 ? Math.min(duration, sec) : sec);
       currentTimeRef.current = clamped;
       ytClockAnchorRef.current = { time: clamped, atMs: performance.now() };
@@ -729,11 +825,29 @@ export function PreviewMediaStageControls({
 
   const handleSendToLiveVideoSaja = useCallback(async () => {
     cancelFade();
-    setIsPlaying(true);
+    awaitingLiveSnapRef.current = false;
+    lastLocalPlayEditRef.current = performance.now();
     const startVol = volume > 0.05 ? volume : 0.9;
     if (volume <= 0.05) setVolume(startVol);
     const exactNow = getAuthoritativeTime();
     const resumeSec = exactNow > 0.25 ? Number(exactNow.toFixed(2)) : 0;
+
+    // Start Preview player immediately inside user gesture so Preview and Live stay in 100% lockstep
+    setIsPlaying(true);
+    if (media.kind !== 'youtube' && localVideoRef.current) {
+      void localVideoRef.current.play().catch(() => {
+        if (localVideoRef.current) {
+          localVideoRef.current.muted = true;
+          void localVideoRef.current.play().catch(() => {});
+        }
+      });
+    } else if (media.kind === 'youtube') {
+      if (ytDirectStreamUrl && ytStreamVideoRef.current) {
+        void ytStreamVideoRef.current.play().catch(() => {});
+      } else {
+        sendYouTubePlayerCommand(ytIframeRef.current, 'playVideo');
+      }
+    }
 
     if (media.kind === 'youtube' && resolvedYoutubeId) {
       await updateLive({
@@ -785,7 +899,7 @@ export function PreviewMediaStageControls({
   }, [
     broadcastSyncToLive,
     cancelFade,
-    currentTime,
+    getAuthoritativeTime,
     loop,
     media.kind,
     media.title,
@@ -799,28 +913,67 @@ export function PreviewMediaStageControls({
     settings.display.projectorMonitorId,
     updateLive,
     volume,
+    ytDirectStreamUrl,
   ]);
 
-  const handleReturnToSlides = useCallback(async () => {
+  const handleCloseMedia = useCallback(async () => {
     cancelFade();
-    await updateLive({
-      activeMediaUrl: null,
-      activeMediaType: null,
-      activeMediaTitle: null,
-      youtubeVideoId: null,
-      mediaIsPlaying: false,
-      isClearScreen: false,
-      isBlackScreen: false,
-      isLogoScreen: false,
-    });
-    onExitMediaPreview?.();
-    notify('Live Output kembali ke Slide Lirik.');
-  }, [cancelFade, notify, onExitMediaPreview, updateLive]);
+    awaitingLiveSnapRef.current = false;
+    lastLocalPlayEditRef.current = performance.now();
+    currentTimeRef.current = 0;
+    ytClockAnchorRef.current = { time: 0, atMs: performance.now() };
+    setIsPlaying(false);
+    setCurrentTime(0);
+
+    // Immediately halt local Preview video/audio/YouTube so nothing keeps running in background
+    if (localVideoRef.current) {
+      localVideoRef.current.pause();
+      try {
+        localVideoRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
+    if (ytStreamVideoRef.current) {
+      ytStreamVideoRef.current.pause();
+      try {
+        ytStreamVideoRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
+    if (ytIframeRef.current) {
+      sendYouTubePlayerCommand(ytIframeRef.current, 'pauseVideo');
+      sendYouTubePlayerCommand(ytIframeRef.current, 'stopVideo');
+    }
+
+    clearPreviewMediaSnapshot(syncMediaKey);
+    // Broadcast immediate stop to Live console monitor and external Projector window
+    postMediaSyncMessage({ type: 'stop', mediaKey: syncMediaKey || undefined });
+
+    if (onExitMediaPreview) {
+      await onExitMediaPreview();
+    } else {
+      await updateLive({
+        activeMediaUrl: null,
+        activeMediaType: null,
+        activeMediaTitle: null,
+        youtubeVideoId: null,
+        activeMediaSeekSec: 0,
+        activeMediaSeekNonce: Date.now(),
+        mediaIsPlaying: false,
+        isClearScreen: false,
+        isBlackScreen: false,
+        isLogoScreen: false,
+      });
+      notify('Media ditutup — Live Output kembali ke tampilan slide.');
+    }
+  }, [cancelFade, notify, onExitMediaPreview, syncMediaKey, updateLive]);
 
   const ytEmbedUrl = useMemo(() => {
     if (!resolvedYoutubeId) return '';
     return buildYouTubeEmbedUrl(resolvedYoutubeId, {
-      autoplay: true,
+      autoplay: false,
       muted: true,
       loop,
       controls: false,
@@ -846,9 +999,10 @@ export function PreviewMediaStageControls({
                 key={ytDirectStreamUrl}
                 src={ytDirectStreamUrl}
                 onClick={() => void handlePlayPause()}
-                autoPlay={isPlaying}
+                autoPlay={false}
                 loop={loop}
                 playsInline
+                preload="metadata"
                 onLoadedMetadata={(e) => {
                   const el = e.currentTarget;
                   const dur = el.duration || 0;
@@ -857,7 +1011,21 @@ export function PreviewMediaStageControls({
                   el.volume = Math.min(1, Math.max(0, volume));
                   el.muted = muteOperatorPreview || volume <= 0.005;
                   el.playbackRate = playbackRate;
-                  if (isPlaying) void el.play().catch(() => {});
+                  if (currentTimeRef.current > 0.25) {
+                    try {
+                      el.currentTime = currentTimeRef.current;
+                    } catch {
+                      // ignore pre-seek
+                    }
+                  }
+                  if (isPlayingRef.current) {
+                    void el.play().catch(() => {
+                      el.muted = true;
+                      void el.play().catch(() => {});
+                    });
+                  } else {
+                    el.pause();
+                  }
                 }}
                 onPlay={() => setIsPlaying(true)}
                 onPause={() => setIsPlaying(false)}
@@ -930,70 +1098,112 @@ export function PreviewMediaStageControls({
                   Memuat media lokal...
                 </div>
               ) : effectiveOfflineUrl ? (
-                <video
-                  ref={localVideoRef}
-                  key={effectiveOfflineUrl}
-                  src={effectiveOfflineUrl}
-                  controls={media.kind === 'video'}
-                  autoPlay={isPlaying}
-                  loop={loop}
-                  playsInline
-                  onLoadedMetadata={(e) => {
-                    const el = e.currentTarget;
-                    const dur = el.duration || 0;
-                    durationRef.current = dur;
-                    setDuration(dur);
-                    setCodecError(null);
-                    el.volume = Math.min(1, Math.max(0, volume));
-                    el.muted = muteOperatorPreview || volume <= 0.005;
-                    el.playbackRate = playbackRate;
-                    if (isPlaying) void el.play().catch(() => {});
-                  }}
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onTimeUpdate={(e) => {
-                    const t = e.currentTarget.currentTime;
-                    currentTimeRef.current = t;
-                    setCurrentTime(t);
-                  }}
-                  onEnded={() => {
-                    if (!loop) setIsPlaying(false);
-                  }}
-                  onError={() => {
-                    if (media.url.startsWith('blob:') && !recoveredBlobUrl) {
-                      void (async () => {
-                        const direct = await requestLocalMediaBlobUrl(media.url);
-                        if (direct) {
-                          setRecoveredBlobUrl(direct);
-                          setCodecError(null);
-                          return;
+                <>
+                  <video
+                    ref={localVideoRef}
+                    key={effectiveOfflineUrl}
+                    src={effectiveOfflineUrl}
+                    autoPlay={false}
+                    loop={loop}
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const el = e.currentTarget;
+                      const dur = el.duration || 0;
+                      durationRef.current = dur;
+                      setDuration(dur);
+                      setCodecError(null);
+                      el.volume = Math.min(1, Math.max(0, volume));
+                      el.muted = muteOperatorPreview || volume <= 0.005;
+                      el.playbackRate = playbackRate;
+                      if (currentTimeRef.current > 0.25) {
+                        try {
+                          el.currentTime = currentTimeRef.current;
+                        } catch {
+                          // ignore pre-seek
                         }
-                        const matched = findMatchingPersistentMedia(
-                          { title: media.title, url: media.url },
-                          folderMediaEntries
-                        );
-                        if (matched?.url) {
-                          const resolved = await resolvePersistentMediaUrl(matched.url);
-                          if (resolved) {
-                            setRecoveredBlobUrl(resolved);
+                      }
+                      if (isPlayingRef.current) {
+                        void el.play().catch(() => {
+                          el.muted = true;
+                          void el.play().catch(() => {});
+                        });
+                      } else {
+                        el.pause();
+                      }
+                    }}
+                    onPlay={() => {
+                      if (!isPlayingRef.current && performance.now() - lastLocalPlayEditRef.current > 350) {
+                        setIsPlaying(true);
+                      }
+                    }}
+                    onPause={() => {
+                      if (isPlayingRef.current && performance.now() - lastLocalPlayEditRef.current > 350) {
+                        setIsPlaying(false);
+                      }
+                    }}
+                    onTimeUpdate={(e) => {
+                      const t = e.currentTarget.currentTime;
+                      currentTimeRef.current = t;
+                      setCurrentTime(t);
+                    }}
+                    onEnded={() => {
+                      if (!loop) {
+                        setIsPlaying(false);
+                        broadcastSyncToLive({ currentTime: durationRef.current, isPlaying: false });
+                        pushLiveMediaPatch({ mediaIsPlaying: false });
+                      }
+                    }}
+                    onError={() => {
+                      if (media.url.startsWith('blob:') && !recoveredBlobUrl) {
+                        void (async () => {
+                          const direct = await requestLocalMediaBlobUrl(media.url);
+                          if (direct) {
+                            setRecoveredBlobUrl(direct);
                             setCodecError(null);
                             return;
                           }
-                        }
+                          const matched = findMatchingPersistentMedia(
+                            { title: media.title, url: media.url },
+                            folderMediaEntries
+                          );
+                          if (matched?.url) {
+                            const resolved = await resolvePersistentMediaUrl(matched.url);
+                            if (resolved) {
+                              setRecoveredBlobUrl(resolved);
+                              setCodecError(null);
+                              return;
+                            }
+                          }
+                          setCodecError(
+                            'Media lokal sesi lama belum tersimpan permanen. Klik "Pilih Folder" atau "Impor Media" sekali lagi agar tersimpan otomatis.'
+                          );
+                        })();
+                      } else if (isPersistentMediaRef(media.url)) {
                         setCodecError(
-                          'Media lokal sesi lama belum tersimpan permanen. Klik "Pilih Folder" atau "Impor Media" sekali lagi agar tersimpan otomatis.'
+                          'File media lokal tidak ditemukan di penyimpanan browser/aplikasi. Impor ulang atau pilih folder kembali.'
                         );
-                      })();
-                    } else if (isPersistentMediaRef(media.url)) {
-                      setCodecError(
-                        'File media lokal tidak ditemukan di penyimpanan browser/aplikasi. Impor ulang atau pilih folder kembali.'
-                      );
-                    } else {
-                      setCodecError('Format codec file tidak didukung pemutar. Gunakan MP4/WEBM.');
-                    }
-                  }}
-                  className={`w-full h-full object-contain bg-black ${media.kind === 'audio' ? 'hidden' : ''}`}
-                />
+                      } else {
+                        setCodecError('Format codec file tidak didukung pemutar. Gunakan MP4/WEBM.');
+                      }
+                    }}
+                    className={`w-full h-full object-contain bg-black ${media.kind === 'audio' ? 'hidden' : ''}`}
+                  />
+                  {media.kind === 'video' && (
+                    <button
+                      type="button"
+                      onClick={() => void handlePlayPause()}
+                      aria-label={isPlaying ? 'Pause Video' : 'Play Video'}
+                      className="absolute inset-0 w-full h-full flex items-center justify-center bg-transparent hover:bg-black/20 transition-colors"
+                    >
+                      {!isPlaying && (
+                        <span className="h-11 w-11 rounded-full gw-pill-active text-white flex items-center justify-center shadow-lg">
+                          <Play className="h-5 w-5 ml-0.5" />
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </>
               ) : null}
               {media.kind === 'audio' && (
                 <div className="text-center px-4 py-3 space-y-1">
@@ -1142,18 +1352,16 @@ export function PreviewMediaStageControls({
             >
               <Tv2 className="h-3.5 w-3.5" /> {isCurrentOnLive ? 'Live Aktif' : 'Live Video Saja'}
             </Button>
-            {(anyMediaOnLive || onExitMediaPreview) && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void handleReturnToSlides()}
-                className="h-8 px-2.5 text-xs"
-                title="Hentikan video & kembali ke slide lirik"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> Slide
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void handleCloseMedia()}
+              className="h-8 px-2.5 text-xs border-rose-400/45 bg-rose-500/15 text-rose-100 hover:bg-rose-500/30 hover:text-white whitespace-nowrap"
+              title="Tutup media di Preview & Live — otomatis lanjut ke playlist berikutnya (atau Black Screen jika tidak ada)"
+            >
+              <X className="h-3.5 w-3.5" /> Tutup Media
+            </Button>
           </div>
 
           <div className="flex items-center gap-2 min-w-[140px] flex-1 max-w-[195px]">

@@ -12,6 +12,11 @@ import {
   setTauriOutputFullscreen,
 } from '@/src/services/platform';
 import { isPersistentMediaRef, useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
+import {
+  buildMediaSyncKey,
+  postMediaSyncMessage,
+  subscribeMediaSyncMessages,
+} from '@/src/utils/mediaSyncChannel';
 import { resolveDesignResolution } from '@/src/utils/dynamicLyrics';
 
 export interface ProjectorOutputContentProps {
@@ -291,6 +296,46 @@ export function ProjectorOutputContent({
     liveState.activeMediaSeekSec,
     liveState.activeMediaSeekNonce,
   ]);
+
+  useEffect(() => {
+    if (liveState.activeMediaType !== 'audio' || !liveState.activeMediaUrl) return;
+    const audioKey = buildMediaSyncKey('audio', liveState.activeMediaUrl);
+    return subscribeMediaSyncMessages((msg) => {
+      const el = audioRef.current;
+      if (!el) return;
+      if (msg.type === 'stop') {
+        if (msg.mediaKey && msg.mediaKey !== audioKey) return;
+        el.pause();
+        try {
+          el.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      if (msg.mediaKey !== audioKey) return;
+      if (msg.type === 'query_live_time') {
+        postMediaSyncMessage({
+          type: 'live_time_report',
+          mediaKey: audioKey,
+          currentTime: el.currentTime || 0,
+          isPlaying: !el.paused,
+          ts: Date.now(),
+        });
+        return;
+      }
+      if (msg.type === 'sync') {
+        const targetSec = Math.max(0, msg.currentTime + (msg.isPlaying ? (Date.now() - msg.ts) / 1000 : 0));
+        if (Math.abs(el.playbackRate - msg.playbackRate) > 0.01) el.playbackRate = msg.playbackRate;
+        if (el.loop !== msg.loop) el.loop = msg.loop;
+        if (msg.forceSeek || Math.abs(el.currentTime - targetSec) > 0.25) {
+          el.currentTime = targetSec;
+        }
+        if (msg.isPlaying && el.paused) void el.play().catch(() => {});
+        else if (!msg.isPlaying && !el.paused) el.pause();
+      }
+    });
+  }, [liveState.activeMediaType, liveState.activeMediaUrl]);
 
   const currentSlide = liveState.item?.slides?.[liveState.slideIndex] ?? null;
   const nextSlide = liveState.item?.slides?.[liveState.slideIndex + 1] ?? null;

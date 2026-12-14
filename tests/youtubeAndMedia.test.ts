@@ -5,7 +5,12 @@ import {
   detectMediaKind,
   relinkPlaylistMediaItems,
 } from '../src/utils/localFolderMedia';
-import { buildMediaSyncKey } from '../src/utils/mediaSyncChannel';
+import {
+  buildMediaSyncKey,
+  clearPreviewMediaSnapshot,
+  getPreviewMediaSnapshot,
+  setPreviewMediaSnapshot,
+} from '../src/utils/mediaSyncChannel';
 import type { MediaItem, PlaylistItem } from '../src/types';
 
 describe('YouTube Video-Only Helpers', () => {
@@ -31,6 +36,11 @@ describe('YouTube Video-Only Helpers', () => {
     expect(url).toContain('loop=1');
   });
 
+  it('disables autoplay when autoplay: false is requested for Preview embeds', () => {
+    const previewUrl = buildYouTubeEmbedUrl('dQw4w9WgXcQ', { autoplay: false, muted: true, loop: false });
+    expect(previewUrl).toContain('autoplay=0');
+  });
+
   it('keeps embed URL stable without mutable playback state and omits tauri.localhost origin', () => {
     const urlA = buildYouTubeEmbedUrl('dQw4w9WgXcQ', { autoplay: true, muted: true, loop: false });
     const urlB = buildYouTubeEmbedUrl('dQw4w9WgXcQ', { autoplay: true, muted: true, loop: false });
@@ -38,10 +48,25 @@ describe('YouTube Video-Only Helpers', () => {
     expect(urlA).not.toContain('tauri.localhost');
   });
 
-  it('builds deterministic media sync keys for Preview and Live lockstep mirroring', () => {
+  it('builds deterministic media sync keys and stores/clears Preview playback snapshots', () => {
+    const key = buildMediaSyncKey('video', 'idb://folder-natal-1');
     expect(buildMediaSyncKey('youtube', ' dQw4w9WgXcQ ')).toBe('youtube:dQw4w9WgXcQ');
     expect(buildMediaSyncKey('video', 'blob:http://localhost/123')).toBe('video:blob:http://localhost/123');
     expect(buildMediaSyncKey(null, null)).toBe('none:');
+
+    setPreviewMediaSnapshot(key, {
+      currentTime: 42.5,
+      duration: 319,
+      isPlaying: true,
+      playbackRate: 1.25,
+      loop: true,
+      volume: 0.85,
+      updatedAt: 1000,
+    });
+    expect(getPreviewMediaSnapshot(key)?.currentTime).toBe(42.5);
+    expect(getPreviewMediaSnapshot(key)?.playbackRate).toBe(1.25);
+    clearPreviewMediaSnapshot(key);
+    expect(getPreviewMediaSnapshot(key)).toBeNull();
   });
 });
 
