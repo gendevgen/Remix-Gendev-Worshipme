@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildYouTubeEmbedUrl, extractYouTubeVideoId } from '../src/utils/youtube';
-import { detectMediaKind } from '../src/utils/localFolderMedia';
+import {
+  buildPersistentFolderMediaId,
+  detectMediaKind,
+  relinkPlaylistMediaItems,
+} from '../src/utils/localFolderMedia';
 import { buildMediaSyncKey } from '../src/utils/mediaSyncChannel';
+import type { MediaItem, PlaylistItem } from '../src/types';
 
 describe('YouTube Video-Only Helpers', () => {
   it('extracts video IDs from watch, youtu.be, shorts, live, embed, and raw IDs', () => {
@@ -40,13 +45,79 @@ describe('YouTube Video-Only Helpers', () => {
   });
 });
 
-describe('Local Folder Media Detection', () => {
-  it('recognizes Windows & macOS video and audio extensions reliably', () => {
+describe('Local Folder Media Detection & Persistent Relinking', () => {
+  it('recognizes Windows & macOS video, audio, and image extensions reliably', () => {
     expect(detectMediaKind('worship_loop.mp4', 'video/mp4')).toBe('video');
     expect(detectMediaKind('ANAK-NA-LILU-PARA.mkv', '')).toBe('video');
     expect(detectMediaKind('pujian.webm', '')).toBe('video');
     expect(detectMediaKind('ambient_pad.wav', 'audio/wav')).toBe('audio');
     expect(detectMediaKind('piano_worship.flac', '')).toBe('audio');
+    expect(detectMediaKind('Banner_Natal_2026.png', 'image/png')).toBe('image');
+    expect(detectMediaKind('latar-ibadah.jpg', '')).toBe('image');
     expect(detectMediaKind('notes.txt', 'text/plain')).toBeNull();
+  });
+
+  it('builds deterministic persistent IDs across app restarts for the same folder file', () => {
+    const fileA = { name: 'TOR-TOR-SIGULEMPONG-tortorbatak_001_1080p.mp4', size: 95001234, lastModified: 1700000000000 } as File;
+    const fileB = { name: 'TOR-TOR-SIGULEMPONG-tortorbatak_001_1080p.mp4', size: 95001234, lastModified: 1700000000000 } as File;
+    const idA = buildPersistentFolderMediaId('Natal 2026', fileA);
+    const idB = buildPersistentFolderMediaId('Natal 2026', fileB);
+    expect(idA).toBe(idB);
+    expect(idA.startsWith('folder-')).toBe(true);
+  });
+
+  it('heals legacy saved playlist items containing dead blob: URLs using persisted idb:// media', () => {
+    const persistedMedia: MediaItem[] = [
+      {
+        id: 'folder-natal-abc123',
+        title: 'TOR-TOR-SIGULEMPONG-tortorbatak_001_1080p',
+        category: 'Videos',
+        mediaType: 'video',
+        url: 'idb://folder-natal-abc123',
+        thumbnailUrl: 'data:image/jpeg;base64,abc',
+        filePath: 'idb://folder-natal-abc123',
+        mimeType: 'video/mp4',
+        fileSize: 95001234,
+        durationSec: 185,
+        folder: 'Natal 2026',
+        isFavorite: false,
+        metadata: {},
+        createdAt: '2026-12-14T00:00:00.000Z',
+      },
+    ];
+
+    const savedItems: PlaylistItem[] = [
+      {
+        id: 'pl-1',
+        type: 'media',
+        sourceId: 'old-temp-id',
+        title: 'TOR-TOR-SIGULEMPONG-tortorbatak_001_1080p',
+        backgroundType: 'video',
+        backgroundUrl: 'blob:http://tauri.localhost/dead-uuid-1234',
+        slides: [
+          {
+            id: 'sl-1',
+            label: 'Video',
+            text: '',
+            lines: [''],
+            backgroundType: 'video',
+            backgroundUrl: 'blob:http://tauri.localhost/dead-uuid-1234',
+          },
+        ],
+      },
+      {
+        id: 'pl-2',
+        type: 'song',
+        title: 'Malam Kudus',
+        slides: [{ id: 'sl-2', label: 'Bait 1', text: 'Malam kudus, sunyi senyap', lines: ['Malam kudus, sunyi senyap'] }],
+      },
+    ];
+
+    const { items, relinkedCount } = relinkPlaylistMediaItems(savedItems, persistedMedia);
+    expect(relinkedCount).toBe(1);
+    expect(items[0].backgroundUrl).toBe('idb://folder-natal-abc123');
+    expect(items[0].slides[0].backgroundUrl).toBe('idb://folder-natal-abc123');
+    expect(items[0].sourceId).toBe('folder-natal-abc123');
+    expect(items[1].title).toBe('Malam Kudus');
   });
 });

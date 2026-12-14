@@ -23,7 +23,15 @@ import {
 } from '@/src/services/outputWindowManager';
 import { isTauriDesktop } from '@/src/services/platform';
 import { formatDuration } from '@/src/lib/utils';
-import { requestLocalMediaBlobUrl } from '@/src/utils/localFolderMedia';
+import {
+  findMatchingPersistentMedia,
+  requestLocalMediaBlobUrl,
+} from '@/src/utils/localFolderMedia';
+import {
+  isPersistentMediaRef,
+  resolvePersistentMediaUrl,
+  useResolvedMediaUrl,
+} from '@/src/utils/persistentMediaDb';
 import {
   buildMediaSyncKey,
   postMediaSyncMessage,
@@ -55,7 +63,10 @@ export function PreviewMediaStageControls({
   autoPlayOnLoad = true,
   onExitMediaPreview,
 }: PreviewMediaStageControlsProps) {
-  const { settings, liveState, updateLive, notify } = useWorshipStore();
+  const { settings, liveState, updateLive, folderMediaEntries, notify } = useWorshipStore();
+  const resolvedPersistentUrl = useResolvedMediaUrl(
+    media.kind === 'youtube' ? undefined : media.url
+  );
 
   const resolvedYoutubeId =
     media.kind === 'youtube'
@@ -817,7 +828,11 @@ export function PreviewMediaStageControls({
     });
   }, [resolvedYoutubeId, loop, ytUseStandardDomain]);
 
-  const effectiveOfflineUrl = recoveredBlobUrl || media.url;
+  const isResolvingPersistent =
+    media.kind !== 'youtube' && isPersistentMediaRef(media.url) && !resolvedPersistentUrl && !recoveredBlobUrl;
+  const effectiveOfflineUrl =
+    recoveredBlobUrl ||
+    (isPersistentMediaRef(media.url) ? resolvedPersistentUrl || '' : media.url);
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto divide-y divide-violet-400/15">
@@ -910,46 +925,76 @@ export function PreviewMediaStageControls({
             )
           ) : (
             <>
-              <video
-                ref={localVideoRef}
-                key={effectiveOfflineUrl}
-                src={effectiveOfflineUrl}
-                controls={media.kind === 'video'}
-                autoPlay={isPlaying}
-                loop={loop}
-                playsInline
-                onLoadedMetadata={(e) => {
-                  const el = e.currentTarget;
-                  const dur = el.duration || 0;
-                  durationRef.current = dur;
-                  setDuration(dur);
-                  el.volume = Math.min(1, Math.max(0, volume));
-                  el.muted = muteOperatorPreview || volume <= 0.005;
-                  el.playbackRate = playbackRate;
-                  if (isPlaying) void el.play().catch(() => {});
-                }}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                onTimeUpdate={(e) => {
-                  const t = e.currentTarget.currentTime;
-                  currentTimeRef.current = t;
-                  setCurrentTime(t);
-                }}
-                onEnded={() => {
-                  if (!loop) setIsPlaying(false);
-                }}
-                onError={() => {
-                  if (media.url.startsWith('blob:') && !recoveredBlobUrl) {
-                    void requestLocalMediaBlobUrl(media.url).then((resolved) => {
-                      if (resolved) setRecoveredBlobUrl(resolved);
-                      else setCodecError('Format codec file tidak didukung pemutar. Gunakan MP4/WEBM.');
-                    });
-                  } else {
-                    setCodecError('Gagal memuat video offline.');
-                  }
-                }}
-                className={`w-full h-full object-contain bg-black ${media.kind === 'audio' ? 'hidden' : ''}`}
-              />
+              {isResolvingPersistent ? (
+                <div className="text-center px-4 py-3 text-[11px] text-violet-200/80">
+                  Memuat media lokal...
+                </div>
+              ) : effectiveOfflineUrl ? (
+                <video
+                  ref={localVideoRef}
+                  key={effectiveOfflineUrl}
+                  src={effectiveOfflineUrl}
+                  controls={media.kind === 'video'}
+                  autoPlay={isPlaying}
+                  loop={loop}
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const el = e.currentTarget;
+                    const dur = el.duration || 0;
+                    durationRef.current = dur;
+                    setDuration(dur);
+                    setCodecError(null);
+                    el.volume = Math.min(1, Math.max(0, volume));
+                    el.muted = muteOperatorPreview || volume <= 0.005;
+                    el.playbackRate = playbackRate;
+                    if (isPlaying) void el.play().catch(() => {});
+                  }}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onTimeUpdate={(e) => {
+                    const t = e.currentTarget.currentTime;
+                    currentTimeRef.current = t;
+                    setCurrentTime(t);
+                  }}
+                  onEnded={() => {
+                    if (!loop) setIsPlaying(false);
+                  }}
+                  onError={() => {
+                    if (media.url.startsWith('blob:') && !recoveredBlobUrl) {
+                      void (async () => {
+                        const direct = await requestLocalMediaBlobUrl(media.url);
+                        if (direct) {
+                          setRecoveredBlobUrl(direct);
+                          setCodecError(null);
+                          return;
+                        }
+                        const matched = findMatchingPersistentMedia(
+                          { title: media.title, url: media.url },
+                          folderMediaEntries
+                        );
+                        if (matched?.url) {
+                          const resolved = await resolvePersistentMediaUrl(matched.url);
+                          if (resolved) {
+                            setRecoveredBlobUrl(resolved);
+                            setCodecError(null);
+                            return;
+                          }
+                        }
+                        setCodecError(
+                          'Media lokal sesi lama belum tersimpan permanen. Klik "Pilih Folder" atau "Impor Media" sekali lagi agar tersimpan otomatis.'
+                        );
+                      })();
+                    } else if (isPersistentMediaRef(media.url)) {
+                      setCodecError(
+                        'File media lokal tidak ditemukan di penyimpanan browser/aplikasi. Impor ulang atau pilih folder kembali.'
+                      );
+                    } else {
+                      setCodecError('Format codec file tidak didukung pemutar. Gunakan MP4/WEBM.');
+                    }
+                  }}
+                  className={`w-full h-full object-contain bg-black ${media.kind === 'audio' ? 'hidden' : ''}`}
+                />
+              ) : null}
               {media.kind === 'audio' && (
                 <div className="text-center px-4 py-3 space-y-1">
                   <FileAudio className="h-6 w-6 text-violet-400 mx-auto" />
@@ -957,7 +1002,7 @@ export function PreviewMediaStageControls({
                 </div>
               )}
               {codecError && (
-                <div className="absolute inset-x-2 bottom-2 rounded-lg bg-black/90 border border-amber-400/40 px-2 py-1 text-[11px] text-amber-200">
+                <div className="absolute inset-x-2 bottom-2 rounded-lg bg-black/90 border border-amber-400/40 px-2 py-1 text-[11px] text-amber-200 leading-snug">
                   {codecError}
                 </div>
               )}

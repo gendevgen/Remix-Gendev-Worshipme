@@ -23,6 +23,7 @@ import {
   DEFAULT_ROSTER_TEXT,
   DEFAULT_ROSTER_TITLE,
 } from '@/src/utils/scheduleSlides';
+import { relinkPlaylistMediaItems } from '@/src/utils/localFolderMedia';
 import { serviceToPlaylistItems } from '@/src/utils/servicePlaylistSync';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -56,7 +57,15 @@ const EMPTY_ITEM_FORM: Partial<ServiceOrderItem> = {
 };
 
 export function WorshipPlannerPage() {
-  const { setPlaylistAndSync, sendPlaylistItemToPreview, setActivePage, buildSongPlaylistItem, settings, notify } = useWorshipStore();
+  const {
+    setPlaylistAndSync,
+    sendPlaylistItemToPreview,
+    setActivePage,
+    buildSongPlaylistItem,
+    folderMediaEntries,
+    settings,
+    notify,
+  } = useWorshipStore();
   const [services, setServices] = useState<WorshipService[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
   const [selected, setSelected] = useState<WorshipService | null>(null);
@@ -206,13 +215,18 @@ export function WorshipPlannerPage() {
 
   const handlePushToPlaylist = async () => {
     if (!selected) return;
-    const playlistItems = serviceToPlaylistItems(selected.items, {
+    const rawPlaylistItems = serviceToPlaylistItems(selected.items, {
       serviceTitle: selected.title,
       songs,
       songToPlaylistItem: (song) => buildSongPlaylistItem(song, { idPrefix: `srv-${selected.id}-` }),
       displayMode: settings.typography.displayMode || 'double_line',
       longTextPolicy: settings.typography.longTextPolicy,
     });
+    const allMedia = await api.getMedia('', '', 'newest').catch(() => []);
+    const { items: playlistItems } = relinkPlaylistMediaItems(rawPlaylistItems, [
+      ...folderMediaEntries,
+      ...allMedia,
+    ]);
 
     await setPlaylistAndSync(playlistItems);
     if (playlistItems[0]) {

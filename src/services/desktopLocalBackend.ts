@@ -2214,26 +2214,32 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
   if (pathname === '/api/media/upload' && method === 'POST') {
     const mimeType = String(body.mimeType || 'image/png');
     const dataBase64 = String(body.dataBase64 || '');
-    const id = uid('media');
-    const approxSize = Math.round((dataBase64.length * 3) / 4);
-    let storedUrl = dataBase64.startsWith('data:') ? dataBase64 : `data:${mimeType};base64,${dataBase64}`;
+    const existingUrl = typeof body.existingUrl === 'string' && body.existingUrl.trim() ? body.existingUrl.trim() : '';
+    const id = existingUrl.startsWith(IDB_MEDIA_PREFIX)
+      ? existingUrl.slice(IDB_MEDIA_PREFIX.length)
+      : uid('media');
+    const approxSize = Number(body.fileSize || 0) || Math.round((dataBase64.length * 3) / 4);
+    let storedUrl = existingUrl || (dataBase64.startsWith('data:') ? dataBase64 : `data:${mimeType};base64,${dataBase64}`);
 
     // Persist media binary in IndexedDB so large images/videos/audio ALWAYS survive app close & reopen
-    try {
-      const blob = base64ToBlob(dataBase64, mimeType);
-      await savePersistentMediaBlob(id, blob);
-      storedUrl = `${IDB_MEDIA_PREFIX}${id}`;
-    } catch {
-      // Fallback to inline data URL for small files if IndexedDB is unavailable
+    if (!existingUrl && dataBase64) {
+      try {
+        const blob = base64ToBlob(dataBase64, mimeType);
+        await savePersistentMediaBlob(id, blob);
+        storedUrl = `${IDB_MEDIA_PREFIX}${id}`;
+      } catch {
+        // Fallback to inline data URL for small files if IndexedDB is unavailable
+      }
     }
 
-    const savedDiskPath = isTauriDesktop()
-      ? await saveFileToTauriStorage(
-          getInitialSettings().storage.mediaLibraryLocation || 'C:\\Users\\Public\\Documents\\GENDEV WORSHIPME\\Media',
-          String(body.filename || `${id}.bin`),
-          dataBase64
-        )
-      : null;
+    const savedDiskPath =
+      isTauriDesktop() && dataBase64
+        ? await saveFileToTauriStorage(
+            getInitialSettings().storage.mediaLibraryLocation || 'C:\\Users\\Public\\Documents\\GENDEV WORSHIPME\\Media',
+            String(body.filename || `${id}.bin`),
+            dataBase64
+          )
+        : null;
 
     const item: MediaItem = {
       id,
@@ -2245,15 +2251,16 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
       mimeType,
       fileSize: approxSize,
       durationSec: Number(body.durationSec || 0),
-      thumbnailUrl: storedUrl,
+      thumbnailUrl: typeof body.thumbnailUrl === 'string' && body.thumbnailUrl ? body.thumbnailUrl : (body.mediaType === 'image' ? storedUrl : ''),
       isFavorite: false,
       folder: String(body.folder || 'Upload Lokal'),
       metadata: savedDiskPath ? { pcFilePath: savedDiskPath } : {},
       createdAt: new Date().toISOString(),
     };
     const list = getInitialMedia();
-    list.unshift(item);
-    saveJson('media', list);
+    const filtered = list.filter((m) => m.id !== item.id);
+    filtered.unshift(item);
+    saveJson('media', filtered);
     return { id: item.id, url: item.url } as T;
   }
   if (pathname.startsWith('/api/media/')) {

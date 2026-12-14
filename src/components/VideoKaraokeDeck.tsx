@@ -40,6 +40,7 @@ import { Button } from '@/src/components/ui/button';
 import { Slider } from '@/src/components/ui/controls';
 import { Input } from '@/src/components/ui/input';
 import { requestLocalMediaBlobUrl } from '@/src/utils/localFolderMedia';
+import { isPersistentMediaRef, useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
 import {
   buildYouTubeEmbedUrl,
   buildYouTubeWatchUrl,
@@ -978,7 +979,12 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
     });
   }, [activeYtTrack, loop, ytUseStandardDomain]);
 
-  const effectiveOfflineVideoUrl = offlineRecoveredUrl || activeOfflineTrack?.url || '';
+  const resolvedOfflinePersistentUrl = useResolvedMediaUrl(activeOfflineTrack?.url);
+  const effectiveOfflineVideoUrl =
+    offlineRecoveredUrl ||
+    (isPersistentMediaRef(activeOfflineTrack?.url)
+      ? resolvedOfflinePersistentUrl || ''
+      : activeOfflineTrack?.url || '');
   const pendingFolders = folderSources.filter((f) => f.permissionState === 'prompt');
 
   const handleImportOfflineFiles = useCallback(

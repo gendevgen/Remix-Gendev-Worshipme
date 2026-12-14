@@ -223,6 +223,9 @@ export const api = {
     dataBase64: string;
     folder: string;
     durationSec?: number;
+    existingUrl?: string;
+    fileSize?: number;
+    thumbnailUrl?: string;
   }) => request<{ id: string; url: string }>('/api/media/upload', { method: 'POST', body: JSON.stringify(payload) }),
   updateMedia: (id: string, patch: Partial<Pick<MediaItem, 'title' | 'isFavorite' | 'folder' | 'category'>>) =>
     request<{ ok: boolean }>(`/api/media/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),

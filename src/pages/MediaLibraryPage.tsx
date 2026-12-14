@@ -15,13 +15,66 @@ import {
   Upload,
 } from 'lucide-react';
 import { api } from '@/src/services/api';
+import { isTauriDesktop } from '@/src/services/platform';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import { DocumentImportModal } from '@/src/components/DocumentImportModal';
+import {
+  isPersistentMediaRef,
+  savePersistentMediaFromFile,
+  useResolvedMediaUrl,
+} from '@/src/utils/persistentMediaDb';
 import { formatBytes, formatDuration } from '@/src/lib/utils';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { Input } from '@/src/components/ui/input';
 import type { MediaCategory, MediaItem } from '@/src/types';
+
+function ResolvedLibraryCardThumb({ item }: { item: MediaItem }) {
+  const resolvedUrl = useResolvedMediaUrl(item.url);
+  const resolvedThumb = useResolvedMediaUrl(item.thumbnailUrl);
+  const safeUrl = isPersistentMediaRef(item.url) ? resolvedUrl : resolvedUrl || item.url;
+  const safeThumb = isPersistentMediaRef(item.thumbnailUrl)
+    ? resolvedThumb
+    : resolvedThumb || item.thumbnailUrl;
+
+  if (item.mediaType === 'image') {
+    return safeUrl ? (
+      <img
+        src={safeUrl}
+        alt={item.title}
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover"
+      />
+    ) : (
+      <div className="w-full h-full bg-slate-950" />
+    );
+  }
+  if (item.mediaType === 'video') {
+    if (safeThumb && safeThumb !== safeUrl) {
+      return (
+        <img
+          src={safeThumb}
+          alt={item.title}
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+        />
+      );
+    }
+    return safeUrl ? (
+      <video src={safeUrl} muted preload="metadata" className="w-full h-full object-cover" />
+    ) : (
+      <div className="w-full h-full flex items-center justify-center bg-slate-950 text-violet-300/70">
+        <Film className="h-7 w-7" />
+      </div>
+    );
+  }
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0D0822] to-violet-950/70">
+      <FileAudio className="h-8 w-8 text-violet-300" />
+      <span className="text-xs text-violet-200/80 mt-1">{item.mimeType}</span>
+    </div>
+  );
+}
 
 const MEDIA_CATEGORIES: Array<'Semua' | MediaCategory> = [
   'Semua',
@@ -56,30 +109,55 @@ export function MediaLibraryPage() {
     return () => window.clearTimeout(t);
   }, [loadMedia]);
 
-  const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.currentTarget.value = '';
     if (!file) return;
+    const isVideo =
+      file.type.startsWith('video') || /\.(mp4|webm|mov|mkv|m4v|avi|ogv|mpeg|mpg)$/i.test(file.name);
+    const isAudio =
+      file.type.startsWith('audio') || /\.(mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(file.name);
+    const mediaType: 'image' | 'video' | 'audio' = isVideo ? 'video' : isAudio ? 'audio' : 'image';
+    const cat: MediaCategory =
+      mediaType === 'video' ? 'Videos' : mediaType === 'audio' ? 'Audio' : 'Imported Media';
+    const cleanTitle = file.name.replace(/\.[^.]+$/, '');
+
+    // For Tauri desktop / local mode OR large files (>35MB), stream File directly into IndexedDB (zero base64 RAM spike)
+    if (isTauriDesktop() || file.size > 35 * 1024 * 1024) {
+      try {
+        const saved = await savePersistentMediaFromFile(file);
+        await api.uploadMedia({
+          filename: file.name,
+          title: cleanTitle,
+          category: cat,
+          mediaType,
+          mimeType: file.type || (isVideo ? 'video/mp4' : isAudio ? 'audio/mpeg' : 'image/png'),
+          dataBase64: '',
+          existingUrl: saved.ref,
+          fileSize: file.size,
+          folder: 'Impor Lokal',
+        });
+        notify(`Media "${file.name}" disimpan permanen & tetap ada saat aplikasi dibuka lagi.`);
+        await loadMedia();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Gagal mengimpor media');
+      }
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = async () => {
-      const mediaType: 'image' | 'video' | 'audio' = file.type.startsWith('video')
-        ? 'video'
-        : file.type.startsWith('audio')
-        ? 'audio'
-        : 'image';
-      const cat: MediaCategory =
-        mediaType === 'video' ? 'Videos' : mediaType === 'audio' ? 'Audio' : 'Imported Media';
-
       try {
         await api.uploadMedia({
           filename: file.name,
-          title: file.name.replace(/\.[^.]+$/, ''),
+          title: cleanTitle,
           category: cat,
           mediaType,
           mimeType: file.type || 'application/octet-stream',
           dataBase64: String(reader.result || ''),
           folder: 'Impor Lokal',
         });
-        notify(`Media "${file.name}" berhasil diimpor.`);
+        notify(`Media "${file.name}" berhasil diimpor permanen.`);
         await loadMedia();
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Gagal mengimpor media');
@@ -235,22 +313,8 @@ export function MediaLibraryPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {items.map((item) => (
             <Card key={item.id} className="overflow-hidden flex flex-col">
-              <div className="aspect-video bg-black relative overflow-hidden border-b border-violet-400/15">
-                {item.mediaType === 'image' ? (
-                  <img
-                    src={item.url}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : item.mediaType === 'video' ? (
-                  <video src={item.url} muted className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0D0822] to-violet-950/70">
-                    <FileAudio className="h-8 w-8 text-violet-300" />
-                    <span className="text-xs text-violet-200/80 mt-1">{item.mimeType}</span>
-                  </div>
-                )}
+              <div className="aspect-video w-full shrink-0 bg-black relative overflow-hidden border-b border-violet-400/15">
+                <ResolvedLibraryCardThumb item={item} />
 
                 <button
                   onClick={async () => {

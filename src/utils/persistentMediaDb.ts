@@ -65,17 +65,26 @@ export function base64ToBlob(base64OrDataUrl: string, fallbackMime = 'applicatio
   return new Blob([bytes], { type: mime });
 }
 
+export function cachePersistentMediaObjectUrl(refOrId: string, objectUrl: string): void {
+  const ref = isPersistentMediaRef(refOrId) ? refOrId : makePersistentMediaRef(refOrId);
+  if (objectUrl) {
+    resolvedObjectUrlCache.set(ref, objectUrl);
+  }
+}
+
 export async function savePersistentMediaBlob(
   id: string,
   blob: Blob,
   name = 'media',
   mimeType?: string
-): Promise<{ ref: string; objectUrl: string; size: number }> {
+): Promise<{ ref: string; objectUrl: string; size: number; persisted: boolean }> {
   const resolvedMime = mimeType || blob.type || 'application/octet-stream';
   const ref = makePersistentMediaRef(id);
-  const objectUrl = URL.createObjectURL(blob);
+  const existingCached = resolvedObjectUrlCache.get(ref);
+  const objectUrl = existingCached || URL.createObjectURL(blob);
   resolvedObjectUrlCache.set(ref, objectUrl);
 
+  let persisted = false;
   try {
     const db = await openMediaDb();
     await new Promise<void>((resolve, reject) => {
@@ -93,17 +102,18 @@ export async function savePersistentMediaBlob(
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Failed saving media blob'));
     });
+    persisted = true;
   } catch {
     // Still return cached objectUrl for current session even if storage fails
   }
 
-  return { ref, objectUrl, size: blob.size };
+  return { ref, objectUrl, size: blob.size, persisted };
 }
 
 export async function savePersistentMediaFromFile(
   file: File,
   customId?: string
-): Promise<{ id: string; ref: string; objectUrl: string; size: number }> {
+): Promise<{ id: string; ref: string; objectUrl: string; size: number; persisted: boolean }> {
   const id = customId || `pm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const res = await savePersistentMediaBlob(id, file, file.name, file.type);
   return { id, ...res };
@@ -126,6 +136,11 @@ export async function getPersistentMediaBlob(refOrId: string): Promise<Blob | nu
   } catch {
     return null;
   }
+}
+
+export async function hasPersistentMediaBlob(refOrId: string): Promise<boolean> {
+  const blob = await getPersistentMediaBlob(refOrId);
+  return Boolean(blob);
 }
 
 export async function resolvePersistentMediaUrl(url?: string | null): Promise<string | null> {

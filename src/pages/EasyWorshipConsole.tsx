@@ -140,7 +140,12 @@ import {
   toggleAllVisibleSongsSelection,
   toggleSongSelection,
 } from '@/src/utils/songSelection';
-import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
+import {
+  isPersistentMediaRef,
+  savePersistentMediaFromFile,
+  useResolvedMediaUrl,
+} from '@/src/utils/persistentMediaDb';
+import { relinkPlaylistMediaItems } from '@/src/utils/localFolderMedia';
 import {
   buildYouTubeWatchUrl,
   extractYouTubeVideoId,
@@ -197,26 +202,37 @@ type ResourceTab = 'songs' | 'bible' | 'media' | 'stage_lan';
 function ResolvedMediaThumb({ item }: { item: MediaItem }) {
   const resolvedUrl = useResolvedMediaUrl(item.url);
   const resolvedThumb = useResolvedMediaUrl(item.thumbnailUrl);
+  const safeUrl = isPersistentMediaRef(item.url) ? resolvedUrl : resolvedUrl || item.url;
+  const safeThumb = isPersistentMediaRef(item.thumbnailUrl)
+    ? resolvedThumb
+    : resolvedThumb || item.thumbnailUrl;
+
   if (item.mediaType === 'image') {
-    return resolvedUrl ? (
-      <img src={resolvedUrl} alt={item.title} className="w-full h-full object-cover" />
+    return safeUrl ? (
+      <img src={safeUrl} alt={item.title} className="w-full h-full object-cover" />
     ) : (
-      <div className="w-full h-full bg-slate-900" />
+      <div className="w-full h-full flex items-center justify-center bg-slate-950 text-violet-300/60 text-[10px]">
+        Memuat foto...
+      </div>
     );
   }
   if (item.mediaType === 'video') {
-    if (resolvedThumb) {
-      return <img src={resolvedThumb} alt={item.title} className="w-full h-full object-cover" />;
+    if (safeThumb && safeThumb !== safeUrl) {
+      return <img src={safeThumb} alt={item.title} className="w-full h-full object-cover" />;
     }
-    return resolvedUrl ? (
-      <video src={resolvedUrl} muted preload="metadata" className="w-full h-full object-cover" />
+    return safeUrl ? (
+      <video src={safeUrl} muted preload="metadata" className="w-full h-full object-cover" />
     ) : (
-      <div className="w-full h-full bg-slate-900" />
+      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0F0A24] to-[#1D1342] text-violet-300/80 gap-1">
+        <Film className="h-5 w-5" />
+        <span className="text-[10px] font-medium">VIDEO</span>
+      </div>
     );
   }
   return (
-    <div className="w-full h-full flex items-center justify-center text-sky-400 text-xs font-semibold">
-      AUDIO TRACK
+    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0D0822] to-sky-950/60 text-sky-300 gap-1">
+      <Music2 className="h-5 w-5" />
+      <span className="text-[10px] font-semibold">AUDIO TRACK</span>
     </div>
   );
 }
@@ -510,13 +526,14 @@ const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
   const resolved = useResolvedMediaUrl(
     ytThumb ? undefined : item.backgroundType === 'image' || isVideoFile || item.slides?.[0]?.isVisualSlide ? rawCandidate : undefined
   );
+  const safeResolved = isPersistentMediaRef(rawCandidate) ? resolved : resolved || rawCandidate;
   if (ytThumb) {
     return <img src={ytThumb} alt="" className="w-full h-full object-cover" />;
   }
-  if (isVideoFile && resolved) {
-    return <video src={resolved} muted preload="metadata" className="w-full h-full object-cover" />;
+  if (isVideoFile && safeResolved) {
+    return <video src={safeResolved} muted preload="metadata" className="w-full h-full object-cover" />;
   }
-  return <img src={resolved || fallback} alt="" className="w-full h-full object-cover" />;
+  return <img src={safeResolved || fallback} alt="" className="w-full h-full object-cover" />;
 });
 
 export function EasyWorshipConsole() {
@@ -569,13 +586,18 @@ export function EasyWorshipConsole() {
     updateLogoConfig,
     refreshNonce,
     fadeOutLiveAudio,
+    folderSources,
     folderMediaEntries,
     selectMediaFolder,
     importFolderFileList,
+    grantFolderPermission,
+    removeFolderSource,
+    removeFolderMediaEntry,
     addToYouTubeQueue,
     notify,
   } = useWorshipStore();
 
+  const folderFallbackInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<ResourceTab>('songs');
   const [mediaSubTab, setMediaSubTab] = useState<'themes' | 'files'>('themes');
   const [themeFilter, setThemeFilter] = useState<'all' | 'motion' | 'image' | 'video' | 'custom'>('all');
@@ -1155,7 +1177,17 @@ export function EasyWorshipConsole() {
     const filteredFolder = folderMediaEntries.filter((entry) => {
       if (mediaCat === 'Videos' && entry.mediaType !== 'video') return false;
       if (mediaCat === 'Audio' && entry.mediaType !== 'audio') return false;
-      if (mediaCat !== 'Semua' && mediaCat !== 'Videos' && mediaCat !== 'Audio') return false;
+      if (mediaCat === 'Worship Backgrounds' && entry.mediaType !== 'image') return false;
+      if (mediaCat === 'Generated AI Media') return false;
+      if (
+        mediaCat !== 'Semua' &&
+        mediaCat !== 'Videos' &&
+        mediaCat !== 'Audio' &&
+        mediaCat !== 'Worship Backgrounds' &&
+        mediaCat !== 'Imported Media'
+      ) {
+        return false;
+      }
       if (!q) return true;
       return entry.title.toLowerCase().includes(q) || entry.folderLabel.toLowerCase().includes(q);
     });
@@ -1775,16 +1807,23 @@ export function EasyWorshipConsole() {
     if (freshServices.length > 0) {
       setServices(freshServices);
     }
-    const srv = (freshServices.find((s) => s.id === srvId) || services.find((s) => s.id === srvId));
+    const srv = freshServices.find((s) => s.id === srvId) || services.find((s) => s.id === srvId);
     if (!srv) return;
-    const allSongs = await api.getSongs().catch(() => songs);
-    const mapped = serviceToPlaylistItems(srv.items, {
+    const [allSongs, allLibraryMedia] = await Promise.all([
+      api.getSongs().catch(() => songs),
+      api.getMedia('', '', 'newest').catch(() => mediaItems),
+    ]);
+    const rawMapped = serviceToPlaylistItems(srv.items, {
       serviceTitle: srv.title,
       songs: allSongs,
       songToPlaylistItem,
       displayMode: previewState.typography.displayMode || 'single_line',
       longTextPolicy: previewState.typography.longTextPolicy,
     });
+    const { items: mapped } = relinkPlaylistMediaItems(rawMapped, [
+      ...folderMediaEntries,
+      ...allLibraryMedia,
+    ]);
     if (mode === 'append' && playlist.length > 0) {
       const merged = [...playlist, ...mapped];
       await setPlaylistAndSync(merged);
@@ -2347,6 +2386,15 @@ export function EasyWorshipConsole() {
   };
 
   // --- Media Upload (persists images, videos & audio across restarts in IndexedDB / SQLite uploads) ---
+  const handlePickMediaFolderClick = async () => {
+    const status = await selectMediaFolder();
+    if (status === 'unsupported') {
+      folderFallbackInputRef.current?.click();
+    } else if (status === 'error') {
+      folderFallbackInputRef.current?.click();
+    }
+  };
+
   const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.currentTarget.value = '';
@@ -2356,23 +2404,38 @@ export function EasyWorshipConsole() {
       file.type.startsWith('video') || /\.(mp4|webm|mov|mkv|m4v|avi|ogv|mpeg|mpg)$/i.test(file.name);
     const isAudio =
       file.type.startsWith('audio') || /\.(mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(file.name);
+    const mType: 'image' | 'video' | 'audio' = isVideo ? 'video' : isAudio ? 'audio' : 'image';
+    const cat: MediaCategory =
+      mType === 'video' ? 'Videos' : mType === 'audio' ? 'Audio' : 'Worship Backgrounds';
+    const cleanTitle = file.name.replace(/\.[^.]+$/, '');
 
-    // Extremely large media (>45MB) uses instant zero-copy folder registry to avoid memory spike
-    if ((isVideo || isAudio) && file.size > 45 * 1024 * 1024) {
+    // For Tauri desktop / local mode OR large media (>35MB), persist directly into IndexedDB (zero base64 RAM spike)
+    // so media stays permanently saved across app restarts AND works reliably in saved Playlists.
+    if (isTauriDesktop() || file.size > 35 * 1024 * 1024) {
       setUploadingMedia(true);
       try {
-        const imported = await importFolderFileList([file]);
-        if (imported[0]) {
+        const saved = await savePersistentMediaFromFile(file);
+        const created = await api.uploadMedia({
+          filename: file.name,
+          title: cleanTitle,
+          category: cat,
+          mediaType: mType,
+          mimeType: file.type || (isVideo ? 'video/mp4' : isAudio ? 'audio/mpeg' : 'image/png'),
+          dataBase64: '',
+          existingUrl: saved.ref,
+          fileSize: file.size,
+          folder: 'Impor Lokal',
+        });
+        notify(`Media "${file.name}" disimpan permanen & siap dipakai kapan saja.`);
+        await loadMedia();
+        if ((mType === 'video' || mType === 'audio') && (created?.url || saved.ref)) {
           await openMediaInPreview(
-            {
-              kind: isAudio ? 'audio' : 'video',
-              title: imported[0].title,
-              url: imported[0].url,
-            },
+            { kind: mType, title: cleanTitle, url: created?.url || saved.ref },
             false
           );
-          notify(`Media "${file.name}" siap dikontrol di kolom Preview.`);
         }
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Gagal menyimpan media lokal');
       } finally {
         setUploadingMedia(false);
       }
@@ -2383,10 +2446,6 @@ export function EasyWorshipConsole() {
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const mType: 'image' | 'video' | 'audio' = isVideo ? 'video' : isAudio ? 'audio' : 'image';
-        const cat: MediaCategory =
-          mType === 'video' ? 'Videos' : mType === 'audio' ? 'Audio' : 'Worship Backgrounds';
-        const cleanTitle = file.name.replace(/\.[^.]+$/, '');
         const created = await api.uploadMedia({
           filename: file.name,
           title: cleanTitle,
@@ -6739,11 +6798,26 @@ export function EasyWorshipConsole() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => void selectMediaFolder()}
+                    onClick={() => void handlePickMediaFolderClick()}
                     className="h-8 px-2.5 text-xs whitespace-nowrap"
                   >
                     <FolderPlus className="h-3.5 w-3.5" /> Pilih Folder
                   </Button>
+                  <input
+                    ref={folderFallbackInputRef}
+                    type="file"
+                    multiple
+                    {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                    accept="image/*,video/*,audio/*,.mkv,.flac,.mov,.avi"
+                    onChange={(e) => {
+                      const files = e.target.files;
+                      if (files && files.length > 0) {
+                        void importFolderFileList(files);
+                      }
+                      e.currentTarget.value = '';
+                    }}
+                    className="hidden"
+                  />
                   <label className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-xs font-medium cursor-pointer hover:brightness-110 whitespace-nowrap transition-all">
                     <Upload className="h-3.5 w-3.5" /> {uploadingMedia ? 'Menyimpan...' : 'Impor Media'}
                     <input
@@ -6883,159 +6957,206 @@ export function EasyWorshipConsole() {
                 </div>
               </div>
             ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-1 shrink-0">
-                  {MEDIA_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setMediaCat(cat)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors ${
-                        mediaCat === cat
-                          ? 'bg-violet-600 text-white'
-                          : 'bg-[#171134] text-violet-200/80 hover:text-white'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex-1 min-h-[140px] md:min-h-0 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 overflow-y-auto pr-1 content-start">
-                  {combinedMediaTabItems.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border border-violet-400/20 bg-[#140E2C]/80 overflow-hidden flex flex-col hover:border-violet-400/45 transition-colors"
-                    >
-                      <div className="aspect-video bg-black relative overflow-hidden">
-                        <ResolvedMediaThumb item={m} />
-                        {!m.id.startsWith('folder-') && (
-                          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+              <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {MEDIA_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setMediaCat(cat)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          mediaCat === cat
+                            ? 'bg-violet-600 text-white'
+                            : 'bg-[#171134] text-violet-200/80 hover:text-white'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                  {folderSources.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {folderSources.map((src) => (
+                        <span
+                          key={src.id}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 text-[10px] text-emerald-100"
+                        >
+                          <FolderOpen className="h-3 w-3 text-emerald-300 shrink-0" />
+                          <span className="max-w-[140px] truncate font-medium">{src.name}</span>
+                          <span className="text-emerald-200/75 tabular-nums">({src.count})</span>
+                          {src.permissionState === 'prompt' && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await api.updateMedia(m.id, { isFavorite: !m.isFavorite });
-                                await loadMedia();
-                              }}
-                              className="p-1 rounded-full bg-black/60 text-amber-300"
-                              title="Favoritkan"
+                              onClick={() => void grantFolderPermission(src.id)}
+                              className="px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 hover:bg-amber-500/40 font-semibold"
+                              title="Berikan izin baca ulang folder"
                             >
-                              <Star className={`h-3 w-3 ${m.isFavorite ? 'fill-amber-300' : ''}`} />
+                              Pulihkan
                             </button>
-                            {!m.id.startsWith('media-bg-') && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await api.deleteMedia(m.id);
-                                  await loadMedia();
-                                  notify(`Media "${m.title}" dihapus.`);
-                                }}
-                                className="p-1 rounded-full bg-black/60 text-violet-200 hover:text-rose-400"
-                                title="Hapus Media"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-2 space-y-1.5">
-                        <p className="text-[11px] font-medium text-white truncate">{m.title}</p>
-                        <p className="text-[10px] text-violet-200/65 tabular-nums">
-                          {m.fileSize > 0 ? formatBytes(m.fileSize) : m.folder || m.mediaType.toUpperCase()}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {m.mediaType !== 'audio' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  applyBackground(m.url, m.mediaType === 'video' ? 'video' : 'image', 'preview')
-                                }
-                                className="rounded-full border border-violet-400/25 px-2 py-0.5 text-[10px] text-violet-100 hover:border-violet-400"
-                              >
-                                BG Prev
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  applyBackground(m.url, m.mediaType === 'video' ? 'video' : 'image', 'live')
-                                }
-                                className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-200"
-                              >
-                                BG Live
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  applyBackground(m.url, m.mediaType === 'video' ? 'video' : 'image', 'all')
-                                }
-                                className="rounded-full border border-violet-400/40 bg-violet-500/20 px-2 py-0.5 text-[10px] text-violet-200"
-                              >
-                                Semua
-                              </button>
-                              {m.mediaType === 'image' && (
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void removeFolderSource(src.id)}
+                            className="text-emerald-200/70 hover:text-rose-300"
+                            title={`Hapus folder "${src.name}"`}
+                            aria-label={`Hapus folder ${src.name}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Scrollable Wrapper + Uncompressed Media Grid Cards */}
+                <div className="flex-1 min-h-[180px] md:min-h-0 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 pb-2 items-start">
+                    {combinedMediaTabItems.map((m) => {
+                      const isFolderEntry = m.id.startsWith('folder-');
+                      return (
+                        <div
+                          key={m.id}
+                          className="shrink-0 rounded-xl border border-violet-400/20 bg-[#140E2C]/85 overflow-hidden flex flex-col hover:border-violet-400/45 transition-colors"
+                        >
+                          <div className="w-full aspect-video shrink-0 bg-black relative overflow-hidden">
+                            <ResolvedMediaThumb item={m} />
+                            <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                              {!isFolderEntry && (
                                 <button
                                   type="button"
-                                  onClick={() => addMediaEntryToSchedule(m)}
-                                  className="rounded-full border border-violet-400/25 px-1.5 py-0.5 text-[10px] text-violet-200 hover:border-violet-400"
-                                  title="Tambahkan foto ini ke Playlist"
+                                  onClick={async () => {
+                                    await api.updateMedia(m.id, { isFavorite: !m.isFavorite });
+                                    await loadMedia();
+                                  }}
+                                  className="p-1 rounded-full bg-black/65 text-amber-300 hover:bg-black/85"
+                                  title="Favoritkan"
                                 >
-                                  + Playlist
+                                  <Star className={`h-3 w-3 ${m.isFavorite ? 'fill-amber-300' : ''}`} />
                                 </button>
                               )}
-                            </>
-                          )}
-                          {(m.mediaType === 'video' || m.mediaType === 'audio') && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void openMediaInPreview(
-                                    {
-                                      kind: m.mediaType === 'audio' ? 'audio' : 'video',
-                                      title: m.title,
-                                      url: m.url,
-                                    },
-                                    false
-                                  )
-                                }
-                                className="rounded-full bg-[#211847] hover:bg-violet-600 text-violet-100 hover:text-white px-2 py-0.5 text-[10px] font-medium transition-colors"
-                              >
-                                Preview
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void openMediaInPreview(
-                                    {
-                                      kind: m.mediaType === 'audio' ? 'audio' : 'video',
-                                      title: m.title,
-                                      url: m.url,
-                                    },
-                                    true
-                                  )
-                                }
-                                className="rounded-full bg-violet-600 hover:bg-violet-500 text-white px-2 py-0.5 text-[10px] font-medium transition-colors"
-                              >
-                                Live Video Saja
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => addMediaEntryToSchedule(m)}
-                                className="rounded-full border border-violet-400/25 px-1.5 py-0.5 text-[10px] text-violet-200 hover:border-violet-400"
-                                title="Tambahkan ke Playlist"
-                              >
-                                +
-                              </button>
-                            </>
-                          )}
+                              {!m.id.startsWith('media-bg-') && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (isFolderEntry) {
+                                      await removeFolderMediaEntry(m.id);
+                                    } else {
+                                      await api.deleteMedia(m.id);
+                                      await loadMedia();
+                                      notify(`Media "${m.title}" dihapus.`);
+                                    }
+                                  }}
+                                  className="p-1 rounded-full bg-black/65 text-violet-200 hover:text-rose-400 hover:bg-black/85"
+                                  title="Hapus Media"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="p-2.5 space-y-1.5 shrink-0">
+                            <p className="text-[11px] font-medium text-white truncate" title={m.title}>
+                              {m.title}
+                            </p>
+                            <p className="text-[10px] text-violet-200/65 tabular-nums truncate">
+                              {m.fileSize > 0 ? formatBytes(m.fileSize) : m.folder || m.mediaType.toUpperCase()}
+                            </p>
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {m.mediaType !== 'audio' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyBackground(m.url, m.mediaType === 'video' ? 'video' : 'image', 'preview')
+                                    }
+                                    className="rounded-full border border-violet-400/25 px-2 py-0.5 text-[10px] text-violet-100 hover:border-violet-400"
+                                  >
+                                    BG Prev
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyBackground(m.url, m.mediaType === 'video' ? 'video' : 'image', 'live')
+                                    }
+                                    className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-200"
+                                  >
+                                    BG Live
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyBackground(m.url, m.mediaType === 'video' ? 'video' : 'image', 'all')
+                                    }
+                                    className="rounded-full border border-violet-400/40 bg-violet-500/20 px-2 py-0.5 text-[10px] text-violet-200"
+                                  >
+                                    Semua
+                                  </button>
+                                  {m.mediaType === 'image' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => addMediaEntryToSchedule(m)}
+                                      className="rounded-full border border-violet-400/25 px-2 py-0.5 text-[10px] text-violet-200 hover:border-violet-400"
+                                      title="Tambahkan foto ini ke Playlist"
+                                    >
+                                      + Playlist
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {(m.mediaType === 'video' || m.mediaType === 'audio') && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void openMediaInPreview(
+                                        {
+                                          kind: m.mediaType === 'audio' ? 'audio' : 'video',
+                                          title: m.title,
+                                          url: m.url,
+                                        },
+                                        false
+                                      )
+                                    }
+                                    className="rounded-full bg-[#211847] hover:bg-violet-600 text-violet-100 hover:text-white px-2 py-0.5 text-[10px] font-medium transition-colors"
+                                  >
+                                    Preview
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void openMediaInPreview(
+                                        {
+                                          kind: m.mediaType === 'audio' ? 'audio' : 'video',
+                                          title: m.title,
+                                          url: m.url,
+                                        },
+                                        true
+                                      )
+                                    }
+                                    className="rounded-full bg-violet-600 hover:bg-violet-500 text-white px-2 py-0.5 text-[10px] font-medium transition-colors"
+                                  >
+                                    Live Video Saja
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => addMediaEntryToSchedule(m)}
+                                    className="rounded-full border border-violet-400/25 px-2 py-0.5 text-[10px] text-violet-200 hover:border-violet-400"
+                                    title="Tambahkan ke Playlist"
+                                  >
+                                    + Playlist
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  ))}
+                      );
+                    })}
+                  </div>
                 </div>
-              </>
+              </div>
             )}
           </div>
         )}

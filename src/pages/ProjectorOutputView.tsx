@@ -11,7 +11,7 @@ import {
   requestBrowserScreenDetails,
   setTauriOutputFullscreen,
 } from '@/src/services/platform';
-import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
+import { isPersistentMediaRef, useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
 import { resolveDesignResolution } from '@/src/utils/dynamicLyrics';
 
 export interface ProjectorOutputContentProps {
@@ -53,7 +53,11 @@ export function ProjectorOutputContent({
     liveState.activeMediaType === 'audio' ? liveState.activeMediaUrl : null
   );
   const effectiveAudioSrc =
-    liveState.activeMediaType === 'audio' ? resolvedAudioUrl || liveState.activeMediaUrl : null;
+    liveState.activeMediaType === 'audio'
+      ? isPersistentMediaRef(liveState.activeMediaUrl)
+        ? resolvedAudioUrl || null
+        : resolvedAudioUrl || liveState.activeMediaUrl
+      : null;
 
   const [scale, setScale] = useState(() => {
     const w = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;

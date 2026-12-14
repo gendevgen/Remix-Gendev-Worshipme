@@ -50,11 +50,16 @@ import {
 import {
   checkHandlePermission,
   createMediaEntryFromFile,
+  deletePersistedFolderEntryBlob,
   deleteStoredFolderHandle,
   groupFileListByFolder,
+  loadPersistedFolderCatalog,
   loadStoredFolderHandles,
+  persistLocalFolderEntriesToIdb,
   pickMediaFolderNative,
   probeLocalMediaMetadata,
+  relinkPlaylistMediaItems,
+  savePersistedFolderCatalog,
   saveStoredFolderHandle,
   scanDirectoryHandleFiles,
   startLocalMediaBlobResponder,
@@ -501,6 +506,7 @@ interface WorshipContextValue {
   grantFolderPermission: (folderId: string) => Promise<void>;
   refreshFolderSources: () => Promise<void>;
   removeFolderSource: (folderId: string) => Promise<void>;
+  removeFolderMediaEntry: (entryId: string) => Promise<void>;
   youtubeQueue: YouTubeVideoItem[];
   addToYouTubeQueue: (video: YouTubeVideoItem) => void;
   removeFromYouTubeQueue: (videoId: string) => void;
@@ -633,8 +639,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   const [wsConnected, setWsConnected] = useState(false);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const folderHandlesRef = useRef<Map<string, unknown>>(new Map());
-  const [folderSources, setFolderSources] = useState<FolderMediaSource[]>([]);
-  const [folderMediaEntries, setFolderMediaEntries] = useState<LocalFolderMediaEntry[]>([]);
+  const initialFolderCatalogRef = useRef<ReturnType<typeof loadPersistedFolderCatalog> | null>(null);
+  if (initialFolderCatalogRef.current === null) {
+    initialFolderCatalogRef.current = loadPersistedFolderCatalog();
+  }
+  const [folderSources, setFolderSources] = useState<FolderMediaSource[]>(
+    () => initialFolderCatalogRef.current?.sources ?? []
+  );
+  const [folderMediaEntries, setFolderMediaEntries] = useState<LocalFolderMediaEntry[]>(
+    () => (initialFolderCatalogRef.current?.entries as LocalFolderMediaEntry[]) ?? []
+  );
   const [youtubeQueue, setYoutubeQueue] = useState<YouTubeVideoItem[]>(() => {
     try {
       const raw = window.localStorage.getItem('gendev_youtube_karaoke_queue_v1');
@@ -725,6 +739,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
+        if (item.mediaType === 'image') continue;
         const meta = await probeLocalMediaMetadata(
           item.url,
           item.mediaType === 'audio' ? 'audio' : 'video'
@@ -740,6 +755,13 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  // Persist folder sources & media catalog continuously so media NEVER disappears on app restart
+  useEffect(() => {
+    const viewMode = getCurrentViewMode();
+    if (viewMode === 'projector' || viewMode === 'stage' || viewMode === 'remote') return;
+    savePersistedFolderCatalog(folderSources, folderMediaEntries);
+  }, [folderMediaEntries, folderSources]);
+
   // Restore saved folder handles from IndexedDB & start cross-window local video Blob relay
   useEffect(() => {
     const viewMode = getCurrentViewMode();
@@ -747,10 +769,23 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const stopBlobResponder = startLocalMediaBlobResponder();
     void (async () => {
+      const persisted = loadPersistedFolderCatalog();
+      const persistedEntriesByFolder = new Map<string, LocalFolderMediaEntry[]>();
+      for (const entry of persisted.entries as LocalFolderMediaEntry[]) {
+        const key = entry.folderId || entry.folderLabel;
+        const list = persistedEntriesByFolder.get(key) ?? [];
+        list.push(entry);
+        persistedEntriesByFolder.set(key, list);
+      }
+
       const records = await loadStoredFolderHandles();
       if (!active || records.length === 0) return;
-      const restoredSources: FolderMediaSource[] = [];
-      const restoredEntries: LocalFolderMediaEntry[] = [];
+      const mergedSources = new Map<string, FolderMediaSource>();
+      for (const src of persisted.sources) {
+        mergedSources.set(src.id, src);
+      }
+      const freshlyScannedEntries: LocalFolderMediaEntry[] = [];
+      const scannedFolderIds = new Set<string>();
 
       for (const rec of records) {
         folderHandlesRef.current.set(rec.id, rec.handle);
@@ -761,8 +796,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             const entries = scanned.map((s) =>
               createMediaEntryFromFile(s.file, rec.id, rec.name, s.subfolder)
             );
-            restoredEntries.push(...entries);
-            restoredSources.push({
+            scannedFolderIds.add(rec.id);
+            freshlyScannedEntries.push(...entries);
+            void persistLocalFolderEntriesToIdb(entries);
+            mergedSources.set(rec.id, {
               id: rec.id,
               name: rec.name,
               count: entries.length,
@@ -770,30 +807,46 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
               permissionState: 'granted',
             });
           } catch {
-            restoredSources.push({
+            const existingCount = persistedEntriesByFolder.get(rec.id)?.length ?? 0;
+            mergedSources.set(rec.id, {
               id: rec.id,
               name: rec.name,
-              count: 0,
+              count: existingCount,
               addedAt: rec.addedAt,
-              permissionState: 'prompt',
+              permissionState: existingCount > 0 ? 'granted' : 'prompt',
             });
           }
         } else {
-          restoredSources.push({
+          const existingCount = persistedEntriesByFolder.get(rec.id)?.length ?? 0;
+          mergedSources.set(rec.id, {
             id: rec.id,
             name: rec.name,
-            count: 0,
+            count: existingCount,
             addedAt: rec.addedAt,
-            permissionState: 'prompt',
+            permissionState: existingCount > 0 ? 'granted' : 'prompt',
           });
         }
       }
 
       if (!active) return;
-      if (restoredSources.length > 0) setFolderSources(restoredSources);
-      if (restoredEntries.length > 0) {
-        setFolderMediaEntries(restoredEntries);
-        hydrateEntryMetadataAsync(restoredEntries);
+      const nextSources = Array.from(mergedSources.values());
+      if (nextSources.length > 0) setFolderSources(nextSources);
+      if (freshlyScannedEntries.length > 0) {
+        setFolderMediaEntries((prev) => {
+          const preserved = prev.filter((e) => !scannedFolderIds.has(e.folderId));
+          const byId = new Map<string, LocalFolderMediaEntry>();
+          for (const e of preserved) byId.set(e.id, e);
+          for (const e of freshlyScannedEntries) {
+            const prior = byId.get(e.id);
+            byId.set(e.id, {
+              ...e,
+              durationSec: e.durationSec || prior?.durationSec || 0,
+              thumbnailUrl: e.thumbnailUrl || prior?.thumbnailUrl || '',
+            });
+          }
+          return Array.from(byId.values());
+        });
+        hydrateEntryMetadataAsync(freshlyScannedEntries);
       }
     })();
     return () => {
@@ -3198,11 +3251,44 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     [notify, updateLive]
   );
 
+  const relinkDeadBlobMediaInActivePlaylist = useCallback(
+    (availableEntries: LocalFolderMediaEntry[]) => {
+      if (availableEntries.length === 0) return;
+      setPlaylist((prev) => {
+        const { items, relinkedCount } = relinkPlaylistMediaItems(prev, availableEntries);
+        if (relinkedCount > 0) {
+          void api.updatePlaylist(items).catch(() => {});
+          return items;
+        }
+        return prev;
+      });
+      setPreviewState((prev) => {
+        if (!prev.item) return prev;
+        const { items, relinkedCount } = relinkPlaylistMediaItems([prev.item], availableEntries);
+        if (relinkedCount > 0 && items[0]) {
+          return { ...prev, item: items[0] };
+        }
+        return prev;
+      });
+    },
+    []
+  );
+
+  // Auto-relink any legacy dead `blob:` items in active playlist once persisted folder media is available
+  useEffect(() => {
+    if (folderMediaEntries.length > 0 && playlist.some((it) => (it.backgroundUrl || '').startsWith('blob:'))) {
+      relinkDeadBlobMediaInActivePlaylist(folderMediaEntries);
+    }
+  }, [folderMediaEntries, playlist, relinkDeadBlobMediaInActivePlaylist]);
+
   const selectMediaFolder = useCallback(async (): Promise<'ok' | 'unsupported' | 'cancelled' | 'error'> => {
     try {
       const picked = await pickMediaFolderNative();
       if (!picked) return 'unsupported';
-      const folderId = `fld-${picked.folderName.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`;
+      const existingSource = folderSources.find((f) => f.name === picked.folderName);
+      const folderId =
+        existingSource?.id ||
+        `fld-${picked.folderName.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`;
       const entries = picked.files.map((s) =>
         createMediaEntryFromFile(s.file, folderId, picked.folderName, s.subfolder)
       );
@@ -3226,11 +3312,19 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         },
       ]);
       setFolderMediaEntries((prev) => [
-        ...prev.filter((e) => e.folderLabel !== picked.folderName),
+        ...prev.filter((e) => e.folderLabel !== picked.folderName && e.folderId !== folderId),
         ...entries,
       ]);
       hydrateEntryMetadataAsync(entries);
-      notify(`Folder "${picked.folderName}" dimuat (${entries.length} video/audio).`);
+      relinkDeadBlobMediaInActivePlaylist(entries);
+      notify(`Menyimpan permanen ${entries.length} media dari folder "${picked.folderName}"...`);
+
+      // Persist all picked files sequentially to IndexedDB so they survive app close & reopen
+      void persistLocalFolderEntriesToIdb(entries).then(({ savedCount }) => {
+        if (savedCount > 0) {
+          notify(`Folder "${picked.folderName}" tersimpan permanen (${savedCount} file siap dipakai kapan saja).`);
+        }
+      });
       return 'ok';
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -3238,19 +3332,22 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
       return 'error';
     }
-  }, [hydrateEntryMetadataAsync, notify]);
+  }, [folderSources, hydrateEntryMetadataAsync, notify, relinkDeadBlobMediaInActivePlaylist]);
 
   const importFolderFileList = useCallback(
     async (files: FileList | File[]): Promise<LocalFolderMediaEntry[]> => {
       const groups = groupFileListByFolder(files);
       if (groups.length === 0) {
-        notify('Tidak ada file video/audio yang kompatibel di folder/pilihan tersebut.');
+        notify('Tidak ada file video/audio/gambar yang kompatibel di folder/pilihan tersebut.');
         return [];
       }
       const allNewEntries: LocalFolderMediaEntry[] = [];
       const newSources: FolderMediaSource[] = [];
       for (const grp of groups) {
-        const folderId = `fld-${grp.folderName.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`;
+        const existingSource = folderSources.find((f) => f.name === grp.folderName);
+        const folderId =
+          existingSource?.id ||
+          `fld-${grp.folderName.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now().toString(36)}`;
         const entries = grp.files.map((s) =>
           createMediaEntryFromFile(s.file, folderId, grp.folderName, s.subfolder)
         );
@@ -3268,14 +3365,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         return [...prev.filter((p) => !names.has(p.name)), ...newSources];
       });
       setFolderMediaEntries((prev) => {
-        const names = new Set(newSources.map((s) => s.name));
-        return [...prev.filter((e) => !names.has(e.folderLabel)), ...allNewEntries];
+        const byId = new Map<string, LocalFolderMediaEntry>();
+        for (const item of prev) byId.set(item.id, item);
+        for (const item of allNewEntries) byId.set(item.id, item);
+        return Array.from(byId.values());
       });
       hydrateEntryMetadataAsync(allNewEntries);
-      notify(`Berhasil memuat ${allNewEntries.length} file media dari ${groups.length} folder/pilihan.`);
+      relinkDeadBlobMediaInActivePlaylist(allNewEntries);
+      await persistLocalFolderEntriesToIdb(allNewEntries);
+      notify(`Berhasil menyimpan permanen ${allNewEntries.length} file media lokal.`);
       return allNewEntries;
     },
-    [hydrateEntryMetadataAsync, notify]
+    [folderSources, hydrateEntryMetadataAsync, notify, relinkDeadBlobMediaInActivePlaylist]
   );
 
   const grantFolderPermission = useCallback(
@@ -3295,9 +3396,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       );
       setFolderMediaEntries((prev) => [...prev.filter((e) => e.folderId !== folderId), ...entries]);
       hydrateEntryMetadataAsync(entries);
-      notify(`Folder "${src.name}" dipulihkan (${entries.length} media).`);
+      relinkDeadBlobMediaInActivePlaylist(entries);
+      void persistLocalFolderEntriesToIdb(entries);
+      notify(`Folder "${src.name}" dipulihkan & disimpan permanen (${entries.length} media).`);
     },
-    [folderSources, hydrateEntryMetadataAsync, notify]
+    [folderSources, hydrateEntryMetadataAsync, notify, relinkDeadBlobMediaInActivePlaylist]
   );
 
   const refreshFolderSources = useCallback(async () => {
@@ -3313,6 +3416,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       setFolderSources((prev) => prev.map((f) => (f.id === src.id ? { ...f, count: entries.length } : f)));
       setFolderMediaEntries((prev) => [...prev.filter((e) => e.folderId !== src.id), ...entries]);
       hydrateEntryMetadataAsync(entries);
+      void persistLocalFolderEntriesToIdb(entries);
     }
     notify(
       refreshedCount > 0
@@ -3325,11 +3429,36 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     async (folderId: string) => {
       folderHandlesRef.current.delete(folderId);
       await deleteStoredFolderHandle(folderId);
+      const toDelete = folderMediaEntries.filter((e) => e.folderId === folderId);
+      for (const item of toDelete) {
+        await deletePersistedFolderEntryBlob(item);
+      }
       setFolderSources((prev) => prev.filter((f) => f.id !== folderId));
       setFolderMediaEntries((prev) => prev.filter((e) => e.folderId !== folderId));
-      notify('Folder dihapus dari daftar pemutar.');
+      notify('Folder dihapus dari daftar media lokal.');
     },
-    [notify]
+    [folderMediaEntries, notify]
+  );
+
+  const removeFolderMediaEntry = useCallback(
+    async (entryId: string) => {
+      const target = folderMediaEntries.find((e) => e.id === entryId);
+      if (!target) return;
+      await deletePersistedFolderEntryBlob(target);
+      const nextEntries = folderMediaEntries.filter((e) => e.id !== entryId);
+      setFolderMediaEntries(nextEntries);
+      setFolderSources((prev) =>
+        prev
+          .map((src) =>
+            src.id === target.folderId
+              ? { ...src, count: nextEntries.filter((e) => e.folderId === src.id).length }
+              : src
+          )
+          .filter((src) => src.count > 0 || folderHandlesRef.current.has(src.id))
+      );
+      notify(`Media "${target.title}" dihapus dari penyimpanan lokal.`);
+    },
+    [folderMediaEntries, notify]
   );
 
   const addToYouTubeQueue = useCallback(
@@ -3556,6 +3685,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       grantFolderPermission,
       refreshFolderSources,
       removeFolderSource,
+      removeFolderMediaEntry,
       youtubeQueue,
       addToYouTubeQueue,
       removeFromYouTubeQueue,
@@ -3639,6 +3769,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       grantFolderPermission,
       refreshFolderSources,
       removeFolderSource,
+      removeFolderMediaEntry,
       youtubeQueue,
       addToYouTubeQueue,
       removeFromYouTubeQueue,

@@ -1064,8 +1064,21 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   });
 
   router.post('/media/upload', (req, res) => {
-    const { filename, title, category = 'Imported Media', mediaType = 'image', mimeType = 'image/png', dataBase64, folder = 'Impor Lokal', durationSec = 0 } = req.body ?? {};
-    if (!filename || !dataBase64) {
+    const {
+      filename,
+      title,
+      category = 'Imported Media',
+      mediaType = 'image',
+      mimeType = 'image/png',
+      dataBase64,
+      folder = 'Impor Lokal',
+      durationSec = 0,
+      existingUrl,
+      fileSize = 0,
+      thumbnailUrl = '',
+    } = req.body ?? {};
+    const hasPersistentRef = typeof existingUrl === 'string' && existingUrl.startsWith('idb://');
+    if (!filename || (!dataBase64 && !hasPersistentRef)) {
       res.status(400).json({ error: 'File media dan dataBase64 wajib diisi.' });
       return;
     }
@@ -1075,6 +1088,34 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       res.status(400).json({
         error: 'Format file media tidak didukung. Gunakan JPG, PNG, WebP, GIF, BMP, MP4, WebM, MOV, MKV, MP3, WAV, OGG, M4A, FLAC, atau AAC.',
       });
+      return;
+    }
+
+    const now = new Date().toISOString();
+
+    if (hasPersistentRef) {
+      const id = String(existingUrl).slice('idb://'.length) || `media-${crypto.randomUUID().slice(0, 8)}`;
+      const url = String(existingUrl);
+      const resolvedSize = Number(fileSize || 0);
+      db.prepare(
+        `INSERT OR REPLACE INTO media_items (id, title, category, media_type, file_path, url, mime_type, file_size, duration_sec, thumbnail_url, is_favorite, folder, metadata_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+      ).run(
+        id,
+        String(title || filename),
+        String(category),
+        String(mediaType),
+        url,
+        url,
+        String(mimeType),
+        resolvedSize,
+        Number(durationSec || 0),
+        String(thumbnailUrl || (mediaType === 'image' ? url : '')),
+        String(folder),
+        JSON.stringify({ importedFilename: filename, storage: 'indexeddb' }),
+        now
+      );
+      res.status(201).json({ id, url, fileSize: resolvedSize, createdAt: now });
       return;
     }
 
@@ -1091,7 +1132,6 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     const savedFilename = path.basename(safeTarget);
     const url = `/uploads/${savedFilename}`;
     const id = `media-${crypto.randomUUID().slice(0, 8)}`;
-    const now = new Date().toISOString();
 
     db.prepare(
       `INSERT INTO media_items (id, title, category, media_type, file_path, url, mime_type, file_size, duration_sec, thumbnail_url, is_favorite, folder, metadata_json, created_at)

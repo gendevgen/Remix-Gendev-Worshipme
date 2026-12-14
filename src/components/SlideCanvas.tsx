@@ -27,7 +27,7 @@ import {
 } from '@/src/components/MotionCanvasRenderer';
 import { resolveEasingCss } from '@/src/utils/typographyLibrary';
 import { requestLocalMediaBlobUrl } from '@/src/utils/localFolderMedia';
-import { useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
+import { isPersistentMediaRef, useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
 import {
   buildKineticLyricLines,
   DEFAULT_BIBLE_TYPOGRAPHY,
@@ -1243,7 +1243,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const resolvedLogoImgUrl = useResolvedMediaUrl(resolvedLogoCfg.logoImageUrl);
   const resolvedLogoBgUrl = useResolvedMediaUrl(resolvedLogoCfg.backgroundUrl);
 
-  const bgUrl = resolvedPersistentBgUrl || rawBgUrl;
+  const bgUrl = isPersistentMediaRef(rawBgUrl) ? resolvedPersistentBgUrl || '' : rawBgUrl;
   const bgType = rawBgType;
 
   const isRoutedVideo = Boolean(activeMediaUrl && activeMediaType === 'video');

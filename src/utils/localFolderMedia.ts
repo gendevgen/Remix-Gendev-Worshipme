@@ -1,4 +1,13 @@
-import type { MediaItem } from '@/src/types';
+import type { MediaItem, PlaylistItem } from '@/src/types';
+import {
+  cachePersistentMediaObjectUrl,
+  deletePersistentMediaBlob,
+  getCachedResolvedMediaUrl,
+  isPersistentMediaRef,
+  makePersistentMediaRef,
+  resolvePersistentMediaUrl,
+  savePersistentMediaBlob,
+} from '@/src/utils/persistentMediaDb';
 
 export interface FolderMediaSource {
   id: string;
@@ -18,6 +27,7 @@ export interface LocalFolderMediaEntry extends MediaItem {
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi', 'ogv', 'mpeg', 'mpg']);
 const AUDIO_EXTS = new Set(['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus', 'wma']);
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);
 
 export function getFileExtension(filename: string): string {
   const base = filename.split('/').pop() || filename;
@@ -26,11 +36,12 @@ export function getFileExtension(filename: string): string {
   return base.slice(dot + 1).toLowerCase();
 }
 
-export function detectMediaKind(filename: string, mimeType = ''): 'video' | 'audio' | null {
+export function detectMediaKind(filename: string, mimeType = ''): 'video' | 'audio' | 'image' | null {
   const mime = mimeType.toLowerCase();
   const ext = getFileExtension(filename);
   if (mime.startsWith('video/') || VIDEO_EXTS.has(ext)) return 'video';
   if (mime.startsWith('audio/') || AUDIO_EXTS.has(ext)) return 'audio';
+  if (mime.startsWith('image/') || IMAGE_EXTS.has(ext)) return 'image';
   return null;
 }
 
@@ -64,7 +75,7 @@ export async function scanDirectoryHandleFiles(
 ): Promise<Array<{ file: File; subfolder: string }>> {
   const collected: Array<{ file: File; subfolder: string }> = [];
   const root = dirHandle as DirectoryHandleLike;
-  const baseName = rootName || root.name || 'Folder Video';
+  const baseName = rootName || root.name || 'Folder Media';
 
   async function walk(handle: DirectoryHandleLike, relPath: string, depth: number) {
     if (collected.length >= MAX_FOLDER_SCAN_FILES || depth > MAX_FOLDER_DEPTH || !handle.values) return;
@@ -104,7 +115,7 @@ export async function pickMediaFolderNative(): Promise<{
   const handle = await picker({ mode: 'read' });
   const files = await scanDirectoryHandleFiles(handle, handle.name);
   return {
-    folderName: handle.name || 'Folder Video',
+    folderName: handle.name || 'Folder Media',
     handle,
     files,
   };
@@ -139,12 +150,36 @@ const LOCAL_FILE_REGISTRY = new Map<string, File>();
 const RESOLVED_REMOTE_BLOB_URLS = new Map<string, string>();
 const MEDIA_BLOB_CHANNEL = 'gendev_worshipme_media_blobs';
 
-export function registerLocalMediaFile(blobUrl: string, file: File): void {
-  LOCAL_FILE_REGISTRY.set(blobUrl, file);
+export function registerLocalMediaFile(urlKey: string, file: File): void {
+  LOCAL_FILE_REGISTRY.set(urlKey, file);
 }
 
-export function getRegisteredLocalMediaFile(blobUrl: string): File | undefined {
-  return LOCAL_FILE_REGISTRY.get(blobUrl);
+export function getRegisteredLocalMediaFile(urlKey: string): File | undefined {
+  return LOCAL_FILE_REGISTRY.get(urlKey);
+}
+
+/**
+ * Deterministic ID so re-adding the same file from a folder reuses the exact same `idb://...` key
+ * without duplicating gigabytes of video blobs in IndexedDB.
+ */
+export function buildPersistentFolderMediaId(folderLabel: string, file: File): string {
+  const raw = `${folderLabel.trim().toLowerCase()}|${file.name.trim().toLowerCase()}|${file.size}|${file.lastModified}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const slug = file.name
+    .replace(/\.[^.]+$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28);
+  return `folder-${slug || 'media'}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
 /**
@@ -169,22 +204,27 @@ export function startLocalMediaBlobResponder(): () => void {
 }
 
 /**
- * Requests a local File/Blob from the Operator window (via window.opener or BroadcastChannel)
- * and creates a fresh same-window ObjectURL for reliable `<video>`/`<audio>` playback.
+ * Requests a local File/Blob from the Operator window (via BroadcastChannel)
+ * or from persistent IndexedDB (`idb://`) and creates a fresh same-window ObjectURL.
  */
-export function requestLocalMediaBlobUrl(originalUrl: string): Promise<string | null> {
-  if (!originalUrl || typeof window === 'undefined') return Promise.resolve(null);
+export async function requestLocalMediaBlobUrl(originalUrl: string): Promise<string | null> {
+  if (!originalUrl || typeof window === 'undefined') return null;
+
+  if (isPersistentMediaRef(originalUrl)) {
+    return await resolvePersistentMediaUrl(originalUrl);
+  }
+
   const existing = RESOLVED_REMOTE_BLOB_URLS.get(originalUrl);
-  if (existing) return Promise.resolve(existing);
+  if (existing) return existing;
 
   const ownFile = LOCAL_FILE_REGISTRY.get(originalUrl);
   if (ownFile) {
     const fresh = URL.createObjectURL(ownFile);
     RESOLVED_REMOTE_BLOB_URLS.set(originalUrl, fresh);
-    return Promise.resolve(fresh);
+    return fresh;
   }
 
-  return new Promise((resolve) => {
+  return await new Promise((resolve) => {
     if (typeof BroadcastChannel === 'undefined') {
       resolve(null);
       return;
@@ -218,22 +258,38 @@ export function createMediaEntryFromFile(
   subfolder: string
 ): LocalFolderMediaEntry {
   const mediaType = detectMediaKind(file.name, file.type) || 'video';
-  const ext = getFileExtension(file.name).toUpperCase() || (mediaType === 'audio' ? 'AUDIO' : 'VIDEO');
+  const ext =
+    getFileExtension(file.name).toUpperCase() ||
+    (mediaType === 'audio' ? 'AUDIO' : mediaType === 'image' ? 'IMG' : 'VIDEO');
+  const stableId = buildPersistentFolderMediaId(folderLabel, file);
+  const persistentRef = makePersistentMediaRef(stableId);
   const blobUrl = URL.createObjectURL(file);
+
+  // Immediately cache the playable ObjectURL under the permanent `idb://...` ref for zero-latency playback
+  cachePersistentMediaObjectUrl(persistentRef, blobUrl);
+  registerLocalMediaFile(persistentRef, file);
   registerLocalMediaFile(blobUrl, file);
+
   const cleanTitle = file.name.replace(/\.[^.]+$/, '') || file.name;
 
   return {
-    id: `folder-${folderId}-${file.name}-${file.size}-${file.lastModified}`,
+    id: stableId,
     title: cleanTitle,
-    category: mediaType === 'audio' ? 'Audio' : 'Videos',
+    category:
+      mediaType === 'audio' ? 'Audio' : mediaType === 'image' ? 'Images' : 'Videos',
     mediaType,
     filePath: `${subfolder}/${file.name}`,
-    url: blobUrl,
-    mimeType: file.type || (mediaType === 'audio' ? 'audio/mpeg' : 'video/mp4'),
+    url: persistentRef,
+    mimeType:
+      file.type ||
+      (mediaType === 'audio'
+        ? 'audio/mpeg'
+        : mediaType === 'image'
+        ? 'image/jpeg'
+        : 'video/mp4'),
     fileSize: file.size,
     durationSec: 0,
-    thumbnailUrl: '',
+    thumbnailUrl: mediaType === 'image' ? persistentRef : '',
     isFavorite: false,
     folder: subfolder,
     metadata: {},
@@ -247,14 +303,198 @@ export function createMediaEntryFromFile(
 }
 
 /**
+ * Streams each picked local folder File into IndexedDB sequentially (no base64, no RAM spike)
+ * so every video/audio/photo survives app close & reopen permanently without OS permission prompts.
+ */
+export async function persistLocalFolderEntriesToIdb(
+  entries: LocalFolderMediaEntry[]
+): Promise<{ savedCount: number; failedCount: number }> {
+  let savedCount = 0;
+  let failedCount = 0;
+
+  for (const entry of entries) {
+    if (!entry.file) continue;
+    const res = await savePersistentMediaBlob(entry.id, entry.file, entry.file.name, entry.mimeType);
+    if (res.persisted) savedCount += 1;
+    else failedCount += 1;
+  }
+
+  return { savedCount, failedCount };
+}
+
+// ==================== Persistent Folder Catalog (localStorage) ====================
+const PERSISTED_FOLDER_CATALOG_KEY = 'gendev_persisted_folder_media_v1';
+
+export interface PersistedFolderCatalog {
+  sources: FolderMediaSource[];
+  entries: Omit<LocalFolderMediaEntry, 'file'>[];
+  updatedAt: string;
+}
+
+export function savePersistedFolderCatalog(
+  sources: FolderMediaSource[],
+  entries: LocalFolderMediaEntry[]
+): void {
+  if (typeof window === 'undefined') return;
+  const serializableEntries: Omit<LocalFolderMediaEntry, 'file'>[] = entries.map((entry) => {
+    const { file: _omitFile, ...rest } = entry;
+    void _omitFile;
+    return rest;
+  });
+  const payload: PersistedFolderCatalog = {
+    sources,
+    entries: serializableEntries,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    window.localStorage.setItem(PERSISTED_FOLDER_CATALOG_KEY, JSON.stringify(payload));
+  } catch {
+    // Fallback without data-URL thumbnails if localStorage quota is tight
+    try {
+      const compactPayload: PersistedFolderCatalog = {
+        ...payload,
+        entries: serializableEntries.map((e) => ({
+          ...e,
+          thumbnailUrl: isPersistentMediaRef(e.thumbnailUrl) ? e.thumbnailUrl : '',
+        })),
+      };
+      window.localStorage.setItem(PERSISTED_FOLDER_CATALOG_KEY, JSON.stringify(compactPayload));
+    } catch {
+      // Ignore unrecoverable storage quota errors
+    }
+  }
+}
+
+export function loadPersistedFolderCatalog(): PersistedFolderCatalog {
+  if (typeof window === 'undefined') {
+    return { sources: [], entries: [], updatedAt: '' };
+  }
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_FOLDER_CATALOG_KEY);
+    if (!raw) return { sources: [], entries: [], updatedAt: '' };
+    const parsed = JSON.parse(raw) as Partial<PersistedFolderCatalog>;
+    return {
+      sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+      entries: Array.isArray(parsed.entries)
+        ? parsed.entries.filter((e) => e && typeof e.url === 'string' && e.url.length > 0)
+        : [],
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+    };
+  } catch {
+    return { sources: [], entries: [], updatedAt: '' };
+  }
+}
+
+export async function deletePersistedFolderEntryBlob(entry: Pick<LocalFolderMediaEntry, 'id' | 'url'>): Promise<void> {
+  if (isPersistentMediaRef(entry.url)) {
+    await deletePersistentMediaBlob(entry.url);
+  } else {
+    await deletePersistentMediaBlob(entry.id);
+  }
+}
+
+// ==================== Auto-Relink Dead `blob:` URLs in Saved Playlists ====================
+function normalizeMediaLookupKey(value?: string | null): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.[^.]+$/, '')
+    .replace(/\s+/g, ' ');
+}
+
+export function findMatchingPersistentMedia(
+  candidate: { sourceId?: string; title?: string; url?: string },
+  availableMedia: MediaItem[]
+): MediaItem | null {
+  if (!availableMedia || availableMedia.length === 0) return null;
+
+  // 1. Exact ID match
+  if (candidate.sourceId) {
+    const byId = availableMedia.find(
+      (m) => m.id === candidate.sourceId && m.url && !m.url.startsWith('blob:')
+    );
+    if (byId) return byId;
+  }
+
+  // 2. Normalized title / filename match
+  const targetTitle = normalizeMediaLookupKey(candidate.title);
+  if (targetTitle) {
+    const byTitle = availableMedia.find((m) => {
+      if (!m.url || m.url.startsWith('blob:')) return false;
+      const mTitle = normalizeMediaLookupKey(m.title);
+      const mFile = normalizeMediaLookupKey((m.filePath || '').split('/').pop());
+      return mTitle === targetTitle || (mFile && mFile === targetTitle);
+    });
+    if (byTitle) return byTitle;
+  }
+
+  return null;
+}
+
+/**
+ * Automatically heals any PlaylistItem whose media URL was previously saved as an ephemeral `blob:` URL
+ * (from before permanent `idb://` storage) by matching against currently persisted media/folder entries.
+ */
+export function relinkPlaylistMediaItems(
+  items: PlaylistItem[],
+  availableMedia: MediaItem[]
+): { items: PlaylistItem[]; relinkedCount: number } {
+  if (!items.length || !availableMedia.length) {
+    return { items, relinkedCount: 0 };
+  }
+
+  let relinkedCount = 0;
+  const nextItems: PlaylistItem[] = items.map((item): PlaylistItem => {
+    const rawBg = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+    const hasDeadBlob = rawBg.startsWith('blob:') || item.slides.some((s) => s.backgroundUrl?.startsWith('blob:'));
+    if (!hasDeadBlob) return item;
+
+    const matched = findMatchingPersistentMedia(
+      { sourceId: item.sourceId, title: item.title, url: rawBg },
+      availableMedia
+    );
+    if (!matched) return item;
+
+    relinkedCount += 1;
+    const isAudio = matched.mediaType === 'audio';
+    const isVideo = matched.mediaType === 'video';
+    const nextBgType: PlaylistItem['backgroundType'] = isAudio ? 'color' : isVideo ? 'video' : 'image';
+    const nextSlideBgType: PlaylistItem['backgroundType'] = isVideo ? 'video' : 'image';
+    return {
+      ...item,
+      sourceId: matched.id,
+      backgroundUrl: matched.url,
+      backgroundType: nextBgType,
+      operatorNotes: item.operatorNotes || (isAudio ? 'audio' : isVideo ? 'video' : 'image'),
+      slides: item.slides.map((sl) => ({
+        ...sl,
+        backgroundUrl: sl.backgroundUrl?.startsWith('blob:') || !isAudio ? matched.url : sl.backgroundUrl,
+        backgroundType: isAudio ? sl.backgroundType : nextSlideBgType,
+        isVisualSlide: !isAudio && !isVideo ? true : sl.isVisualSlide,
+      })),
+    };
+  });
+
+  return { items: nextItems, relinkedCount };
+}
+
+/**
  * Probes duration (and extracts a 16:9 thumbnail frame for video) safely without blocking UI.
  */
-export function probeLocalMediaMetadata(
+export async function probeLocalMediaMetadata(
   url: string,
-  mediaType: 'video' | 'audio'
+  mediaType: 'video' | 'audio' | 'image'
 ): Promise<{ durationSec: number; thumbnailUrl: string }> {
-  return new Promise((resolve) => {
-    if (typeof document === 'undefined' || !url) {
+  if (mediaType === 'image') {
+    return { durationSec: 0, thumbnailUrl: url };
+  }
+  const playableUrl = isPersistentMediaRef(url)
+    ? getCachedResolvedMediaUrl(url) || (await resolvePersistentMediaUrl(url)) || ''
+    : url;
+
+  return await new Promise((resolve) => {
+    if (typeof document === 'undefined' || !playableUrl) {
       resolve({ durationSec: 0, thumbnailUrl: '' });
       return;
     }
@@ -284,7 +524,7 @@ export function probeLocalMediaMetadata(
         window.clearTimeout(timer);
         finish(0, '');
       };
-      audio.src = url;
+      audio.src = playableUrl;
       return;
     }
 
@@ -331,7 +571,7 @@ export function probeLocalMediaMetadata(
       finish(knownDuration, '');
     };
 
-    video.src = url;
+    video.src = playableUrl;
   });
 }
 
