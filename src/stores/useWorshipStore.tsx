@@ -478,6 +478,8 @@ interface WorshipContextValue {
   resetBuiltInTheme: (themeId: string) => Promise<void>;
   applyThemeToAllSongs: (themeId: string) => Promise<void>;
   applyThemeToSong: (songId: string, themeId: string | null) => Promise<void>;
+  applyThemeToPlaylistItems: (itemIds: string[], themeId: string) => Promise<void>;
+  resetPlaylistItemThemeToDefault: (itemId: string) => Promise<void>;
   applyThemeToPlaylistItem: (
     it: PlaylistItem,
     theme: WorshipTheme,
@@ -938,6 +940,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         const bgType = effectiveTheme.backgroundType;
         const bgUrl = bgType === 'image' || bgType === 'video' ? effectiveTheme.backgroundUrl : undefined;
         const motion = bgType === 'motion' ? effectiveTheme.motionPreset || 'fire_rays' : undefined;
+        const motionConfig = bgType === 'motion' ? effectiveTheme.motionConfig : undefined;
+        const customPalette = bgType === 'motion' ? effectiveTheme.customMotionPalette : undefined;
         const bgColor = bgType === 'color' ? effectiveTheme.backgroundColor || '#090D1F' : undefined;
         const slides = it.rawLyrics?.trim()
           ? generateSlidesFromLyrics(it.rawLyrics, activeTyp.displayMode, activeTyp.longTextPolicy).map((sl) => ({
@@ -945,6 +949,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
               backgroundType: bgType,
               backgroundUrl: bgUrl,
               motionPreset: motion,
+              motionConfig,
+              customMotionPalette: customPalette,
               backgroundColor: bgColor,
             }))
           : it.slides;
@@ -954,6 +960,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           backgroundType: bgType,
           backgroundUrl: bgUrl,
           motionPreset: motion,
+          motionConfig,
+          customMotionPalette: customPalette,
           backgroundColor: bgColor,
           customTypography: mappedId ? effectiveTheme.typography : undefined,
           slides,
@@ -969,6 +977,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           backgroundType: it.backgroundType,
           backgroundUrl: it.backgroundUrl,
           motionPreset: it.motionPreset,
+          motionConfig: it.motionConfig,
+          customMotionPalette: it.customMotionPalette,
           backgroundColor: it.backgroundColor,
         })),
       };
@@ -2871,6 +2881,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         if (!prev.item || prev.item.type !== 'song') {
           return { ...prev, typography: nextTyp };
         }
+        // Keep Playlist-only custom themed items intact when changing the global Default Theme
+        if (prev.item.playlistThemeOverride) {
+          return prev;
+        }
         const updated = applyDefault(prev.item);
         return {
           ...prev,
@@ -2909,6 +2923,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
                   : undefined,
               motionPreset:
                 theme.backgroundType === 'motion' ? theme.motionPreset || 'fire_rays' : undefined,
+              motionConfig:
+                theme.backgroundType === 'motion' ? theme.motionConfig : undefined,
               customMotionPalette:
                 theme.backgroundType === 'motion' ? theme.customMotionPalette : undefined,
               backgroundColor:
@@ -2926,14 +2942,19 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       });
 
       if (playlist.length > 0) {
-        const nextPl = playlist.map((it) => (it.type === 'song' ? applyDefault(it) : it));
+        const nextPl = playlist.map((it) =>
+          it.type === 'song' && !it.playlistThemeOverride ? applyDefault(it) : it
+        );
         await setPlaylistAndSync(nextPl);
       }
 
       if (!liveStateRef.current.isLiveLocked) {
         if (safeLiveGuardActiveRef.current) {
           markSafeLivePendingChange(`Tema Default "${theme.name}"`);
-        } else if (liveStateRef.current.item?.type === 'song') {
+        } else if (
+          liveStateRef.current.item?.type === 'song' &&
+          !liveStateRef.current.item.playlistThemeOverride
+        ) {
           const updatedLive = applyDefault(liveStateRef.current.item);
           await updateLive({
             item: updatedLive,
@@ -2943,14 +2964,17 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             ),
             typography: nextTyp,
           });
-        } else {
+        } else if (!liveStateRef.current.item?.playlistThemeOverride) {
           await updateLive({ typography: nextTyp });
         }
       }
 
+      const preservedCount = playlist.filter((it) => it.playlistThemeOverride).length;
       notify(
         safeLiveGuardActiveRef.current
           ? `Tema "${theme.name}" diterapkan ke Preview & Jadwal (Mode Aman Ibadah: Live tidak terganggu).`
+          : preservedCount > 0
+          ? `Tema "${theme.name}" jadi Default Semua Lagu (${preservedCount} tema khusus Playlist tetap dipertahankan).`
           : `Tema "${theme.name}" diterapkan sebagai Default Semua Lagu.`
       );
     },
@@ -3045,6 +3069,138 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       settings,
       updateLive,
       updateSettings,
+    ]
+  );
+
+  // Apply a theme strictly to specific Playlist item(s) ONLY — never modifies global defaultThemeId or songThemeMap!
+  const applyThemeToPlaylistItems = useCallback(
+    async (itemIds: string[], themeId: string) => {
+      const idSet = new Set(itemIds.filter(Boolean));
+      if (idSet.size === 0) return;
+      const targetTheme = getThemeById(themes, themeId);
+      if (!targetTheme) return;
+
+      const effectiveTyp = normalizeStableTypography({
+        ...settingsRef.current.typography,
+        ...targetTheme.typography,
+      });
+
+      let appliedCount = 0;
+      let singleTitle = '';
+      const updatedMap = new Map<string, PlaylistItem>();
+      const nextPl = playlist.map((it) => {
+        if (!idSet.has(it.id)) return it;
+        appliedCount += 1;
+        singleTitle = it.title;
+        const styled: PlaylistItem = {
+          ...applyThemeToPlaylistItem(it, targetTheme, { inheritGlobalTypography: false }),
+          playlistThemeOverride: true,
+        };
+        updatedMap.set(it.id, styled);
+        return styled;
+      });
+
+      if (appliedCount === 0) return;
+      await setPlaylistAndSync(nextPl);
+
+      // Keep Preview synced immediately if one of the updated items is currently in Preview
+      setPreviewState((prev) => {
+        if (!prev.item || !updatedMap.has(prev.item.id)) return prev;
+        const updated = updatedMap.get(prev.item.id)!;
+        return {
+          ...prev,
+          item: updated,
+          slideIndex: Math.min(prev.slideIndex, Math.max(0, updated.slides.length - 1)),
+          typography: effectiveTyp,
+        };
+      });
+
+      // Keep Live synced if the updated item is currently Live (unless Live Lock or Safe Live Guard is active)
+      const currentLiveItem = liveStateRef.current.item;
+      if (!liveStateRef.current.isLiveLocked && currentLiveItem && updatedMap.has(currentLiveItem.id)) {
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange(`Tema Khusus Playlist "${targetTheme.name}"`);
+        } else {
+          const updatedLive = updatedMap.get(currentLiveItem.id)!;
+          await updateLive({
+            item: updatedLive,
+            slideIndex: Math.min(
+              liveStateRef.current.slideIndex,
+              Math.max(0, updatedLive.slides.length - 1)
+            ),
+            typography: effectiveTyp,
+          });
+        }
+      }
+
+      notify(
+        appliedCount === 1
+          ? `Tema "${targetTheme.name}" diterapkan khusus untuk "${singleTitle}" di Playlist (Tema Default tetap aman).`
+          : `Tema "${targetTheme.name}" diterapkan khusus ke ${appliedCount} item Playlist (Tema Default tetap aman).`
+      );
+    },
+    [
+      applyThemeToPlaylistItem,
+      markSafeLivePendingChange,
+      notify,
+      playlist,
+      setPlaylistAndSync,
+      themes,
+      updateLive,
+    ]
+  );
+
+  // Reset a single Playlist item's custom theme back to the global Default Theme
+  const resetPlaylistItemThemeToDefault = useCallback(
+    async (itemId: string) => {
+      const target = playlist.find((it) => it.id === itemId);
+      if (!target) return;
+      const currentSettings = settingsRef.current;
+      const defaultT = getThemeById(themes, currentSettings.defaultThemeId) || themes[0];
+      const defaultTyp = normalizeStableTypography(currentSettings.typography);
+
+      const restored: PlaylistItem = {
+        ...applyThemeToPlaylistItem(target, defaultT, { inheritGlobalTypography: true }),
+        playlistThemeOverride: false,
+      };
+      const nextPl = playlist.map((it) => (it.id === itemId ? restored : it));
+      await setPlaylistAndSync(nextPl);
+
+      setPreviewState((prev) => {
+        if (prev.item?.id !== itemId) return prev;
+        return {
+          ...prev,
+          item: restored,
+          slideIndex: Math.min(prev.slideIndex, Math.max(0, restored.slides.length - 1)),
+          typography: defaultTyp,
+        };
+      });
+
+      if (!liveStateRef.current.isLiveLocked && liveStateRef.current.item?.id === itemId) {
+        if (safeLiveGuardActiveRef.current) {
+          markSafeLivePendingChange(`Reset Tema Default "${target.title}"`);
+        } else {
+          await updateLive({
+            item: restored,
+            slideIndex: Math.min(
+              liveStateRef.current.slideIndex,
+              Math.max(0, restored.slides.length - 1)
+            ),
+            typography: defaultTyp,
+          });
+        }
+      }
+
+      notify(`"${target.title}" dikembalikan ke Tema Default (${defaultT.name}).`);
+    },
+    [
+      applyThemeToPlaylistItem,
+      markSafeLivePendingChange,
+      notify,
+      playlist,
+      setPlaylistAndSync,
+      themes,
+      updateLive,
     ]
   );
 
@@ -3755,6 +3911,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       resetBuiltInTheme,
       applyThemeToAllSongs,
       applyThemeToSong,
+      applyThemeToPlaylistItems,
+      resetPlaylistItemThemeToDefault,
       applyThemeToPlaylistItem,
       buildSongPlaylistItem,
       updateLogoConfig,
@@ -3840,6 +3998,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       resetBuiltInTheme,
       applyThemeToAllSongs,
       applyThemeToSong,
+      applyThemeToPlaylistItems,
+      resetPlaylistItemThemeToDefault,
       applyThemeToPlaylistItem,
       buildSongPlaylistItem,
       updateLogoConfig,

@@ -413,6 +413,7 @@ export interface PlaylistItem {
   customMotionPalette?: MotionPalette;
   backgroundColor?: string;
   themeId?: string;
+  playlistThemeOverride?: boolean;
   customTypography?: Partial<TypographyConfig>;
   operatorNotes?: string;
   cues?: SongCueMarkers | null;

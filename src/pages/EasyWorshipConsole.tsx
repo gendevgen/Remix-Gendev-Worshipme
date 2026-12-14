@@ -31,6 +31,7 @@ import {
   Languages,
   LayoutGrid,
   Layers,
+  ListChecks,
   ListPlus,
   Lock,
   Maximize2,
@@ -273,6 +274,9 @@ interface ThemeGalleryCardProps {
   lowSpecMode: boolean;
   onApply: (theme: WorshipTheme, target: 'preview' | 'live') => void;
   onSetDefault: (themeId: string) => void;
+  onPickPlaylist: (theme: WorshipTheme) => void;
+  onDragThemeStart: (themeId: string) => void;
+  onDragThemeEnd: () => void;
   onEdit: (theme: WorshipTheme) => void;
   onDuplicate: (theme: WorshipTheme) => void;
   onExport: (theme: WorshipTheme) => void;
@@ -288,6 +292,9 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
   lowSpecMode,
   onApply,
   onSetDefault,
+  onPickPlaylist,
+  onDragThemeStart,
+  onDragThemeEnd,
   onEdit,
   onDuplicate,
   onExport,
@@ -313,12 +320,29 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
 
   return (
     <div
+      draggable
+      data-theme-card-id={t.id}
+      onDragStart={(e) => {
+        e.stopPropagation();
+        try {
+          e.dataTransfer.setData('application/x-gendev-theme-id', t.id);
+          e.dataTransfer.setData('text/plain', t.id);
+          e.dataTransfer.effectAllowed = 'copy';
+        } catch {
+          // ignore synthetic DataTransfer restrictions
+        }
+        onDragThemeStart(t.id);
+      }}
+      onDragEnd={() => {
+        onDragThemeEnd();
+      }}
       onMouseEnter={() => {
         setIsHovered(true);
         setHoverNonce((n) => n + 1);
       }}
       onMouseLeave={() => setIsHovered(false)}
-      className={`gw-card-cv rounded-xl border overflow-hidden flex flex-col shrink-0 bg-[#140E2C]/95 transition-colors ${
+      title={`Seret kartu tema "${t.name}" ke item Playlist untuk tema khusus Playlist saja`}
+      className={`gw-card-cv rounded-xl border overflow-hidden flex flex-col shrink-0 bg-[#140E2C]/95 transition-colors cursor-grab active:cursor-grabbing ${
         isDefault
           ? 'border-violet-400/90 ring-1 ring-violet-400/50'
           : isPreviewActive
@@ -376,6 +400,10 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
 
         <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-black/80 border border-white/15 px-2 py-0.5 text-[9px] font-medium text-violet-100 pointer-events-none">
           {motionBadgeText} · {animMeta?.label || 'Motion Lyric'}
+        </span>
+
+        <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md bg-amber-500/85 px-1.5 py-0.5 text-[9px] font-semibold text-slate-950 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+          <GripVertical className="h-2.5 w-2.5" /> Seret
         </span>
 
         <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
@@ -471,6 +499,14 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
           </button>
           <button
             type="button"
+            onClick={() => onPickPlaylist(t)}
+            className="rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            title={`Pilih lagu/item di Playlist untuk memakai tema "${t.name}" (khusus Playlist, Default tetap aman)`}
+          >
+            <ListChecks className="h-2.5 w-2.5" /> Pilih Playlist
+          </button>
+          <button
+            type="button"
             onClick={() => onSetDefault(t.id)}
             className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
               isDefault
@@ -516,7 +552,11 @@ const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
   item: PlaylistItem;
   fallback: string;
 }) {
-  const rawCandidate = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+  const motionBaseUrl =
+    item.backgroundType === 'motion' && item.motionConfig?.baseMediaUrl
+      ? item.motionConfig.baseMediaUrl
+      : '';
+  const rawCandidate = item.backgroundUrl || motionBaseUrl || item.slides?.[0]?.backgroundUrl || '';
   const ytId = extractYouTubeVideoId(rawCandidate || item.sourceId || '');
   const ytThumb = ytId ? getYouTubeThumbnailUrl(ytId) : '';
   const isVideoFile =
@@ -524,9 +564,17 @@ const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
     (item.backgroundType === 'video' ||
       item.slides?.[0]?.backgroundType === 'video' ||
       item.operatorNotes === 'video' ||
+      (item.backgroundType === 'motion' && item.motionConfig?.baseMediaType === 'video') ||
       /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(rawCandidate));
   const resolved = useResolvedMediaUrl(
-    ytThumb ? undefined : item.backgroundType === 'image' || isVideoFile || item.slides?.[0]?.isVisualSlide ? rawCandidate : undefined
+    ytThumb
+      ? undefined
+      : item.backgroundType === 'image' ||
+        Boolean(motionBaseUrl) ||
+        isVideoFile ||
+        item.slides?.[0]?.isVisualSlide
+      ? rawCandidate
+      : undefined
   );
   const safeResolved = isPersistentMediaRef(rawCandidate) ? resolved : resolved || rawCandidate;
   if (ytThumb) {
@@ -575,6 +623,8 @@ export function EasyWorshipConsole() {
     deleteTheme,
     resetBuiltInTheme,
     applyThemeToAllSongs,
+    applyThemeToPlaylistItems,
+    resetPlaylistItemThemeToDefault,
     applyThemeToPlaylistItem,
     buildSongPlaylistItem,
     updateGlobalTypography,
@@ -753,6 +803,9 @@ export function EasyWorshipConsole() {
   // Media Library & Main UI YouTube Quick Search State (playback + controls live in Preview column)
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [mediaCat, setMediaCat] = useState<'Semua' | MediaCategory>('Semua');
+  const [selectedMediaFolderId, setSelectedMediaFolderId] = useState<string | null>(null);
+  const pendingAutoSelectFolderRef = useRef(false);
+  const prevFolderIdsRef = useRef<Set<string>>(new Set());
   const [mediaQuery, setMediaQuery] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [ytSearchInput, setYtSearchInput] = useState('');
@@ -897,6 +950,13 @@ export function EasyWorshipConsole() {
   const [dragOverRightWidget, setDragOverRightWidget] = useState<RightWidgetId | null>(null);
   const [draggingPlaylistIdx, setDraggingPlaylistIdx] = useState<number | null>(null);
   const [dragOverPlaylistIdx, setDragOverPlaylistIdx] = useState<number | null>(null);
+  const [draggingThemeId, setDraggingThemeId] = useState<string | null>(null);
+  const draggingThemeIdRef = useRef<string | null>(null);
+  const draggingThemeRafRef = useRef<number | null>(null);
+  const [dragOverThemePlaylistId, setDragOverThemePlaylistId] = useState<string | null>(null);
+  const [themePlaylistPickerTheme, setThemePlaylistPickerTheme] = useState<WorshipTheme | null>(null);
+  const [themePickerSelectedIds, setThemePickerSelectedIds] = useState<string[]>([]);
+  const [themePickerQuery, setThemePickerQuery] = useState('');
 
   useEffect(() => {
     try {
@@ -1174,8 +1234,44 @@ export function EasyWorshipConsole() {
     }
   }, [mediaCat, mediaQuery]);
 
+  useEffect(() => {
+    const prevIds = prevFolderIdsRef.current;
+    const currentIds = new Set(folderSources.map((f) => f.id));
+
+    if (selectedMediaFolderId && !currentIds.has(selectedMediaFolderId)) {
+      setSelectedMediaFolderId(null);
+    }
+
+    if (pendingAutoSelectFolderRef.current && folderSources.length > 0) {
+      const newlyAdded =
+        folderSources.find((f) => !prevIds.has(f.id)) ||
+        folderSources[folderSources.length - 1];
+      if (newlyAdded) {
+        setSelectedMediaFolderId(newlyAdded.id);
+      }
+      pendingAutoSelectFolderRef.current = false;
+    }
+
+    prevFolderIdsRef.current = currentIds;
+  }, [folderSources, selectedMediaFolderId]);
+
   const combinedMediaTabItems = useMemo(() => {
     const q = mediaQuery.trim().toLowerCase();
+    // Saat filter folder spesifik aktif, HANYA tampilkan isi dari folder tersebut
+    if (selectedMediaFolderId) {
+      const selectedSrc = folderSources.find((f) => f.id === selectedMediaFolderId);
+      return folderMediaEntries.filter((entry) => {
+        const matchesFolder =
+          entry.folderId === selectedMediaFolderId ||
+          Boolean(selectedSrc && entry.folderLabel === selectedSrc.name);
+        if (!matchesFolder) return false;
+        if (!q) return true;
+        return (
+          entry.title.toLowerCase().includes(q) ||
+          entry.folderLabel.toLowerCase().includes(q)
+        );
+      });
+    }
     const filteredFolder = folderMediaEntries.filter((entry) => {
       if (mediaCat === 'Videos' && entry.mediaType !== 'video') return false;
       if (mediaCat === 'Audio' && entry.mediaType !== 'audio') return false;
@@ -1195,7 +1291,7 @@ export function EasyWorshipConsole() {
     });
     const seenIds = new Set(filteredFolder.map((e) => e.id));
     return [...filteredFolder, ...mediaItems.filter((m) => !seenIds.has(m.id))];
-  }, [folderMediaEntries, mediaCat, mediaItems, mediaQuery]);
+  }, [folderMediaEntries, folderSources, mediaCat, mediaItems, mediaQuery, selectedMediaFolderId]);
 
   const lastSyncedLiveMediaKeyRef = useRef<string | null>(null);
   const lastNonMediaPreviewRef = useRef<{ item: PlaylistItem; slideIndex: number } | null>(null);
@@ -1960,6 +2056,89 @@ export function EasyWorshipConsole() {
     void themeCardHandlersRef.current.applyThemeToAllSongs(themeId);
   }, []);
 
+  const handleThemeDragStart = useCallback((themeId: string) => {
+    draggingThemeIdRef.current = themeId;
+    if (draggingThemeRafRef.current !== null) {
+      window.cancelAnimationFrame(draggingThemeRafRef.current);
+    }
+    draggingThemeRafRef.current = window.requestAnimationFrame(() => {
+      draggingThemeRafRef.current = null;
+      setDraggingThemeId(themeId);
+      setDragOverThemePlaylistId(null);
+    });
+  }, []);
+
+  const handleThemeDragEnd = useCallback(() => {
+    draggingThemeIdRef.current = null;
+    if (draggingThemeRafRef.current !== null) {
+      window.cancelAnimationFrame(draggingThemeRafRef.current);
+      draggingThemeRafRef.current = null;
+    }
+    setDraggingThemeId(null);
+    setDragOverThemePlaylistId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (draggingThemeRafRef.current !== null) {
+        window.cancelAnimationFrame(draggingThemeRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleOpenThemePlaylistPicker = useCallback(
+    (t: WorshipTheme) => {
+      setThemePlaylistPickerTheme(t);
+      setThemePickerQuery('');
+      const alreadyAssigned = playlist
+        .filter((it) => it.playlistThemeOverride && it.themeId === t.id)
+        .map((it) => it.id);
+      if (alreadyAssigned.length > 0) {
+        setThemePickerSelectedIds(alreadyAssigned);
+      } else if (previewState.item && playlist.some((it) => it.id === previewState.item?.id)) {
+        setThemePickerSelectedIds([previewState.item.id]);
+      } else {
+        setThemePickerSelectedIds([]);
+      }
+    },
+    [playlist, previewState.item]
+  );
+
+  const handleDropThemeOnPlaylistItem = useCallback(
+    async (itemId: string, droppedThemeId: string) => {
+      draggingThemeIdRef.current = null;
+      if (draggingThemeRafRef.current !== null) {
+        window.cancelAnimationFrame(draggingThemeRafRef.current);
+        draggingThemeRafRef.current = null;
+      }
+      setDraggingThemeId(null);
+      setDragOverThemePlaylistId(null);
+      if (!droppedThemeId) return;
+      await applyThemeToPlaylistItems([itemId], droppedThemeId);
+      setPreviewAnimNonce((n) => n + 1);
+      if (!safeLiveGuardActive) {
+        setLiveAnimNonce((n) => n + 1);
+      }
+    },
+    [applyThemeToPlaylistItems, safeLiveGuardActive]
+  );
+
+  const handleConfirmThemePlaylistPicker = useCallback(async () => {
+    if (!themePlaylistPickerTheme || themePickerSelectedIds.length === 0) return;
+    await applyThemeToPlaylistItems(themePickerSelectedIds, themePlaylistPickerTheme.id);
+    setPreviewAnimNonce((n) => n + 1);
+    if (!safeLiveGuardActive) {
+      setLiveAnimNonce((n) => n + 1);
+    }
+    setThemePlaylistPickerTheme(null);
+    setThemePickerSelectedIds([]);
+  }, [
+    applyThemeToPlaylistItems,
+    safeLiveGuardActive,
+    themePickerSelectedIds,
+    themePlaylistPickerTheme,
+  ]);
+
   const handleThemeCardEdit = useCallback((t: WorshipTheme) => {
     setEditingTheme(t);
     setThemeEditorOpen(true);
@@ -2681,10 +2860,11 @@ export function EasyWorshipConsole() {
 
   // --- Media Upload (persists images, videos & audio across restarts in IndexedDB / SQLite uploads) ---
   const handlePickMediaFolderClick = async () => {
+    pendingAutoSelectFolderRef.current = true;
     const status = await selectMediaFolder();
-    if (status === 'unsupported') {
-      folderFallbackInputRef.current?.click();
-    } else if (status === 'error') {
+    if (status === 'cancelled') {
+      pendingAutoSelectFolderRef.current = false;
+    } else if (status === 'unsupported' || status === 'error') {
       folderFallbackInputRef.current?.click();
     }
   };
@@ -3657,14 +3837,18 @@ export function EasyWorshipConsole() {
               const isPreview = previewState.item?.id === item.id;
               const isLive = liveState.item?.id === item.id;
               const isItemDragTarget = dragOverPlaylistIdx === idx && draggingPlaylistIdx !== idx;
-              const thumbUrl =
-                item.backgroundType === 'image' && item.backgroundUrl
-                  ? item.backgroundUrl
-                  : '/src/assets/images/bg_worship_light_rays_1795844114752.jpg';
+              const isThemeDropTarget =
+                Boolean(draggingThemeId || draggingThemeIdRef.current) &&
+                dragOverThemePlaylistId === item.id;
+              const customThemeObj =
+                item.playlistThemeOverride && item.themeId
+                  ? themes.find((th) => th.id === item.themeId)
+                  : undefined;
 
               return (
                 <div
                   key={item.id}
+                  data-playlist-item-id={item.id}
                   draggable
                   onDragStart={(e) => {
                     e.stopPropagation();
@@ -3672,16 +3856,42 @@ export function EasyWorshipConsole() {
                     e.dataTransfer.effectAllowed = 'move';
                   }}
                   onDragOver={(e) => {
+                    const isThemeDrag =
+                      Boolean(draggingThemeIdRef.current) ||
+                      Boolean(draggingThemeId) ||
+                      Array.from(e.dataTransfer.types || []).includes('application/x-gendev-theme-id');
+                    if (isThemeDrag && draggingPlaylistIdx === null) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dragOverThemePlaylistId !== item.id) {
+                        setDragOverThemePlaylistId(item.id);
+                      }
+                      return;
+                    }
                     if (draggingPlaylistIdx !== null && draggingPlaylistIdx !== idx) {
                       e.preventDefault();
                       e.stopPropagation();
                       setDragOverPlaylistIdx(idx);
                     }
                   }}
-                  onDragLeave={() => {
+                  onDragLeave={(e) => {
+                    const related = e.relatedTarget as Node | null;
+                    if (related && e.currentTarget.contains(related)) return;
+                    if (dragOverThemePlaylistId === item.id) setDragOverThemePlaylistId(null);
                     if (dragOverPlaylistIdx === idx) setDragOverPlaylistIdx(null);
                   }}
                   onDrop={(e) => {
+                    const droppedThemeId =
+                      e.dataTransfer.getData('application/x-gendev-theme-id') ||
+                      draggingThemeIdRef.current ||
+                      draggingThemeId;
+                    if (droppedThemeId && draggingPlaylistIdx === null) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void handleDropThemeOnPlaylistItem(item.id, droppedThemeId);
+                      return;
+                    }
                     if (draggingPlaylistIdx !== null) {
                       e.preventDefault();
                       e.stopPropagation();
@@ -3694,8 +3904,12 @@ export function EasyWorshipConsole() {
                   }}
                   onClick={() => sendPlaylistItemToPreview(item, 0)}
                   className={`group rounded-2xl p-2 cursor-pointer transition-all border flex items-center gap-2.5 ${
-                    isItemDragTarget
+                    isThemeDropTarget
+                      ? 'border-amber-300 ring-2 ring-amber-400/80 bg-amber-500/20 shadow-[0_0_24px_rgba(245,158,11,0.38)]'
+                      : isItemDragTarget
                       ? 'border-violet-300 ring-2 ring-violet-400/70 bg-violet-600/25'
+                      : draggingThemeId
+                      ? 'bg-[#171036]/80 border-dashed border-amber-400/35 hover:border-amber-300'
                       : isLive
                       ? 'bg-gradient-to-r from-violet-600/35 via-indigo-600/25 to-emerald-600/20 border-violet-400/65 shadow-[0_0_22px_rgba(139,92,246,0.3)]'
                       : isPreview
@@ -3729,6 +3943,35 @@ export function EasyWorshipConsole() {
                       {getScheduleKindBadge(item.type)} • {item.slides.length} slide
                       {isLive ? ' • Live' : isPreview ? ' • Preview' : ''}
                     </p>
+                    {isThemeDropTarget ? (
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-500/30 border border-amber-300/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100">
+                        <Palette className="h-2.5 w-2.5" /> Lepas untuk terapkan tema di sini
+                      </span>
+                    ) : (
+                      item.playlistThemeOverride && (
+                        <div className="mt-1 flex items-center gap-1 min-w-0">
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-400/35 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200 truncate max-w-[140px]"
+                            title={`Tema khusus Playlist: ${customThemeObj?.name || 'Kustom'}`}
+                          >
+                            <Palette className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                            <span className="truncate">{customThemeObj?.name || 'Tema Khusus'}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void resetPlaylistItemThemeToDefault(item.id);
+                            }}
+                            title="Kembalikan item ini ke Tema Default"
+                            aria-label={`Kembalikan ${item.title} ke Tema Default`}
+                            className="p-0.5 rounded text-amber-200/75 hover:text-white hover:bg-amber-500/30 shrink-0"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      )
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -7113,7 +7356,10 @@ export function EasyWorshipConsole() {
                     onChange={(e) => {
                       const files = e.target.files;
                       if (files && files.length > 0) {
+                        pendingAutoSelectFolderRef.current = true;
                         void importFolderFileList(files);
+                      } else {
+                        pendingAutoSelectFolderRef.current = false;
                       }
                       e.currentTarget.value = '';
                     }}
@@ -7244,6 +7490,9 @@ export function EasyWorshipConsole() {
                               lowSpecMode={Boolean(settings.general?.lowSpecMode)}
                               onApply={handleThemeCardApply}
                               onSetDefault={handleThemeCardSetDefault}
+                              onPickPlaylist={handleOpenThemePlaylistPicker}
+                              onDragThemeStart={handleThemeDragStart}
+                              onDragThemeEnd={handleThemeDragEnd}
                               onEdit={handleThemeCardEdit}
                               onDuplicate={handleThemeCardDuplicate}
                               onExport={handleThemeCardExport}
@@ -7259,60 +7508,143 @@ export function EasyWorshipConsole() {
               </div>
             ) : (
               <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {MEDIA_CATEGORIES.map((cat) => (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {MEDIA_CATEGORIES.map((cat) => {
+                    const isActiveCat = !selectedMediaFolderId && mediaCat === cat;
+                    return (
                       <button
                         key={cat}
                         type="button"
-                        onClick={() => setMediaCat(cat)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors ${
-                          mediaCat === cat
-                            ? 'bg-violet-600 text-white'
+                        onClick={() => {
+                          setSelectedMediaFolderId(null);
+                          setMediaCat(cat);
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          isActiveCat
+                            ? 'bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.45)]'
                             : 'bg-[#171134] text-violet-200/80 hover:text-white'
                         }`}
                       >
                         {cat}
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
+
                   {folderSources.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {folderSources.map((src) => (
-                        <span
-                          key={src.id}
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 text-[10px] text-emerald-100"
-                        >
-                          <FolderOpen className="h-3 w-3 text-emerald-300 shrink-0" />
-                          <span className="max-w-[140px] truncate font-medium">{src.name}</span>
-                          <span className="text-emerald-200/75 tabular-nums">({src.count})</span>
-                          {src.permissionState === 'prompt' && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-px bg-violet-400/25 mx-0.5 shrink-0"
+                      />
+                      {folderSources.map((src) => {
+                        const isSelectedFolder = selectedMediaFolderId === src.id;
+                        const folderItemCount = folderMediaEntries.filter(
+                          (e) => e.folderId === src.id || e.folderLabel === src.name
+                        ).length;
+                        const displayCount = folderItemCount > 0 ? folderItemCount : src.count;
+                        return (
+                          <div
+                            key={src.id}
+                            data-folder-filter-id={src.id}
+                            className={`inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 rounded-full border text-[11px] transition-all ${
+                              isSelectedFolder
+                                ? 'bg-emerald-600 border-emerald-300/80 text-white shadow-[0_0_14px_rgba(16,185,129,0.45)]'
+                                : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 hover:border-emerald-300/60'
+                            }`}
+                          >
                             <button
                               type="button"
-                              onClick={() => void grantFolderPermission(src.id)}
-                              className="px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 hover:bg-amber-500/40 font-semibold"
-                              title="Berikan izin baca ulang folder"
+                              aria-pressed={isSelectedFolder}
+                              onClick={() =>
+                                setSelectedMediaFolderId((prev) =>
+                                  prev === src.id ? null : src.id
+                                )
+                              }
+                              title={
+                                isSelectedFolder
+                                  ? `Filter folder "${src.name}" aktif — klik lagi untuk tampilkan semua media`
+                                  : `Klik untuk menampilkan hanya isi folder "${src.name}"`
+                              }
+                              className="inline-flex items-center gap-1.5 py-0.5 cursor-pointer font-medium"
                             >
-                              Pulihkan
+                              <FolderOpen
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  isSelectedFolder ? 'text-white' : 'text-emerald-300'
+                                }`}
+                              />
+                              <span className="max-w-[160px] truncate">{src.name}</span>
+                              <span
+                                className={`tabular-nums text-[10px] ${
+                                  isSelectedFolder ? 'text-emerald-100' : 'text-emerald-200/75'
+                                }`}
+                              >
+                                ({displayCount})
+                              </span>
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void removeFolderSource(src.id)}
-                            className="text-emerald-200/70 hover:text-rose-300"
-                            title={`Hapus folder "${src.name}"`}
-                            aria-label={`Hapus folder ${src.name}`}
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
+                            {src.permissionState === 'prompt' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void grantFolderPermission(src.id);
+                                }}
+                                className="px-1.5 py-0.5 rounded-full bg-amber-500/25 text-amber-100 hover:bg-amber-500/45 text-[10px] font-semibold cursor-pointer"
+                                title="Berikan izin baca ulang folder"
+                              >
+                                Pulihkan
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (selectedMediaFolderId === src.id) {
+                                  setSelectedMediaFolderId(null);
+                                }
+                                void removeFolderSource(src.id);
+                              }}
+                              className={`p-0.5 rounded-full transition-colors cursor-pointer ${
+                                isSelectedFolder
+                                  ? 'text-emerald-100/80 hover:text-white hover:bg-black/20'
+                                  : 'text-emerald-200/70 hover:text-rose-300 hover:bg-black/20'
+                              }`}
+                              title={`Hapus folder "${src.name}"`}
+                              aria-label={`Hapus folder ${src.name}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </>
                   )}
                 </div>
 
                 {/* Scrollable Wrapper + Uncompressed Media Grid Cards */}
                 <div className="flex-1 min-h-[180px] md:min-h-0 overflow-y-auto pr-1">
+                  {combinedMediaTabItems.length === 0 ? (
+                    <div className="rounded-xl border border-violet-400/20 bg-[#140E2C]/65 py-10 px-4 text-center space-y-2.5">
+                      <p className="text-xs text-violet-200/80">
+                        {selectedMediaFolderId
+                          ? `Tidak ada media yang cocok di folder "${
+                              folderSources.find((f) => f.id === selectedMediaFolderId)?.name || 'terpilih'
+                            }".`
+                          : 'Tidak ada media yang cocok dengan filter ini.'}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSelectedMediaFolderId(null);
+                          setMediaCat('Semua');
+                          setMediaQuery('');
+                        }}
+                      >
+                        Tampilkan Semua Media
+                      </Button>
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 pb-2 items-start">
                     {combinedMediaTabItems.map((m) => {
                       const isFolderEntry = m.id.startsWith('folder-');
@@ -7456,6 +7788,7 @@ export function EasyWorshipConsole() {
                       );
                     })}
                   </div>
+                  )}
                 </div>
               </div>
             )}
@@ -8448,6 +8781,298 @@ export function EasyWorshipConsole() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Pilih Item Playlist untuk Menerapkan Tema Khusus Playlist (Tema Default Tetap Aman) */}
+      <Dialog
+        open={Boolean(themePlaylistPickerTheme)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setThemePlaylistPickerTheme(null);
+            setThemePickerSelectedIds([]);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <ListChecks className="h-4 w-4 text-amber-300" />
+              Pilih Lagu / Item Playlist untuk Tema Ini
+            </DialogTitle>
+          </DialogHeader>
+
+          {themePlaylistPickerTheme && (
+            <div className="space-y-3">
+              {/* Theme summary preview */}
+              <div className="rounded-xl border border-violet-400/25 bg-[#120C28] p-2.5 flex items-center gap-3">
+                <div className="w-28 aspect-video rounded-lg overflow-hidden border border-violet-300/30 bg-black shrink-0 pointer-events-none">
+                  <SlideCanvas
+                    slide={THEME_PREVIEW_SLIDE}
+                    fallbackBackgroundType={themePlaylistPickerTheme.backgroundType}
+                    fallbackBackgroundUrl={themePlaylistPickerTheme.backgroundUrl}
+                    fallbackMotionPreset={themePlaylistPickerTheme.motionPreset}
+                    fallbackMotionConfig={themePlaylistPickerTheme.motionConfig}
+                    fallbackCustomMotionPalette={themePlaylistPickerTheme.customMotionPalette}
+                    fallbackBackgroundColor={themePlaylistPickerTheme.backgroundColor}
+                    typography={themePlaylistPickerTheme.typography}
+                    animateBackdrop={false}
+                    thumbnailMode={true}
+                    scale={0.09}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-white truncate">
+                    {themePlaylistPickerTheme.name}
+                  </p>
+                  <p className="text-[11px] text-violet-200/75 truncate mt-0.5">
+                    {themePlaylistPickerTheme.typography.fontFamily} ·{' '}
+                    {themePlaylistPickerTheme.typography.manualFontSize ||
+                      themePlaylistPickerTheme.typography.maxFontSize}
+                    px
+                  </p>
+                  <p className="text-[10.5px] text-amber-200/90 mt-1">
+                    Khusus untuk item Playlist yang dipilih saja — Tema Default semua lagu ({defaultTheme?.name}) tidak berubah.
+                  </p>
+                </div>
+              </div>
+
+              {playlist.length === 0 ? (
+                <div className="rounded-xl border border-violet-400/20 bg-[#140E2C]/70 py-8 px-4 text-center space-y-2">
+                  <p className="text-xs text-violet-200/80">
+                    Susunan Playlist masih kosong. Tambahkan lagu atau slide ke Playlist terlebih dahulu.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <Search className="h-3.5 w-3.5 text-violet-300/65 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Input
+                        value={themePickerQuery}
+                        onChange={(e) => setThemePickerQuery(e.target.value)}
+                        placeholder="Cari lagu / item di Playlist..."
+                        className="h-8 pl-8 text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setThemePickerSelectedIds(
+                            playlist.filter((it) => it.type === 'song').map((it) => it.id)
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg border border-violet-400/30 bg-[#171134] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35"
+                      >
+                        Semua Lagu
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setThemePickerSelectedIds(playlist.map((it) => it.id))}
+                        className="px-2 py-1 rounded-lg border border-violet-400/30 bg-[#171134] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35"
+                      >
+                        Semua ({playlist.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setThemePickerSelectedIds([])}
+                        className="px-2 py-1 rounded-lg border border-violet-400/20 bg-[#140E2C] text-[10.5px] font-medium text-violet-300 hover:text-white"
+                      >
+                        Bersihkan
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="max-h-[290px] overflow-y-auto space-y-1.5 pr-1">
+                    {playlist
+                      .map((it, i) => ({ it, i }))
+                      .filter(({ it }) => {
+                        const q = themePickerQuery.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          it.title.toLowerCase().includes(q) ||
+                          (it.subtitle || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map(({ it, i }) => {
+                        const checked = themePickerSelectedIds.includes(it.id);
+                        const existingCustomTheme =
+                          it.playlistThemeOverride && it.themeId
+                            ? themes.find((th) => th.id === it.themeId)
+                            : undefined;
+
+                        return (
+                          <label
+                            key={it.id}
+                            className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 cursor-pointer transition-colors ${
+                              checked
+                                ? 'border-amber-400/70 bg-amber-500/15'
+                                : 'border-violet-400/20 bg-[#140E2C]/75 hover:border-violet-400/45'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setThemePickerSelectedIds((prev) =>
+                                  prev.includes(it.id)
+                                    ? prev.filter((id) => id !== it.id)
+                                    : [...prev, it.id]
+                                )
+                              }
+                              className="h-4 w-4 rounded border-violet-400 accent-amber-500 shrink-0"
+                            />
+                            <span className="h-5 w-5 rounded-full bg-[#211847] border border-violet-400/25 text-[10px] font-mono font-bold text-violet-200 inline-flex items-center justify-center shrink-0">
+                              {i + 1}
+                            </span>
+                            <div className="h-8 w-12 rounded-md overflow-hidden border border-violet-300/20 bg-black shrink-0">
+                              <PlaylistThumbImg
+                                item={it}
+                                fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold text-white truncate">{it.title}</p>
+                              <p className="text-[10.5px] text-violet-200/70 truncate">
+                                {getScheduleKindBadge(it.type)} • {it.slides.length} slide
+                                {existingCustomTheme
+                                  ? ` • Tema saat ini: ${existingCustomTheme.name}`
+                                  : ' • Tema Default'}
+                              </p>
+                            </div>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-violet-400/15">
+                <span className="text-[11px] text-violet-200/75">
+                  {themePickerSelectedIds.length} item Playlist dipilih
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setThemePlaylistPickerTheme(null);
+                      setThemePickerSelectedIds([]);
+                    }}
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="live"
+                    disabled={themePickerSelectedIds.length === 0}
+                    onClick={() => void handleConfirmThemePlaylistPicker()}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Terapkan ke {themePickerSelectedIds.length} Item Playlist
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Floating Playlist Drop Dock saat menyeret kartu Tema dari tab Media & Tema */}
+      {draggingThemeId && (
+        <div
+          data-floating-theme-drop-dock="true"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-[70] w-[min(94vw,1120px)] rounded-2xl border border-amber-400/70 bg-[#120B2B]/95 backdrop-blur-xl shadow-[0_18px_50px_rgba(0,0,0,0.72)] p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Palette className="h-4 w-4 text-amber-300 shrink-0" />
+              <p className="text-xs font-semibold text-amber-100 truncate">
+                Lepas tema{' '}
+                <span className="text-white underline decoration-amber-400/70 underline-offset-2">
+                  {themes.find((th) => th.id === draggingThemeId)?.name || 'Terpilih'}
+                </span>{' '}
+                ke item Playlist di bawah (Tema Default tetap aman)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleThemeDragEnd}
+              className="p-1 rounded-full text-amber-200/80 hover:text-white hover:bg-amber-500/20 shrink-0"
+              aria-label="Tutup bilah lepas tema"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {playlist.length === 0 ? (
+            <p className="text-[11px] text-violet-200/80">
+              Susunan Playlist masih kosong. Tambahkan lagu/slide ke Playlist terlebih dahulu.
+            </p>
+          ) : (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {playlist.map((item, idx) => {
+                const isOver = dragOverThemePlaylistId === item.id;
+                const customThemeObj =
+                  item.playlistThemeOverride && item.themeId
+                    ? themes.find((th) => th.id === item.themeId)
+                    : undefined;
+                return (
+                  <div
+                    key={item.id}
+                    data-floating-drop-item-id={item.id}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dragOverThemePlaylistId !== item.id) {
+                        setDragOverThemePlaylistId(item.id);
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      const related = e.relatedTarget as Node | null;
+                      if (related && e.currentTarget.contains(related)) return;
+                      if (dragOverThemePlaylistId === item.id) {
+                        setDragOverThemePlaylistId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const droppedThemeId =
+                        e.dataTransfer.getData('application/x-gendev-theme-id') ||
+                        draggingThemeIdRef.current ||
+                        draggingThemeId;
+                      if (droppedThemeId) {
+                        void handleDropThemeOnPlaylistItem(item.id, droppedThemeId);
+                      }
+                    }}
+                    className={`shrink-0 max-w-[220px] rounded-xl border px-3 py-2 transition-all flex items-center gap-2 select-none ${
+                      isOver
+                        ? 'border-amber-300 bg-amber-500/35 text-white ring-2 ring-amber-400/85 scale-[1.03] shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+                        : 'border-dashed border-amber-400/45 bg-[#1B123C]/90 text-violet-100 hover:border-amber-300'
+                    }`}
+                  >
+                    <span className="h-5 w-5 rounded-full bg-amber-500/25 border border-amber-300/50 text-[10px] font-bold font-mono text-amber-100 inline-flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold truncate">{item.title}</p>
+                      <p className="text-[9.5px] text-amber-200/80 truncate">
+                        {isOver
+                          ? 'Lepas di sini!'
+                          : customThemeObj
+                          ? `🎨 ${customThemeObj.name}`
+                          : 'Tema Default'}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
