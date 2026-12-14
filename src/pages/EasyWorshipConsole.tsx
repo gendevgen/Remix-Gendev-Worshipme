@@ -202,17 +202,30 @@ import type {
 
 type ResourceTab = 'songs' | 'bible' | 'media' | 'stage_lan';
 
-function ResolvedMediaThumb({ item }: { item: MediaItem }) {
-  const resolvedUrl = useResolvedMediaUrl(item.url);
+const ResolvedMediaThumb = React.memo(function ResolvedMediaThumb({ item }: { item: MediaItem }) {
+  // For videos, NEVER read multi-hundred-MB video blobs from IndexedDB or mount live <video> decoders
+  // just to show a card thumbnail — only resolve lightweight image URLs or static JPEG thumbnails!
+  const shouldResolveMainUrl = item.mediaType === 'image';
+  const resolvedUrl = useResolvedMediaUrl(shouldResolveMainUrl ? item.url : undefined);
   const resolvedThumb = useResolvedMediaUrl(item.thumbnailUrl);
-  const safeUrl = isPersistentMediaRef(item.url) ? resolvedUrl : resolvedUrl || item.url;
+  const safeUrl = shouldResolveMainUrl
+    ? isPersistentMediaRef(item.url)
+      ? resolvedUrl
+      : resolvedUrl || item.url
+    : undefined;
   const safeThumb = isPersistentMediaRef(item.thumbnailUrl)
     ? resolvedThumb
     : resolvedThumb || item.thumbnailUrl;
 
   if (item.mediaType === 'image') {
     return safeUrl ? (
-      <img src={safeUrl} alt={item.title} className="w-full h-full object-cover" />
+      <img
+        src={safeUrl}
+        alt={item.title}
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover"
+      />
     ) : (
       <div className="w-full h-full flex items-center justify-center bg-slate-950 text-violet-300/60 text-[10px]">
         Memuat foto...
@@ -220,15 +233,21 @@ function ResolvedMediaThumb({ item }: { item: MediaItem }) {
     );
   }
   if (item.mediaType === 'video') {
-    if (safeThumb && safeThumb !== safeUrl) {
-      return <img src={safeThumb} alt={item.title} className="w-full h-full object-cover" />;
+    if (safeThumb && safeThumb !== item.url) {
+      return (
+        <img
+          src={safeThumb}
+          alt={item.title}
+          loading="lazy"
+          decoding="async"
+          className="w-full h-full object-cover"
+        />
+      );
     }
-    return safeUrl ? (
-      <video src={safeUrl} muted preload="metadata" className="w-full h-full object-cover" />
-    ) : (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0F0A24] to-[#1D1342] text-violet-300/80 gap-1">
-        <Film className="h-5 w-5" />
-        <span className="text-[10px] font-medium">VIDEO</span>
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0F0A24] via-[#171038] to-[#1D1342] text-violet-200/85 gap-1">
+        <Film className="h-5 w-5 text-violet-300" />
+        <span className="text-[10px] font-semibold tracking-wide">VIDEO</span>
       </div>
     );
   }
@@ -238,7 +257,42 @@ function ResolvedMediaThumb({ item }: { item: MediaItem }) {
       <span className="text-[10px] font-semibold">AUDIO TRACK</span>
     </div>
   );
-}
+});
+
+const LiveMediaClockLabel = React.memo(function LiveMediaClockLabel({
+  activeMediaKey,
+}: {
+  activeMediaKey: string;
+}) {
+  const [clock, setClock] = useState<{ sec: number; dur: number } | null>(null);
+
+  useEffect(() => {
+    if (!activeMediaKey) {
+      setClock(null);
+      return;
+    }
+    return subscribeMediaSyncMessages((msg) => {
+      if (msg.mediaKey !== activeMediaKey) return;
+      if (msg.type === 'sync' || msg.type === 'live_time_report') {
+        const nextSec = Math.max(0, Math.floor(msg.currentTime || 0));
+        const nextDur = msg.duration && msg.duration > 0 ? Math.floor(msg.duration) : 0;
+        setClock((prev) => {
+          const resolvedDur = nextDur > 0 ? nextDur : prev?.dur ?? 0;
+          if (prev && prev.sec === nextSec && prev.dur === resolvedDur) return prev;
+          return { sec: nextSec, dur: resolvedDur };
+        });
+      }
+    });
+  }, [activeMediaKey]);
+
+  if (!clock) return <>Sinkron dengan Preview</>;
+  return (
+    <>
+      Durasi Sinkron {formatDuration(clock.sec)}
+      {clock.dur > 0 ? ` / ${formatDuration(clock.dur)}` : ''}
+    </>
+  );
+});
 
 const WORSHIP_FONTS = WORSHIP_FONT_OPTIONS;
 
@@ -566,24 +620,48 @@ const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
       item.operatorNotes === 'video' ||
       (item.backgroundType === 'motion' && item.motionConfig?.baseMediaType === 'video') ||
       /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(rawCandidate));
-  const resolved = useResolvedMediaUrl(
-    ytThumb
-      ? undefined
-      : item.backgroundType === 'image' ||
-        Boolean(motionBaseUrl) ||
-        isVideoFile ||
-        item.slides?.[0]?.isVisualSlide
-      ? rawCandidate
-      : undefined
-  );
-  const safeResolved = isPersistentMediaRef(rawCandidate) ? resolved : resolved || rawCandidate;
+  const isAudioFile = !ytId && !isVideoFile && item.operatorNotes === 'audio';
+  // Never resolve multi-hundred-MB video blobs from IndexedDB or mount live <video> decoders
+  // for tiny 56x40px playlist thumbnails — only resolve image thumbnails!
+  const shouldResolveImg =
+    !ytThumb &&
+    !isVideoFile &&
+    !isAudioFile &&
+    (item.backgroundType === 'image' ||
+      Boolean(motionBaseUrl) ||
+      Boolean(item.slides?.[0]?.isVisualSlide));
+  const resolved = useResolvedMediaUrl(shouldResolveImg ? rawCandidate : undefined);
+  const safeResolved = shouldResolveImg
+    ? isPersistentMediaRef(rawCandidate)
+      ? resolved
+      : resolved || rawCandidate
+    : undefined;
   if (ytThumb) {
-    return <img src={ytThumb} alt="" className="w-full h-full object-cover" />;
+    return <img src={ytThumb} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />;
   }
-  if (isVideoFile && safeResolved) {
-    return <video src={safeResolved} muted preload="metadata" className="w-full h-full object-cover" />;
+  if (isVideoFile) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#140D32] to-[#261854] text-violet-300">
+        <Film className="h-4 w-4" />
+      </div>
+    );
   }
-  return <img src={safeResolved || fallback} alt="" className="w-full h-full object-cover" />;
+  if (isAudioFile) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#0D0A26] to-sky-950/80 text-sky-300">
+        <Music2 className="h-4 w-4" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={safeResolved || fallback}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      className="w-full h-full object-cover"
+    />
+  );
 });
 
 export function EasyWorshipConsole() {
@@ -682,7 +760,8 @@ export function EasyWorshipConsole() {
     height: settings.display.outputPosition?.height ?? 1080,
   });
   const [projectorWindowActive, setProjectorWindowActive] = useState(false);
-  const [liveMediaClock, setLiveMediaClock] = useState<{ currentTime: number; duration: number } | null>(null);
+  const [songVisibleCount, setSongVisibleCount] = useState(80);
+  const [themeVisibleCount, setThemeVisibleCount] = useState(20);
 
   // Instant Font Toolbar Sync-to-Live Toggle + AI Auto-Style
   const [syncFontToLive, setSyncFontToLive] = useState(true);
@@ -3521,21 +3600,15 @@ export function EasyWorshipConsole() {
     return '';
   }, [liveState.activeMediaType, liveState.activeMediaUrl, liveState.youtubeVideoId]);
 
+  const selectedSongIdSet = useMemo(() => new Set(selectedSongIds), [selectedSongIds]);
+
   useEffect(() => {
-    if (!activeLiveMediaKey) {
-      setLiveMediaClock(null);
-      return;
-    }
-    return subscribeMediaSyncMessages((msg) => {
-      if (msg.mediaKey !== activeLiveMediaKey) return;
-      if (msg.type === 'sync' || msg.type === 'live_time_report') {
-        setLiveMediaClock((prev) => ({
-          currentTime: msg.currentTime,
-          duration: msg.duration && msg.duration > 0 ? msg.duration : prev?.duration ?? 0,
-        }));
-      }
-    });
-  }, [activeLiveMediaKey]);
+    setSongVisibleCount(80);
+  }, [songQuery]);
+
+  useEffect(() => {
+    setThemeVisibleCount(20);
+  }, [themeFilter, themeSearchQuery]);
 
   const currentBookMeta = BIBLE_BOOKS.find((b) => b.nameId === selectedBook) ?? BIBLE_BOOKS[42];
   const allSearchOrChapterVerses = bibleSearchResults ?? verses;
@@ -3903,7 +3976,7 @@ export function EasyWorshipConsole() {
                     setDragOverPlaylistIdx(null);
                   }}
                   onClick={() => sendPlaylistItemToPreview(item, 0)}
-                  className={`group rounded-2xl p-2 cursor-pointer transition-all border flex items-center gap-2.5 ${
+                  className={`gw-row-cv group rounded-2xl p-2 cursor-pointer transition-colors border flex items-center gap-2.5 ${
                     isThemeDropTarget
                       ? 'border-amber-300 ring-2 ring-amber-400/80 bg-amber-500/20 shadow-[0_0_24px_rgba(245,158,11,0.38)]'
                       : isItemDragTarget
@@ -4927,13 +5000,11 @@ export function EasyWorshipConsole() {
                   </p>
                   <p className="text-[10px] text-violet-200/60 line-clamp-1 tabular-nums">
                     Berikutnya:{' '}
-                    {liveState.activeMediaType === 'youtube' || liveState.activeMediaType === 'video'
-                      ? liveMediaClock
-                        ? `Durasi Sinkron ${formatDuration(liveMediaClock.currentTime)}${
-                            liveMediaClock.duration > 0 ? ` / ${formatDuration(liveMediaClock.duration)}` : ''
-                          }`
-                        : 'Sinkron dengan Preview'
-                      : liveSlide?.nextLinePreview || nextLiveSlideObj?.text || 'Akhir bagian'}
+                    {liveState.activeMediaType === 'youtube' || liveState.activeMediaType === 'video' ? (
+                      <LiveMediaClockLabel activeMediaKey={activeLiveMediaKey} />
+                    ) : (
+                      liveSlide?.nextLinePreview || nextLiveSlideObj?.text || 'Akhir bagian'
+                    )}
                   </p>
                 </div>
               </div>
@@ -6144,7 +6215,18 @@ export function EasyWorshipConsole() {
                 )}
               </div>
 
-              <div className="flex-1 min-h-[160px] md:min-h-0 overflow-y-auto space-y-1.5 pr-1">
+              <div
+                className="flex-1 min-h-[160px] md:min-h-0 overflow-y-auto space-y-1.5 pr-1"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (
+                    songVisibleCount < songs.length &&
+                    el.scrollHeight - el.scrollTop - el.clientHeight < 220
+                  ) {
+                    setSongVisibleCount((c) => Math.min(songs.length, c + 80));
+                  }
+                }}
+              >
                 {songs.length === 0 ? (
                   <div className="rounded-xl border border-violet-400/15 bg-[#130D2B]/65 p-4 text-center text-xs text-violet-200/70">
                     {songQuery.trim()
@@ -6152,8 +6234,9 @@ export function EasyWorshipConsole() {
                       : 'Daftar lagu kosong. Klik "+ Lagu" atau impor file .txt untuk menambah lagu baru.'}
                   </div>
                 ) : (
-                  songs.map((song) => {
-                    const isChecked = selectedSongIds.includes(song.id);
+                  <>
+                  {songs.slice(0, songVisibleCount).map((song) => {
+                    const isChecked = selectedSongIdSet.has(song.id);
                     return (
                       <div
                         key={song.id}
@@ -6162,7 +6245,7 @@ export function EasyWorshipConsole() {
                           setEditingSongInline(false);
                         }}
                         onDoubleClick={() => sendPlaylistItemToPreview(songToPlaylistItem(song), 0)}
-                        className={`rounded-xl px-3 py-2 border cursor-pointer flex items-center justify-between gap-2 transition-all ${
+                        className={`gw-row-cv rounded-xl px-3 py-2 border cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                           selectedSong?.id === song.id
                             ? 'bg-gradient-to-r from-violet-600/35 to-indigo-600/25 border-violet-400/60 shadow-[0_0_14px_rgba(139,92,246,0.22)]'
                             : 'border-violet-400/15 bg-[#130D2B]/75 hover:border-violet-400/40 hover:bg-[#1A133A]/85'
@@ -6235,7 +6318,21 @@ export function EasyWorshipConsole() {
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                  {songVisibleCount < songs.length && (
+                    <div className="pt-1 pb-2 text-center">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        onClick={() => setSongVisibleCount((c) => Math.min(songs.length, c + 120))}
+                      >
+                        Muat Lebih Banyak ({songVisibleCount}/{songs.length} lagu)
+                      </Button>
+                    </div>
+                  )}
+                  </>
                 )}
               </div>
             </div>
@@ -7427,8 +7524,19 @@ export function EasyWorshipConsole() {
                   </div>
                 </div>
 
-                {/* Scrollable Wrapper + Uncompressed Grid Cards */}
-                <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                {/* Scrollable Wrapper + Progressive Gallery Windowing */}
+                <div
+                  className="flex-1 min-h-0 overflow-y-auto pr-1"
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    if (
+                      themeVisibleCount < themes.length &&
+                      el.scrollHeight - el.scrollTop - el.clientHeight < 300
+                    ) {
+                      setThemeVisibleCount((c) => Math.min(themes.length, c + 20));
+                    }
+                  }}
+                >
                   {(() => {
                     const q = themeSearchQuery.trim().toLowerCase();
                     const visibleThemes = themes.filter((t) => {
@@ -7471,37 +7579,54 @@ export function EasyWorshipConsole() {
                       );
                     }
 
-                    return (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 pb-2">
-                        {visibleThemes.map((t) => {
-                          const isDefault = defaultTheme?.id === t.id;
-                          const isPreviewActive = previewState.item?.themeId === t.id;
-                          const isOverriddenBuiltIn = Boolean(
-                            t.isBuiltIn && settings.customThemes?.some((c) => c.id === t.id)
-                          );
+                    const renderedThemes = visibleThemes.slice(0, themeVisibleCount);
 
-                          return (
-                            <ThemeGalleryCard
-                              key={t.id}
-                              theme={t}
-                              isDefault={isDefault}
-                              isPreviewActive={isPreviewActive}
-                              isOverriddenBuiltIn={isOverriddenBuiltIn}
-                              lowSpecMode={Boolean(settings.general?.lowSpecMode)}
-                              onApply={handleThemeCardApply}
-                              onSetDefault={handleThemeCardSetDefault}
-                              onPickPlaylist={handleOpenThemePlaylistPicker}
-                              onDragThemeStart={handleThemeDragStart}
-                              onDragThemeEnd={handleThemeDragEnd}
-                              onEdit={handleThemeCardEdit}
-                              onDuplicate={handleThemeCardDuplicate}
-                              onExport={handleThemeCardExport}
-                              onResetBuiltIn={handleThemeCardReset}
-                              onDelete={handleThemeCardDelete}
-                            />
-                          );
-                        })}
-                      </div>
+                    return (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 pb-2">
+                          {renderedThemes.map((t) => {
+                            const isDefault = defaultTheme?.id === t.id;
+                            const isPreviewActive = previewState.item?.themeId === t.id;
+                            const isOverriddenBuiltIn = Boolean(
+                              t.isBuiltIn && settings.customThemes?.some((c) => c.id === t.id)
+                            );
+
+                            return (
+                              <ThemeGalleryCard
+                                key={t.id}
+                                theme={t}
+                                isDefault={isDefault}
+                                isPreviewActive={isPreviewActive}
+                                isOverriddenBuiltIn={isOverriddenBuiltIn}
+                                lowSpecMode={Boolean(settings.general?.lowSpecMode)}
+                                onApply={handleThemeCardApply}
+                                onSetDefault={handleThemeCardSetDefault}
+                                onPickPlaylist={handleOpenThemePlaylistPicker}
+                                onDragThemeStart={handleThemeDragStart}
+                                onDragThemeEnd={handleThemeDragEnd}
+                                onEdit={handleThemeCardEdit}
+                                onDuplicate={handleThemeCardDuplicate}
+                                onExport={handleThemeCardExport}
+                                onResetBuiltIn={handleThemeCardReset}
+                                onDelete={handleThemeCardDelete}
+                              />
+                            );
+                          })}
+                        </div>
+                        {renderedThemes.length < visibleThemes.length && (
+                          <div className="py-2 text-center">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              onClick={() => setThemeVisibleCount((c) => Math.min(visibleThemes.length, c + 24))}
+                            >
+                              Tampilkan Tema Lainnya ({renderedThemes.length}/{visibleThemes.length})
+                            </Button>
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
                 </div>

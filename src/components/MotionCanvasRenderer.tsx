@@ -1047,6 +1047,7 @@ export interface MotionCanvasRendererProps {
   paused?: boolean;
   lowSpecMode?: boolean;
   thumbnailMode?: boolean;
+  monitorMode?: boolean;
   className?: string;
 }
 
@@ -1056,12 +1057,18 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
   paused = false,
   lowSpecMode = false,
   thumbnailMode = false,
+  monitorMode = false,
   className = '',
 }: MotionCanvasRendererProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaLayerRef = useRef<HTMLImageElement | null>(null);
   const videoLayerRef = useRef<HTMLVideoElement | null>(null);
-  const resolved = useMemo(() => resolveMotionEngineConfig(preset, config), [preset, config]);
+  const configSignature = useMemo(() => (config ? JSON.stringify(config) : ''), [config]);
+  const resolved = useMemo(
+    () => resolveMotionEngineConfig(preset, config),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [preset, configSignature]
+  );
 
   const effectiveBaseMediaType: 'none' | 'image' | 'video' =
     preset === 'image_motion'
@@ -1108,16 +1115,26 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
     const effectiveQuality = lowSpecMode ? 'low' : resolved.quality;
     const scaleRatio = thumbnailMode
       ? 0.45
+      : monitorMode
+      ? 0.6
       : effectiveQuality === 'low'
       ? 0.55
       : effectiveQuality === 'medium'
       ? 0.78
       : Math.min(1.25, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     const targetFrameIntervalMs =
-      thumbnailMode || paused ? 1000 : effectiveQuality === 'low' ? 1000 / 30 : 1000 / 60;
+      thumbnailMode || paused
+        ? 1000
+        : monitorMode
+        ? lowSpecMode
+          ? 1000 / 15
+          : 1000 / 24
+        : effectiveQuality === 'low'
+        ? 1000 / 24
+        : 1000 / 60;
 
-    let width = 640;
-    let height = 360;
+    let width = thumbnailMode ? 240 : 640;
+    let height = thumbnailMode ? 135 : 360;
     let elapsedSec = 2.4;
 
     const applyMediaTransform = (sec: number) => {
@@ -1139,6 +1156,17 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
         ctx.clearRect(0, 0, width, height);
       }
     };
+
+    // Fast path for static gallery thumbnails: fixed lightweight 240x135 canvas,
+    // ZERO synchronous getBoundingClientRect() layout reflows & ZERO ResizeObservers!
+    if (thumbnailMode) {
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      drawFrame();
+      return;
+    }
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -1168,7 +1196,7 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
       ro.observe(canvas);
     }
 
-    if (thumbnailMode || paused) {
+    if (paused) {
       drawFrame();
       return () => {
         disposed = true;
@@ -1178,6 +1206,10 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
 
     const tick = (now: number) => {
       if (disposed) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(tick);
       if (now - lastDrawTs < targetFrameIntervalMs - 2) return;
       const dt = Math.min(0.1, Math.max(0.001, (now - lastTs) / 1000));
@@ -1187,14 +1219,28 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
       drawFrame();
     };
 
+    const handleVisibility = () => {
+      if (disposed) return;
+      if (!document.hidden && rafId === 0) {
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
     rafId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
       if (rafId) cancelAnimationFrame(rafId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
       ro?.disconnect();
     };
-  }, [preset, resolved, paused, lowSpecMode, thumbnailMode, effectiveBaseMediaType, overlayOpacity]);
+  }, [preset, resolved, paused, lowSpecMode, thumbnailMode, monitorMode, effectiveBaseMediaType, overlayOpacity]);
 
   const filterStyle = resolved.brightness !== 1 ? `brightness(${resolved.brightness})` : undefined;
 
@@ -1210,6 +1256,7 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
           key={resolvedBaseUrl}
           src={resolvedBaseUrl}
           autoPlay={!paused && !thumbnailMode}
+          preload={thumbnailMode ? 'none' : 'auto'}
           loop
           muted
           playsInline
@@ -1224,6 +1271,7 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
           ref={mediaLayerRef}
           src={resolvedBaseUrl}
           alt=""
+          loading={thumbnailMode ? 'lazy' : 'eager'}
           decoding="async"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover will-change-transform"

@@ -143,6 +143,39 @@ export async function hasPersistentMediaBlob(refOrId: string): Promise<boolean> 
   return Boolean(blob);
 }
 
+/**
+ * Fast check used on startup so multi-hundred-MB folder videos already persisted in IndexedDB
+ * are NOT re-written to disk on every app launch.
+ */
+export async function hasPersistentMediaBlobWithSize(
+  refOrId: string,
+  expectedSize?: number
+): Promise<boolean> {
+  const id = isPersistentMediaRef(refOrId) ? extractPersistentMediaId(refOrId) : refOrId;
+  try {
+    const db = await openMediaDb();
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => {
+        const rec = req.result as StoredBlobRecord | undefined;
+        if (!rec || !rec.blob) {
+          resolve(false);
+          return;
+        }
+        if (typeof expectedSize === 'number' && expectedSize > 0) {
+          resolve(rec.size === expectedSize || rec.blob.size === expectedSize);
+          return;
+        }
+        resolve(true);
+      };
+      req.onerror = () => resolve(false);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function resolvePersistentMediaUrl(url?: string | null): Promise<string | null> {
   if (!url) return null;
   if (!isPersistentMediaRef(url)) return url;

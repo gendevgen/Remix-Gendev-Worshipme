@@ -525,6 +525,11 @@
   contain-intrinsic-size: 260px;
 }
 
+.gw-row-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 58px;
+}
+
 .gw-low-spec .ew-motion-rays,
 .gw-low-spec .ew-motion-orb,
 .gw-low-spec .ew-motion-beam {

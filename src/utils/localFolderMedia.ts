@@ -3,6 +3,7 @@ import {
   cachePersistentMediaObjectUrl,
   deletePersistentMediaBlob,
   getCachedResolvedMediaUrl,
+  hasPersistentMediaBlobWithSize,
   isPersistentMediaRef,
   makePersistentMediaRef,
   resolvePersistentMediaUrl,
@@ -314,6 +315,12 @@ export async function persistLocalFolderEntriesToIdb(
 
   for (const entry of entries) {
     if (!entry.file) continue;
+    // Skip re-writing huge video/audio files that are already persisted in IndexedDB with matching size
+    const alreadySaved = await hasPersistentMediaBlobWithSize(entry.id, entry.file.size);
+    if (alreadySaved) {
+      savedCount += 1;
+      continue;
+    }
     const res = await savePersistentMediaBlob(entry.id, entry.file, entry.file.name, entry.mimeType);
     if (res.persisted) savedCount += 1;
     else failedCount += 1;

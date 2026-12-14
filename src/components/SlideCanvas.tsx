@@ -2000,17 +2000,14 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       ) : bgType === 'motion' && (rawMotionPreset !== 'none' || Boolean(slide?.customMotionPalette || fallbackCustomMotionPalette)) ? (
         (() => {
           if (isMotionEngine2Preset(rawMotionPreset)) {
-            const resolvedMotionCfg = resolveMotionEngineConfig(
-              rawMotionPreset,
-              slide?.motionConfig || fallbackMotionConfig
-            );
             return (
               <MotionCanvasRenderer
                 preset={rawMotionPreset}
-                config={resolvedMotionCfg}
+                config={slide?.motionConfig || fallbackMotionConfig}
                 paused={motionPaused || animateBackdrop === false || thumbnailMode}
                 lowSpecMode={lowSpecMode || docLowSpec || typography.performanceMode === 'low'}
                 thumbnailMode={thumbnailMode}
+                monitorMode={!thumbnailMode && scale <= 0.45}
               />
             );
           }
@@ -2050,7 +2047,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           ref={videoRef}
           key={effectiveVideoUrl}
           src={effectiveVideoUrl}
-          autoPlay={isRoutedVideo ? routedVideoEffectivePlaying : true}
+          autoPlay={thumbnailMode ? false : isRoutedVideo ? routedVideoEffectivePlaying : true}
+          preload={thumbnailMode ? 'metadata' : 'auto'}
           loop={isRoutedVideo ? Boolean(activeMediaLoop) : true}
           muted={!isRoutedVideo || mediaVolume <= 0.01}
           playsInline
@@ -2090,6 +2088,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           src={bgUrl}
           alt={slide?.label || 'Latar Ibadah'}
           referrerPolicy="no-referrer"
+          loading={thumbnailMode ? 'lazy' : 'eager'}
           decoding="async"
           onError={() => setImgFailed(true)}
           className={`absolute inset-0 w-full h-full ${
