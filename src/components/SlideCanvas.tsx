@@ -2599,7 +2599,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 effect === 'editorial_highlight_tape' && (isLastLine || totalLines === 1);
               const isStackedEcho = effect === 'stacked_echo_ghost';
               const isCathedralCrest = effect === 'cathedral_crest_divider';
-              const isGradientText = effect === 'gradient_aurora';
+              const isRoyalGoldSilver = effect === 'royal_gold_silver';
+              const isRoyalSilverLine = isRoyalGoldSilver && totalLines >= 2 && isLastLine;
+              const isGradientText = effect === 'gradient_aurora' || isRoyalGoldSilver;
               const lineText = isMixedItalicLine
                 ? line.toLowerCase()
                 : isSerifContrastLead
@@ -2697,6 +2699,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 ? `0 0 ${Math.max(4, Math.round(22 * effectiveScale))}px rgba(250, 204, 21, ${
                     isGoldHero ? '0.62' : '0.32'
                   }), ${textShadowStyle}`
+                : isRoyalGoldSilver
+                ? 'none'
                 : motionStyle === 'cinematic_glow'
                 ? `0 0 ${Math.max(6, Math.round(28 * effectiveScale))}px rgba(255,255,255,0.34), ${textShadowStyle}`
                 : textShadowStyle;
@@ -2765,7 +2769,20 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 ? {}
                 : textStrokeExtras;
 
-              const gradientCss: React.CSSProperties | undefined = isGradientText
+              const gradientCss: React.CSSProperties | undefined = isRoyalGoldSilver
+                ? {
+                    backgroundImage: isRoyalSilverLine
+                      ? 'linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 44%, #CBD5E1 78%, #94A3B8 100%)'
+                      : 'linear-gradient(180deg, #FFF9DB 0%, #FDE08D 28%, #EAB308 58%, #A86B12 88%, #FDE68A 100%)',
+                    WebkitBackgroundClip: 'text',
+                    backgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    color: 'transparent',
+                    filter: isRoyalSilverLine
+                      ? `drop-shadow(0 ${Math.max(2, Math.round(5 * effectiveScale))}px ${Math.max(4, Math.round(12 * effectiveScale))}px rgba(2,6,23,0.94)) drop-shadow(0 0 ${Math.max(3, Math.round(10 * effectiveScale))}px rgba(226,232,240,0.32))`
+                      : `drop-shadow(0 ${Math.max(2, Math.round(5 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(10,6,2,0.95)) drop-shadow(0 0 ${Math.max(4, Math.round(16 * effectiveScale))}px rgba(250,204,21,0.45))`,
+                  }
+                : isGradientText
                 ? {
                     backgroundImage: `linear-gradient(135deg, ${typography.textColor || '#FFFFFF'} 12%, ${accentHex} 90%)`,
                     WebkitBackgroundClip: 'text',
@@ -2782,7 +2799,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 text: lineText,
                 gradientCss,
                 style: {
-                  fontFamily: isMixedItalicLine
+                  fontFamily: isRoyalSilverLine
+                    ? resolveFontStack('Montserrat')
+                    : isMixedItalicLine
                     ? resolveFontStack('Playfair Display')
                     : isSerifContrastLead
                     ? resolveFontStack('Manrope')

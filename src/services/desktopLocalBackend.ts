@@ -374,6 +374,89 @@ const SEED_MEDIA: MediaItem[] = [
   },
 ];
 
+const CHRISTMAS_SEED_MEDIA: MediaItem[] = [
+  {
+    id: 'media-bg-natal-1',
+    title: 'Natal 1 — Bintang Betlehem & Palungan (16:9 HD)',
+    category: 'Worship Backgrounds',
+    mediaType: 'image',
+    filePath: '/src/assets/images/natal_betlehem_star_1797236499471.jpg',
+    url: '/src/assets/images/natal_betlehem_star_1797236499471.jpg',
+    mimeType: 'image/jpeg',
+    fileSize: 520000,
+    durationSec: 0,
+    thumbnailUrl: '/src/assets/images/natal_betlehem_star_1797236499471.jpg',
+    isFavorite: true,
+    folder: 'Natal',
+    metadata: { width: 1920, height: 1080 },
+    createdAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'media-bg-natal-2',
+    title: 'Natal 2 — Gereja Crimson & Lilin Adven (16:9 HD)',
+    category: 'Worship Backgrounds',
+    mediaType: 'image',
+    filePath: '/src/assets/images/natal_crimson_candle_1797236502480.jpg',
+    url: '/src/assets/images/natal_crimson_candle_1797236502480.jpg',
+    mimeType: 'image/jpeg',
+    fileSize: 520000,
+    durationSec: 0,
+    thumbnailUrl: '/src/assets/images/natal_crimson_candle_1797236502480.jpg',
+    isFavorite: true,
+    folder: 'Natal',
+    metadata: { width: 1920, height: 1080 },
+    createdAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'media-bg-natal-3',
+    title: 'Natal 3 — Malam Kudus Salju & Aurora (16:9 HD)',
+    category: 'Worship Backgrounds',
+    mediaType: 'image',
+    filePath: '/src/assets/images/natal_salju_perak_1797236503053.jpg',
+    url: '/src/assets/images/natal_salju_perak_1797236503053.jpg',
+    mimeType: 'image/jpeg',
+    fileSize: 520000,
+    durationSec: 0,
+    thumbnailUrl: '/src/assets/images/natal_salju_perak_1797236503053.jpg',
+    isFavorite: true,
+    folder: 'Natal',
+    metadata: { width: 1920, height: 1080 },
+    createdAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'media-bg-natal-4',
+    title: 'Natal 4 — Panggung Zamrud & Cahaya Emas (16:9 HD)',
+    category: 'Worship Backgrounds',
+    mediaType: 'image',
+    filePath: '/src/assets/images/natal_zamrud_cahaya_1797236499805.jpg',
+    url: '/src/assets/images/natal_zamrud_cahaya_1797236499805.jpg',
+    mimeType: 'image/jpeg',
+    fileSize: 520000,
+    durationSec: 0,
+    thumbnailUrl: '/src/assets/images/natal_zamrud_cahaya_1797236499805.jpg',
+    isFavorite: true,
+    folder: 'Natal',
+    metadata: { width: 1920, height: 1080 },
+    createdAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'media-bg-natal-5',
+    title: 'Natal 5 — Altar Hangat & Lentera Natal (16:9 HD)',
+    category: 'Worship Backgrounds',
+    mediaType: 'image',
+    filePath: '/src/assets/images/natal_kasih_hangat_1797236506196.jpg',
+    url: '/src/assets/images/natal_kasih_hangat_1797236506196.jpg',
+    mimeType: 'image/jpeg',
+    fileSize: 520000,
+    durationSec: 0,
+    thumbnailUrl: '/src/assets/images/natal_kasih_hangat_1797236506196.jpg',
+    isFavorite: true,
+    folder: 'Natal',
+    metadata: { width: 1920, height: 1080 },
+    createdAt: '2026-12-01T00:00:00.000Z',
+  },
+];
+
 const SEED_BIBLE_VERSIONS: BibleVersion[] = [
   {
     id: 'tb-id',
@@ -606,9 +689,22 @@ function getInitialSongs(): Song[] {
 
 function getInitialMedia(): MediaItem[] {
   const existing = loadJson<MediaItem[] | null>('media', null);
-  if (existing && Array.isArray(existing)) return existing;
-  saveJson('media', SEED_MEDIA);
-  return SEED_MEDIA;
+  if (existing && Array.isArray(existing)) {
+    const christmasSeeded = loadJson<boolean>('christmas_media_seeded_v1', false);
+    if (!christmasSeeded) {
+      const existingIds = new Set(existing.map((m) => m.id));
+      const toAdd = CHRISTMAS_SEED_MEDIA.filter((m) => !existingIds.has(m.id));
+      const merged = toAdd.length > 0 ? [...toAdd, ...existing] : existing;
+      saveJson('media', merged);
+      saveJson('christmas_media_seeded_v1', true);
+      return merged;
+    }
+    return existing;
+  }
+  const combined = [...CHRISTMAS_SEED_MEDIA, ...SEED_MEDIA];
+  saveJson('media', combined);
+  saveJson('christmas_media_seeded_v1', true);
+  return combined;
 }
 
 function getInitialBibleVersions(): BibleVersion[] {

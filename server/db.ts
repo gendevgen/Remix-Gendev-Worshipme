@@ -699,6 +699,75 @@ function seedInitialData(db: DatabaseSync) {
     }
   }
 
+  // 4b. Christmas 2026 HD 16:9 Backgrounds (one-time upgrade for existing & fresh DBs)
+  const christmasMediaFlag = db
+    .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+    .get('seed_christmas_media_v1') as { value_json: string } | undefined;
+  if (!christmasMediaFlag) {
+    const christmasStarterMedia = [
+      {
+        id: 'media-bg-natal-1',
+        title: 'Natal 1 — Bintang Betlehem & Palungan (16:9 HD)',
+        file_path: 'src/assets/images/natal_betlehem_star_1797236499471.jpg',
+        url: '/src/assets/images/natal_betlehem_star_1797236499471.jpg',
+        is_favorite: 1,
+      },
+      {
+        id: 'media-bg-natal-2',
+        title: 'Natal 2 — Gereja Crimson & Lilin Adven (16:9 HD)',
+        file_path: 'src/assets/images/natal_crimson_candle_1797236502480.jpg',
+        url: '/src/assets/images/natal_crimson_candle_1797236502480.jpg',
+        is_favorite: 1,
+      },
+      {
+        id: 'media-bg-natal-3',
+        title: 'Natal 3 — Malam Kudus Salju & Aurora (16:9 HD)',
+        file_path: 'src/assets/images/natal_salju_perak_1797236503053.jpg',
+        url: '/src/assets/images/natal_salju_perak_1797236503053.jpg',
+        is_favorite: 1,
+      },
+      {
+        id: 'media-bg-natal-4',
+        title: 'Natal 4 — Panggung Zamrud & Cahaya Emas (16:9 HD)',
+        file_path: 'src/assets/images/natal_zamrud_cahaya_1797236499805.jpg',
+        url: '/src/assets/images/natal_zamrud_cahaya_1797236499805.jpg',
+        is_favorite: 1,
+      },
+      {
+        id: 'media-bg-natal-5',
+        title: 'Natal 5 — Altar Hangat & Lentera Natal (16:9 HD)',
+        file_path: 'src/assets/images/natal_kasih_hangat_1797236506196.jpg',
+        url: '/src/assets/images/natal_kasih_hangat_1797236506196.jpg',
+        is_favorite: 1,
+      },
+    ];
+    const insertNatalMedia = db.prepare(
+      `INSERT OR IGNORE INTO media_items (id, title, category, media_type, file_path, url, mime_type, file_size, duration_sec, thumbnail_url, is_favorite, folder, metadata_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const m of christmasStarterMedia) {
+      insertNatalMedia.run(
+        m.id,
+        m.title,
+        'Worship Backgrounds',
+        'image',
+        m.file_path,
+        m.url,
+        'image/jpeg',
+        520000,
+        0,
+        m.url,
+        m.is_favorite,
+        'Natal',
+        JSON.stringify({ resolution: '1920x1080', aspect: '16:9', source: 'Natal Worship Pack' }),
+        now
+      );
+    }
+    db.prepare(
+      'INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)'
+    ).run('seed_christmas_media_v1', JSON.stringify(true), now);
+  }
+
   // 5. Worship Services (seed starter schedules once so user deletions persist)
   const servicesSeedFlag = db
     .prepare('SELECT value_json FROM app_settings WHERE key = ?')

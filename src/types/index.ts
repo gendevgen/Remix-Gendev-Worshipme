@@ -240,7 +240,8 @@ export type TextEffectStyle =
   | 'editorial_highlight_tape'
   | 'kinetic_corner_brackets'
   | 'stacked_echo_ghost'
-  | 'cathedral_crest_divider';
+  | 'cathedral_crest_divider'
+  | 'royal_gold_silver';
 
 export interface TypographyConfig {
   fontFamily: string;

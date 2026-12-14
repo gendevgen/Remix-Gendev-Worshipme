@@ -129,11 +129,24 @@ describe('Offline Motion Theme Generator (Zero Glow)', () => {
     ]);
   });
 
-  it('embeds 58 unique, 100% offline built-in worship themes (50 classic + 8 Engine 2.0) with full JSON portability', () => {
-    expect(BUILT_IN_WORSHIP_THEMES).toHaveLength(58);
+  it('embeds 63 unique, 100% offline built-in worship themes (5 Natal + 50 classic + 8 Engine 2.0) with full JSON portability', () => {
+    expect(BUILT_IN_WORSHIP_THEMES).toHaveLength(63);
 
     const uniqueIds = new Set(BUILT_IN_WORSHIP_THEMES.map((t) => t.id));
-    expect(uniqueIds.size).toBe(58);
+    expect(uniqueIds.size).toBe(63);
+
+    const natalThemes = BUILT_IN_WORSHIP_THEMES.filter((t) => t.id.startsWith('theme-natal-'));
+    expect(natalThemes).toHaveLength(5);
+    expect(new Set(natalThemes.map((t) => t.typography.fontFamily)).size).toBe(5);
+    expect(new Set(natalThemes.map((t) => t.typography.textEffect)).size).toBe(5);
+    expect(new Set(natalThemes.map((t) => t.backgroundColor)).size).toBe(5);
+    expect(new Set(natalThemes.map((t) => t.motionConfig?.imageMotionStyle)).size).toBe(5);
+    expect(new Set(natalThemes.map((t) => t.motionConfig?.baseMediaUrl)).size).toBe(5);
+    for (const nt of natalThemes) {
+      expect(nt.motionPreset).toBe('image_motion');
+      expect(nt.motionConfig?.baseMediaType).toBe('image');
+      expect(nt.motionConfig?.baseMediaUrl).toMatch(/^\/src\/assets\/images\/natal_/);
+    }
 
     for (const theme of BUILT_IN_WORSHIP_THEMES) {
       expect(theme.isBuiltIn).toBe(true);
@@ -143,7 +156,7 @@ describe('Offline Motion Theme Generator (Zero Glow)', () => {
     }
 
     const roundTrip = parseImportedThemesJson(exportThemesPackToJson(BUILT_IN_WORSHIP_THEMES));
-    expect(roundTrip).toHaveLength(58);
+    expect(roundTrip).toHaveLength(63);
     expect(roundTrip.map((t) => t.motionPreset || 'none')).toEqual(
       BUILT_IN_WORSHIP_THEMES.map((t) => t.motionPreset || 'none')
     );
