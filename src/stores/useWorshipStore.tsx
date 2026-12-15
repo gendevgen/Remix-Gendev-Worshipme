@@ -480,6 +480,7 @@ interface WorshipContextValue {
   applyThemeToSong: (songId: string, themeId: string | null) => Promise<void>;
   applyThemeToPlaylistItems: (itemIds: string[], themeId: string) => Promise<void>;
   resetPlaylistItemThemeToDefault: (itemId: string) => Promise<void>;
+  resetPlaylistItemsThemeToDefault: (itemIds: string[]) => Promise<void>;
   applyThemeToPlaylistItem: (
     it: PlaylistItem,
     theme: WorshipTheme,
@@ -3150,24 +3151,35 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  // Reset a single Playlist item's custom theme back to the global Default Theme
-  const resetPlaylistItemThemeToDefault = useCallback(
-    async (itemId: string) => {
-      const target = playlist.find((it) => it.id === itemId);
-      if (!target) return;
+  // Reset specific Playlist item(s)' custom themes back to the global Default Theme in one batch
+  const resetPlaylistItemsThemeToDefault = useCallback(
+    async (itemIds: string[]) => {
+      const idSet = new Set(itemIds.filter(Boolean));
+      if (idSet.size === 0) return;
       const currentSettings = settingsRef.current;
       const defaultT = getThemeById(themes, currentSettings.defaultThemeId) || themes[0];
       const defaultTyp = normalizeStableTypography(currentSettings.typography);
 
-      const restored: PlaylistItem = {
-        ...applyThemeToPlaylistItem(target, defaultT, { inheritGlobalTypography: true }),
-        playlistThemeOverride: false,
-      };
-      const nextPl = playlist.map((it) => (it.id === itemId ? restored : it));
+      let resetCount = 0;
+      let singleTitle = '';
+      const restoredMap = new Map<string, PlaylistItem>();
+      const nextPl = playlist.map((it) => {
+        if (!idSet.has(it.id)) return it;
+        resetCount += 1;
+        singleTitle = it.title;
+        const restored: PlaylistItem = {
+          ...applyThemeToPlaylistItem(it, defaultT, { inheritGlobalTypography: true }),
+          playlistThemeOverride: false,
+        };
+        restoredMap.set(it.id, restored);
+        return restored;
+      });
+      if (resetCount === 0) return;
       await setPlaylistAndSync(nextPl);
 
       setPreviewState((prev) => {
-        if (prev.item?.id !== itemId) return prev;
+        if (!prev.item || !restoredMap.has(prev.item.id)) return prev;
+        const restored = restoredMap.get(prev.item.id)!;
         return {
           ...prev,
           item: restored,
@@ -3176,9 +3188,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      if (!liveStateRef.current.isLiveLocked && liveStateRef.current.item?.id === itemId) {
+      const currentLive = liveStateRef.current.item;
+      if (!liveStateRef.current.isLiveLocked && currentLive && restoredMap.has(currentLive.id)) {
+        const restored = restoredMap.get(currentLive.id)!;
         if (safeLiveGuardActiveRef.current) {
-          markSafeLivePendingChange(`Reset Tema Default "${target.title}"`);
+          markSafeLivePendingChange(`Reset Tema Default "${restored.title}"`);
         } else {
           await updateLive({
             item: restored,
@@ -3191,7 +3205,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      notify(`"${target.title}" dikembalikan ke Tema Default (${defaultT.name}).`);
+      notify(
+        resetCount === 1
+          ? `"${singleTitle}" dikembalikan ke Tema Default (${defaultT.name}).`
+          : `${resetCount} item Playlist dikembalikan ke Tema Default (${defaultT.name}).`
+      );
     },
     [
       applyThemeToPlaylistItem,
@@ -3202,6 +3220,14 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       themes,
       updateLive,
     ]
+  );
+
+  // Reset a single Playlist item's custom theme back to the global Default Theme
+  const resetPlaylistItemThemeToDefault = useCallback(
+    async (itemId: string) => {
+      await resetPlaylistItemsThemeToDefault([itemId]);
+    },
+    [resetPlaylistItemsThemeToDefault]
   );
 
   const updateLogoConfig = useCallback(
@@ -3913,6 +3939,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       applyThemeToSong,
       applyThemeToPlaylistItems,
       resetPlaylistItemThemeToDefault,
+      resetPlaylistItemsThemeToDefault,
       applyThemeToPlaylistItem,
       buildSongPlaylistItem,
       updateLogoConfig,
@@ -4000,6 +4027,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       applyThemeToSong,
       applyThemeToPlaylistItems,
       resetPlaylistItemThemeToDefault,
+      resetPlaylistItemsThemeToDefault,
       applyThemeToPlaylistItem,
       buildSongPlaylistItem,
       updateLogoConfig,

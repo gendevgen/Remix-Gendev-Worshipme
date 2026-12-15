@@ -850,6 +850,7 @@ function storeLayoutCache(key: string, value: DynamicLayoutResult): DynamicLayou
 export interface DynamicLayoutOptions {
   hasProgressivePreview?: boolean;
   uniformCapPx?: number;
+  alertVisible?: boolean;
 }
 
 /**
@@ -899,16 +900,19 @@ export function computeDynamicLayout(
       : 100;
   const transformKey = typography.textTransform || (typography.uppercaseLyrics ? 'uppercase' : 'none');
 
-  const cacheKey = `${epoch}|${viewportWidth}x${viewportHeight}|${typography.fontFamily}|${typography.fontWeight}|${typography.maxFontSize}|${typography.minFontSize}|${typography.manualFontSize ?? ''}|${Boolean(typography.lockFontSize)}|${strictLock}|${effectiveAutoFitMode}|${Boolean(typography.autoFitFullScreen)}|${scalingMode}|${lineHeightMult}|${extraLineSpacingPx}|${maxWidthPct}|${typography.safeAreaPaddingPct}|${typography.displayMode}|${typography.longTextPolicy}|${transformKey}|${textEffect}|${motionStyle}|${typography.letterSpacingEm ?? 0}|${hasProgPreview}|${uniformCapPx}|${rawText}`;
+  const alertVisible = Boolean(options?.alertVisible);
+  const cacheKey = `${epoch}|${viewportWidth}x${viewportHeight}|${typography.fontFamily}|${typography.fontWeight}|${typography.maxFontSize}|${typography.minFontSize}|${typography.manualFontSize ?? ''}|${Boolean(typography.lockFontSize)}|${strictLock}|${effectiveAutoFitMode}|${Boolean(typography.autoFitFullScreen)}|${scalingMode}|${lineHeightMult}|${extraLineSpacingPx}|${maxWidthPct}|${typography.safeAreaPaddingPct}|${typography.displayMode}|${typography.longTextPolicy}|${transformKey}|${textEffect}|${motionStyle}|${typography.letterSpacingEm ?? 0}|${hasProgPreview}|${uniformCapPx}|${alertVisible}|${rawText}`;
   const cached = layoutCache.get(cacheKey);
   if (cached) {
     return cached;
   }
 
   const safePadPct = Math.min(24, Math.max(1, Number(typography.safeAreaPaddingPct ?? 4)));
-  const safeFactor = Math.max(0.5, 1 - (safePadPct * 2) / 100);
-  const maxWidth = viewportWidth * safeFactor * (maxWidthPct / 100);
-  const maxHeight = viewportHeight * safeFactor;
+  const safeBottomPct = alertVisible ? Math.max(safePadPct, 15) : safePadPct;
+  const safeFactorW = Math.max(0.5, 1 - (safePadPct * 2) / 100);
+  const safeFactorH = Math.max(0.45, 1 - (safePadPct + safeBottomPct) / 100);
+  const maxWidth = viewportWidth * safeFactorW * (maxWidthPct / 100);
+  const maxHeight = viewportHeight * safeFactorH;
 
   const normalizedText = applyTextTransform(rawText, typography);
   const inputLines = normalizedText
@@ -925,64 +929,126 @@ export function computeDynamicLayout(
     };
   }
 
-  const hPadReserve =
-    textEffect === 'square_frame' || textEffect === 'glass_pill' || textEffect === 'architectural_block'
-      ? 72
-      : textEffect === 'accent_left_bar' || textEffect === 'editorial_badge'
-      ? 56
+  const isFramedBoxEffect =
+    textEffect === 'square_frame' ||
+    textEffect === 'glass_pill' ||
+    textEffect === 'architectural_block' ||
+    textEffect === 'editorial_badge' ||
+    textEffect === 'kinetic_corner_brackets';
+
+  const hPadReserve = isFramedBoxEffect
+    ? 112
+    : textEffect === 'accent_left_bar'
+    ? 86
+    : textEffect === 'strip_bars'
+    ? 88
+    : typography.textBackgroundOpacity > 0
+    ? 72
+    : 0;
+
+  const vPadReserve =
+    textEffect === 'editorial_badge'
+      ? 136
+      : textEffect === 'square_frame' ||
+        textEffect === 'glass_pill' ||
+        textEffect === 'architectural_block' ||
+        textEffect === 'kinetic_corner_brackets'
+      ? 78
+      : textEffect === 'double_rule' || textEffect === 'cathedral_crest_divider'
+      ? 96
+      : textEffect === 'cinematic_tracking' ||
+        textEffect === 'lower_band_rule' ||
+        textEffect === 'brush_swoosh_underline'
+      ? 68
+      : textEffect === 'accent_left_bar'
+      ? 42
       : typography.textBackgroundOpacity > 0 && textEffect !== 'strip_bars'
       ? 48
       : 0;
-  const vPadReserve =
-    textEffect === 'square_frame' || textEffect === 'glass_pill' || textEffect === 'architectural_block'
-      ? 48
-      : textEffect === 'double_rule' || textEffect === 'cinematic_tracking' || textEffect === 'editorial_badge'
-      ? 48
-      : textEffect === 'accent_left_bar' || textEffect === 'lower_band_rule'
-      ? 28
-      : 0;
 
-  const stripWidthFactor = textEffect === 'strip_bars' ? 0.9 : 1;
-  // Use 99% of the user's safe area box without hidden extra margins
-  const safeWidthLimit = Math.max(240, maxWidth * 0.99 * stripWidthFactor - hPadReserve);
-  const progHeightFactor = hasProgPreview ? 0.7 : 1;
-  const safeHeightLimit = Math.max(160, (maxHeight * 0.98 - vPadReserve) * progHeightFactor);
+  const stripWidthFactor = textEffect === 'strip_bars' ? 0.88 : 1;
+  // Use 98% of the user's safe area box inside exact frame/padding reserves
+  const safeWidthLimit = Math.max(220, maxWidth * 0.98 * stripWidthFactor - hPadReserve);
+  const progHeightFactor = hasProgPreview ? 0.68 : 1;
+  const safeHeightLimit = Math.max(150, (maxHeight * 0.97 - vPadReserve) * progHeightFactor);
 
   const effectiveLetterSpacing =
     textEffect === 'cinematic_tracking'
       ? Math.max(typography.letterSpacingEm || 0.14, 0.12)
       : typography.letterSpacingEm || 0;
 
-  const hasHeroScale =
-    textEffect === 'editorial_serif' ||
-    textEffect === 'serif_sans_contrast' ||
-    (motionStyle !== 'standard' &&
+  const resolveKineticRoleScale = (idx: number, total: number): number => {
+    const useKineticRoles =
+      motionStyle !== 'standard' &&
       motionStyle !== 'cinematic_glow' &&
       typography.displayMode !== 'progressive' &&
-      typography.displayMode !== 'two_words_progressive');
-  const heroScale =
-    textEffect === 'editorial_serif' || textEffect === 'serif_sans_contrast'
-      ? 1.1
-      : hasHeroScale
-      ? 1.08
-      : textEffect === 'mixed_serif_italic'
-      ? 1.04
-      : 1;
+      typography.displayMode !== 'two_words_progressive' &&
+      total >= 2;
 
-  const measureEffectiveWidth = (ln: string, size: number, applyHeroScale = true): number => {
-    const measuredSize = applyHeroScale ? size * heroScale : size;
+    if (useKineticRoles) {
+      let role: 'lead' | 'hero' | 'tail' | 'normal' = 'normal';
+      if (motionStyle === 'poster_hero_stack') {
+        const heroIdx = total === 2 ? 1 : Math.floor(total / 2);
+        role = idx === heroIdx ? 'hero' : idx < heroIdx ? 'lead' : 'tail';
+      } else if (motionStyle === 'magazine_spread') {
+        role = idx === 0 ? 'lead' : 'hero';
+      } else if (motionStyle === 'concert_billboard') {
+        role = idx === 0 ? 'hero' : 'tail';
+      } else if (motionStyle === 'kinetic_hero' || motionStyle === 'spotlight_emphasis') {
+        role = idx === total - 1 ? 'hero' : 'lead';
+      } else if (motionStyle === 'editorial_stack' || motionStyle === 'split_cadence') {
+        role = idx % 2 === 1 ? 'hero' : 'lead';
+      } else if (motionStyle === 'stanza_contrast' || motionStyle === 'asymmetric_poster') {
+        role = idx === 0 ? 'hero' : 'tail';
+      } else if (motionStyle === 'monolith_column') {
+        role = idx === 0 ? 'hero' : idx === total - 1 ? 'tail' : 'normal';
+      }
+
+      if (role !== 'normal') {
+        if (motionStyle === 'poster_hero_stack') return role === 'hero' ? 1.28 : role === 'lead' ? 0.88 : 0.92;
+        if (motionStyle === 'magazine_spread') return role === 'hero' ? 1.26 : 0.56;
+        if (motionStyle === 'concert_billboard') return role === 'hero' ? 1.3 : 0.84;
+        if (motionStyle === 'asymmetric_poster') return role === 'hero' ? 1.24 : role === 'lead' ? 0.58 : 0.72;
+        if (motionStyle === 'split_cadence') return role === 'hero' ? 1.22 : 0.64;
+        if (motionStyle === 'monolith_column') return role === 'hero' ? 1.18 : role === 'lead' ? 0.92 : 0.76;
+        return role === 'hero' ? 1.22 : role === 'lead' ? 0.68 : 0.66;
+      }
+    }
+
+    if (textEffect === 'brush_swoosh_underline' && total >= 2) {
+      return idx === 0 ? 1.14 : 0.68;
+    }
+    if (textEffect === 'editorial_serif' || textEffect === 'serif_sans_contrast') {
+      if (idx === total - 1 || total === 1) return total >= 2 ? 1.26 : 1.06;
+      return 0.68;
+    }
+    if (textEffect === 'mixed_serif_italic' && total >= 2 && idx === total - 1) {
+      return 1.06;
+    }
+    return 1;
+  };
+
+  const maxCandidateHeroScale = Math.max(
+    1,
+    resolveKineticRoleScale(0, 2),
+    resolveKineticRoleScale(1, 2),
+    resolveKineticRoleScale(0, 1)
+  );
+
+  const measureEffectiveWidth = (ln: string, size: number, lineScale = 1): number => {
+    const measuredSize = size * lineScale;
     const base = measureLineWidthPx(ln, measuredSize, typography.fontFamily, typography.fontWeight);
     const tracking = Math.max(0, ln.length - 1) * measuredSize * effectiveLetterSpacing;
-    return Math.max(0, base + tracking);
+    // Account slightly for italic/skew overhangs when brush_swoosh_underline or italic effects are enabled
+    const overhang = textEffect === 'brush_swoosh_underline' ? measuredSize * 0.14 : 0;
+    return Math.max(0, base + tracking + overhang);
   };
 
   const fitsWidth = (lines: string[], size: number): boolean => {
     for (let idx = 0; idx < lines.length; idx++) {
       const ln = lines[idx];
-      const applyHero =
-        heroScale > 1 &&
-        (lines.length === 1 || idx === lines.length - 1 || motionStyle !== 'standard');
-      if (measureEffectiveWidth(ln, size, applyHero) > safeWidthLimit) {
+      const lineScale = resolveKineticRoleScale(idx, lines.length);
+      if (measureEffectiveWidth(ln, size, lineScale) > safeWidthLimit) {
         return false;
       }
     }
@@ -990,16 +1056,25 @@ export function computeDynamicLayout(
   };
 
   const fitsHeight = (lines: string[], size: number): boolean => {
-    const lineGapPx = (textEffect === 'strip_bars' ? 20 : 4) + Math.max(0, extraLineSpacingPx);
+    const lineGapPx = (textEffect === 'strip_bars' ? 20 : 8) + Math.max(0, extraLineSpacingPx);
     const sampleMetrics = measureTextMetricsPx(
       lines[0] || 'Ag',
       size,
       typography.fontFamily,
       typography.fontWeight
     );
-    const effectiveHeightMult = Math.max(lineHeightMult, sampleMetrics.metricHeightRatio * 0.96);
-    const lineHeight = size * effectiveHeightMult + lineGapPx;
-    return lines.length * lineHeight <= safeHeightLimit;
+    const effectiveHeightMult = Math.max(lineHeightMult, sampleMetrics.metricHeightRatio * 0.98);
+    let totalHeight = 0;
+    for (let idx = 0; idx < lines.length; idx++) {
+      const lineScale = resolveKineticRoleScale(idx, lines.length);
+      const lineFontPx = size * lineScale;
+      const singleLineH = lineFontPx * effectiveHeightMult;
+      const lineW = measureEffectiveWidth(lines[idx], size, lineScale);
+      const wrappedRows = lineW > safeWidthLimit ? Math.max(1, Math.ceil(lineW / safeWidthLimit)) : 1;
+      const extraStripPad = textEffect === 'strip_bars' ? 20 : 0;
+      totalHeight += wrappedRows * singleLineH + extraStripPad + (idx > 0 ? lineGapPx : 0);
+    }
+    return totalHeight <= safeHeightLimit;
   };
 
   const fits = (lines: string[], size: number): boolean => {
@@ -1011,8 +1086,8 @@ export function computeDynamicLayout(
     const result: string[] = [];
     for (let idx = 0; idx < lines.length; idx++) {
       const ln = lines[idx];
-      const applyHero = heroScale > 1;
-      if (measureEffectiveWidth(ln, targetPx, applyHero) <= safeWidthLimit) {
+      const lineScale = Math.max(resolveKineticRoleScale(idx, lines.length), lines.length === 1 ? maxCandidateHeroScale : 1);
+      if (measureEffectiveWidth(ln, targetPx, resolveKineticRoleScale(idx, lines.length)) <= safeWidthLimit) {
         result.push(ln);
         continue;
       }
@@ -1023,7 +1098,7 @@ export function computeDynamicLayout(
       }
       // Prioritize balanced 2-line wrapping before shrinking font size
       const twoBalanced = splitBalancedTwoLines(ln);
-      if (twoBalanced.every((part) => measureEffectiveWidth(part, targetPx, applyHero) <= safeWidthLimit)) {
+      if (twoBalanced.every((part) => measureEffectiveWidth(part, targetPx, lineScale) <= safeWidthLimit)) {
         result.push(...twoBalanced);
         continue;
       }
@@ -1032,7 +1107,7 @@ export function computeDynamicLayout(
       let current = '';
       for (const word of words) {
         const candidate = current ? `${current} ${word}` : word;
-        if (measureEffectiveWidth(candidate, targetPx, applyHero) <= safeWidthLimit) {
+        if (measureEffectiveWidth(candidate, targetPx, lineScale) <= safeWidthLimit) {
           current = candidate;
         } else if (current) {
           wrappedChunks.push(current);
@@ -1266,7 +1341,8 @@ export function computeTwoLineGroupLayout(
   typography: TypographyConfig,
   viewportWidth = 1920,
   viewportHeight = 1080,
-  uniformCapPx?: number
+  uniformCapPx?: number,
+  alertVisible = false
 ): TwoLineGroupLayoutResult {
   const lineHeightMult =
     typeof typography.lineHeight === 'number' && Number.isFinite(typography.lineHeight)
@@ -1280,51 +1356,84 @@ export function computeTwoLineGroupLayout(
   // Compute combined group fit so both lines fit comfortably inside the Live Output frame at ONE shared size
   const combinedLayout = computeDynamicLayout(combined, typography, viewportWidth, viewportHeight, {
     uniformCapPx,
+    alertVisible,
   });
-  const sharedSize = combinedLayout.fontSize;
+  let sharedSize = combinedLayout.fontSize;
 
-  // Measure each line individually AT that exact shared font size (fixed mode so neither line diverges!)
-  const lockedTyp: TypographyConfig = {
-    ...typography,
-    textScalingMode: 'fixed',
-    autoFitFullScreen: false,
-    manualFontSize: sharedSize,
-    maxFontSize: sharedSize,
-    lockFontSize: true,
+  const safePadPct = Math.min(24, Math.max(1, Number(typography.safeAreaPaddingPct ?? 4)));
+  const safeBottomPct = alertVisible ? Math.max(safePadPct, 15) : safePadPct;
+  const safeFactorH = Math.max(0.45, 1 - (safePadPct + safeBottomPct) / 100);
+  const effect = typography.textEffect || 'none';
+  const extraFrameV =
+    effect === 'editorial_badge'
+      ? 136
+      : effect === 'square_frame' || effect === 'glass_pill' || effect === 'architectural_block' || effect === 'kinetic_corner_brackets'
+      ? 78
+      : effect === 'double_rule' || effect === 'cathedral_crest_divider'
+      ? 96
+      : typography.textBackgroundOpacity > 0
+      ? 48
+      : 0;
+  const availGroupH = Math.max(160, viewportHeight * safeFactorH * 0.97 - extraFrameV);
+
+  const measureGroupAt = (candidatePx: number) => {
+    const lockedTyp: TypographyConfig = {
+      ...typography,
+      textScalingMode: 'fixed',
+      autoFitFullScreen: false,
+      manualFontSize: candidatePx,
+      maxFontSize: candidatePx,
+      lockFontSize: true,
+    };
+    const l1Layout = clean1
+      ? computeDynamicLayout(clean1, lockedTyp, viewportWidth, viewportHeight, { alertVisible })
+      : { fontSize: candidatePx, lines: [], overflowsMinFont: false, suggestSplit: false };
+    const l2Layout = clean2
+      ? computeDynamicLayout(clean2, lockedTyp, viewportWidth, viewportHeight, { alertVisible })
+      : { fontSize: candidatePx, lines: [], overflowsMinFont: false, suggestSplit: false };
+    const singleRowPx = Math.round(candidatePx * lineHeightMult);
+    const slot1H = Math.max(1, l1Layout.lines.length) * singleRowPx;
+    const slot2H = Math.max(1, l2Layout.lines.length || 1) * singleRowPx;
+    const slotGap = Math.max(16, candidatePx * 0.24) + Math.max(0, typography.lineSpacingPx || 0);
+    return {
+      l1Layout,
+      l2Layout,
+      slot1H,
+      slot2H,
+      totalH: slot1H + slotGap + slot2H,
+      overflows: l1Layout.overflowsMinFont || l2Layout.overflowsMinFont || slot1H + slotGap + slot2H > availGroupH,
+    };
   };
-  const l1Layout = clean1
-    ? computeDynamicLayout(clean1, lockedTyp, viewportWidth, viewportHeight)
-    : { fontSize: sharedSize, lines: [], overflowsMinFont: false, suggestSplit: false };
-  const l2Layout = clean2
-    ? computeDynamicLayout(clean2, lockedTyp, viewportWidth, viewportHeight)
-    : { fontSize: sharedSize, lines: [], overflowsMinFont: false, suggestSplit: false };
 
-  // Guarantee identical font size across both lines (minimum of both in case of overflow guard)
-  const finalSize = Math.min(sharedSize, l1Layout.fontSize, clean2 ? l2Layout.fontSize : sharedSize);
-  const finalLockedTyp: TypographyConfig = {
-    ...lockedTyp,
-    manualFontSize: finalSize,
-    maxFontSize: finalSize,
-  };
-  const finalL1 = clean1
-    ? computeDynamicLayout(clean1, finalLockedTyp, viewportWidth, viewportHeight)
-    : { fontSize: finalSize, lines: [], overflowsMinFont: false, suggestSplit: false };
-  const finalL2 = clean2
-    ? computeDynamicLayout(clean2, finalLockedTyp, viewportWidth, viewportHeight)
-    : { fontSize: finalSize, lines: [], overflowsMinFont: false, suggestSplit: false };
-
-  const singleRowPx = Math.round(finalSize * lineHeightMult);
-  const line1SlotHeightPx = Math.max(1, finalL1.lines.length) * singleRowPx;
-  const line2SlotHeightPx = Math.max(1, finalL2.lines.length || 1) * singleRowPx;
+  // Ensure line1Slot + slotGap + line2Slot never overflows vertically when font is large
+  const floorPx = Math.max(24, Math.min(typography.minFontSize ?? 36, sharedSize));
+  let measured = measureGroupAt(sharedSize);
+  if (measured.overflows && typography.autoFitMode !== 'fixed') {
+    let low = floorPx;
+    let high = sharedSize - 1;
+    let best = floorPx;
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const probe = measureGroupAt(mid);
+      if (!probe.overflows) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    sharedSize = best;
+    measured = measureGroupAt(sharedSize);
+  }
 
   return {
-    fontSize: finalSize,
-    line1Lines: finalL1.lines,
-    line2Lines: finalL2.lines,
+    fontSize: sharedSize,
+    line1Lines: measured.l1Layout.lines,
+    line2Lines: measured.l2Layout.lines,
     lineHeightMultiplier: lineHeightMult,
-    line1SlotHeightPx,
-    line2SlotHeightPx,
-    overflowsMinFont: combinedLayout.overflowsMinFont || finalL1.overflowsMinFont || finalL2.overflowsMinFont,
+    line1SlotHeightPx: measured.slot1H,
+    line2SlotHeightPx: measured.slot2H,
+    overflowsMinFont: combinedLayout.overflowsMinFont || measured.overflows,
   };
 }
 
@@ -1468,17 +1577,20 @@ function computeSingleBibleVerseFit(
   bibleTyp: BibleTypographyConfig,
   viewportWidth: number,
   viewportHeight: number,
-  maxCapOverride?: number
+  maxCapOverride?: number,
+  alertVisible = false
 ): DynamicLayoutResult {
   const padPct = Math.max(2, Math.min(14, bibleTyp.safeAreaPaddingPct ?? 5));
-  const safeFactor = Math.max(0.5, 1 - (padPct * 2) / 100);
-  const bgHPad = (bibleTyp.textBackgroundOpacity ?? 0) > 0 ? 88 : 0;
-  const bgVPad = (bibleTyp.textBackgroundOpacity ?? 0) > 0 ? 60 : 0;
+  const safeBottomPct = alertVisible ? Math.max(padPct, 15) : padPct;
+  const safeFactorW = Math.max(0.5, 1 - (padPct * 2) / 100);
+  const safeFactorH = Math.max(0.45, 1 - (padPct + safeBottomPct) / 100);
+  const bgHPad = (bibleTyp.textBackgroundOpacity ?? 0) > 0 ? 96 : 0;
+  const bgVPad = (bibleTyp.textBackgroundOpacity ?? 0) > 0 ? 68 : 0;
   const refFont = bibleTyp.referenceFontSize ?? 46;
-  const refReserve = hasReference ? Math.round(refFont * 1.45 + 36) : 0;
+  const refReserve = hasReference ? Math.round(refFont * 1.45 + 42) : 0;
 
-  const safeWidthLimit = Math.max(420, viewportWidth * safeFactor - bgHPad);
-  const safeHeightLimit = Math.max(220, viewportHeight * safeFactor - bgVPad - refReserve);
+  const safeWidthLimit = Math.max(360, viewportWidth * safeFactorW - bgHPad);
+  const safeHeightLimit = Math.max(180, viewportHeight * safeFactorH - bgVPad - refReserve);
   const lineHFactor = Math.max(1.08, Math.min(1.85, bibleTyp.lineHeight || 1.3));
   const family = bibleTyp.fontFamily || 'Plus Jakarta Sans';
   const weight = bibleTyp.fontWeight || 700;
@@ -1486,14 +1598,15 @@ function computeSingleBibleVerseFit(
   const normalized = bibleTyp.uppercase ? rawText.toUpperCase() : rawText;
 
   const fits = (lines: string[], size: number): boolean => {
-    const totalH = lines.length * size * lineHFactor;
-    if (totalH > safeHeightLimit) return false;
+    let totalLinesCount = 0;
     for (const ln of lines) {
-      if (measureLineWidthPx(ln, size, family, weight) > safeWidthLimit) {
+      const w = measureLineWidthPx(ln, size, family, weight);
+      if (w > safeWidthLimit) {
         return false;
       }
+      totalLinesCount += 1;
     }
-    return true;
+    return totalLinesCount * size * lineHFactor <= safeHeightLimit;
   };
 
   const isAutofit =
@@ -1567,7 +1680,8 @@ export function computeBibleSlideLayout(
   peerSlides: SlideContent[] | null | undefined,
   bibleTyp: BibleTypographyConfig,
   viewportWidth = 1920,
-  viewportHeight = 1080
+  viewportHeight = 1080,
+  alertVisible = false
 ): DynamicLayoutResult {
   if (!activeSlide) {
     return {
@@ -1595,7 +1709,9 @@ export function computeBibleSlideLayout(
         Boolean(peer.reference),
         bibleTyp,
         viewportWidth,
-        viewportHeight
+        viewportHeight,
+        undefined,
+        alertVisible
       );
       if (peerFit.fontSize < minPassageFont) {
         minPassageFont = peerFit.fontSize;
@@ -1608,7 +1724,8 @@ export function computeBibleSlideLayout(
         bibleTyp,
         viewportWidth,
         viewportHeight,
-        minPassageFont
+        minPassageFont,
+        alertVisible
       );
     }
   }
@@ -1618,6 +1735,8 @@ export function computeBibleSlideLayout(
     Boolean(activeSlide.reference),
     bibleTyp,
     viewportWidth,
-    viewportHeight
+    viewportHeight,
+    undefined,
+    alertVisible
   );
 }

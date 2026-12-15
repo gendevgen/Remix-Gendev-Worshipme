@@ -1101,6 +1101,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 }: SlideCanvasProps) {
   const svgUid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const canvasRef = React.useRef<HTMLDivElement | null>(null);
+  const safeAreaRef = React.useRef<HTMLDivElement | null>(null);
+  const fitInnerRef = React.useRef<HTMLDivElement | null>(null);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const ytStreamVideoRef = React.useRef<HTMLVideoElement | null>(null);
   const youtubeIframeRef = React.useRef<HTMLIFrameElement | null>(null);
@@ -1115,6 +1117,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const [ytUseStandardDomain, setYtUseStandardDomain] = useState(false);
   const [measuredBox, setMeasuredBox] = useState<{ width: number; height: number } | null>(null);
   const [fontRevision, setFontRevision] = useState(0);
+  const [domFitScale, setDomFitScale] = useState(1);
+  const domFitPassesRef = React.useRef(0);
   const designDims = useMemo(() => resolveDesignResolution(designResolution), [designResolution]);
 
   React.useEffect(() => {
@@ -1785,7 +1789,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       effectiveTyp,
       designDims.width,
       designDims.height,
-      { hasProgressivePreview }
+      { hasProgressivePreview, alertVisible }
     );
   }, [
     displayText,
@@ -1800,6 +1804,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     lockedSizeTarget,
     designDims.width,
     designDims.height,
+    alertVisible,
     fontRevision,
   ]);
 
@@ -1817,7 +1822,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       },
       designDims.width,
       designDims.height,
-      layout.fontSize
+      layout.fontSize,
+      alertVisible
     );
   }, [
     isProgressiveDualLine,
@@ -1828,6 +1834,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     designDims.width,
     designDims.height,
     layout.fontSize,
+    alertVisible,
     fontRevision,
   ]);
 
@@ -1836,13 +1843,14 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     : measuredBox
     ? Math.max(0.06, Math.min(measuredBox.width / designDims.width, measuredBox.height / designDims.height))
     : scale;
+  const textScale = thumbnailMode ? effectiveScale : effectiveScale * domFitScale;
   const docLowSpec =
     typeof document !== 'undefined' && document.documentElement.classList.contains('gw-low-spec');
   const shouldAnimateBackdrop = (animateBackdrop ?? !thumbnailMode) && !lowSpecMode && !docLowSpec;
 
-  const scaledFontPx = Math.max(6.5, Number((layout.fontSize * effectiveScale).toFixed(2)));
+  const scaledFontPx = Math.max(6.5, Number((layout.fontSize * textScale).toFixed(2)));
   const scaledTwoLinePx = twoLineGroupLayout
-    ? Math.max(6.5, Number((twoLineGroupLayout.fontSize * effectiveScale).toFixed(2)))
+    ? Math.max(6.5, Number((twoLineGroupLayout.fontSize * textScale).toFixed(2)))
     : scaledFontPx;
   const safePadPct =
     isProgressiveDualLine || isTwoWordsProgressive
@@ -1875,8 +1883,121 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
   const bibleLayout = useMemo(() => {
     if (!isScriptureSlide || !slide) return null;
-    return computeBibleSlideLayout(slide, peerSlides, resolvedBibleTyp, designDims.width, designDims.height);
-  }, [isScriptureSlide, slide, peerSlides, resolvedBibleTyp, designDims.width, designDims.height, fontRevision]);
+    return computeBibleSlideLayout(
+      slide,
+      peerSlides,
+      resolvedBibleTyp,
+      designDims.width,
+      designDims.height,
+      alertVisible
+    );
+  }, [
+    isScriptureSlide,
+    slide,
+    peerSlides,
+    resolvedBibleTyp,
+    designDims.width,
+    designDims.height,
+    alertVisible,
+    fontRevision,
+  ]);
+
+  const domFitSignature = [
+    slide?.id || '',
+    displayText,
+    slide?.reference || '',
+    layout.fontSize,
+    twoLineGroupLayout?.fontSize || 0,
+    bibleLayout?.fontSize || 0,
+    typography.fontFamily,
+    typography.fontWeight,
+    typography.manualFontSize ?? '',
+    typography.maxFontSize,
+    typography.textScalingMode || '',
+    typography.autoFitMode || '',
+    typography.textEffect || '',
+    typography.motionLyricStyle || '',
+    typography.displayMode,
+    typography.maxWidthPct ?? 100,
+    typography.safeAreaPaddingPct,
+    typography.lineHeight ?? 1.15,
+    typography.lineSpacingPx ?? 0,
+    typography.letterSpacingEm ?? 0,
+    typography.textAnimation || '',
+    alertVisible ? 1 : 0,
+    measuredBox?.width || 0,
+    measuredBox?.height || 0,
+    designDims.width,
+    designDims.height,
+    fontRevision,
+  ].join('|');
+
+  React.useLayoutEffect(() => {
+    domFitPassesRef.current = 0;
+    setDomFitScale((prev) => (prev === 1 ? prev : 1));
+  }, [domFitSignature]);
+
+  React.useLayoutEffect(() => {
+    if (
+      thumbnailMode ||
+      isBlackScreen ||
+      isClearScreen ||
+      isLogoScreen ||
+      isEmergencyScreen ||
+      isYoutubeLive ||
+      !slide
+    ) {
+      return;
+    }
+    const safeEl = safeAreaRef.current;
+    const innerEl = fitInnerRef.current;
+    if (!safeEl || !innerEl || typeof window === 'undefined') return;
+    const cs = window.getComputedStyle(safeEl);
+    const padL = parseFloat(cs.paddingLeft) || 0;
+    const padR = parseFloat(cs.paddingRight) || 0;
+    const padT = parseFloat(cs.paddingTop) || 0;
+    const padB = parseFloat(cs.paddingBottom) || 0;
+    const availW = Math.max(36, safeEl.clientWidth - padL - padR);
+    const availH = Math.max(28, safeEl.clientHeight - padT - padB);
+
+    const frameEl = innerEl.querySelector<HTMLElement>('[data-text-frame="true"]');
+    const usedW = Math.max(innerEl.scrollWidth, frameEl ? frameEl.scrollWidth : 0);
+    const usedH = Math.max(innerEl.scrollHeight, frameEl ? frameEl.scrollHeight : 0);
+    const frameWOverflow = frameEl ? frameEl.scrollWidth > frameEl.clientWidth + 2 : false;
+    const safeWOverflow = safeEl.scrollWidth > safeEl.clientWidth + 2;
+    const safeHOverflow = safeEl.scrollHeight > safeEl.clientHeight + 2;
+
+    if (
+      (usedW > availW + 2 || usedH > availH + 2 || frameWOverflow || safeWOverflow || safeHOverflow) &&
+      domFitPassesRef.current < 4
+    ) {
+      const ratioW = usedW > availW + 2 ? availW / usedW : 1;
+      const ratioH = usedH > availH + 2 ? availH / usedH : 1;
+      const safeRatioW = safeWOverflow ? safeEl.clientWidth / Math.max(1, safeEl.scrollWidth) : 1;
+      const safeRatioH = safeHOverflow ? safeEl.clientHeight / Math.max(1, safeEl.scrollHeight) : 1;
+      const frameRatioW =
+        frameEl && frameEl.scrollWidth > frameEl.clientWidth + 2
+          ? frameEl.clientWidth / Math.max(1, frameEl.scrollWidth)
+          : 1;
+      const worstRatio = Math.min(ratioW, ratioH, safeRatioW, safeRatioH, frameRatioW);
+      const damped = worstRatio < 0.99 ? Math.max(0.24, Math.min(0.98, worstRatio * 0.96)) : 0.96;
+      const nextScale = Math.max(0.2, Number((domFitScale * damped).toFixed(4)));
+      if (nextScale < domFitScale - 0.004) {
+        domFitPassesRef.current += 1;
+        setDomFitScale(nextScale);
+      }
+    }
+  }, [
+    domFitScale,
+    domFitSignature,
+    thumbnailMode,
+    isBlackScreen,
+    isClearScreen,
+    isLogoScreen,
+    isEmergencyScreen,
+    isYoutubeLive,
+    slide,
+  ]);
 
   if (isBlackScreen) {
     return (
@@ -1890,16 +2011,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const glowIntensity = typography.textGlow ? Math.max(0.1, Math.min(1, typography.textGlowIntensity ?? 0.45)) : 0;
   const glowColorHex = typography.textGlowColor || typography.accentColor || '#A78BFA';
   const textGlowLayer = typography.textGlow
-    ? `0 0 ${Math.max(6, Math.round(28 * glowIntensity * effectiveScale))}px ${glowColorHex}, 0 0 ${Math.max(12, Math.round(56 * glowIntensity * effectiveScale))}px ${glowColorHex}`
+    ? `0 0 ${Math.max(6, Math.round(28 * glowIntensity * textScale))}px ${glowColorHex}, 0 0 ${Math.max(12, Math.round(56 * glowIntensity * textScale))}px ${glowColorHex}`
     : '';
   const baseDropShadow = typography.textShadow
-    ? `0 ${Math.max(1, Math.round(5 * effectiveScale))}px ${Math.max(4, Math.round(24 * effectiveScale))}px rgba(0,0,0,0.95), 0 ${Math.max(1, Math.round(2 * effectiveScale))}px ${Math.max(2, Math.round(8 * effectiveScale))}px rgba(0,0,0,0.88)`
+    ? `0 ${Math.max(1, Math.round(5 * textScale))}px ${Math.max(4, Math.round(24 * textScale))}px rgba(0,0,0,0.95), 0 ${Math.max(1, Math.round(2 * textScale))}px ${Math.max(2, Math.round(8 * textScale))}px rgba(0,0,0,0.88)`
     : '';
   const textShadowStyle = [textGlowLayer, baseDropShadow].filter(Boolean).join(', ') || 'none';
   const previewShadowStyle = typography.textShadow
-    ? `0 ${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(3, Math.round(16 * effectiveScale))}px rgba(0,0,0,0.88)`
+    ? `0 ${Math.max(1, Math.round(3 * textScale))}px ${Math.max(3, Math.round(16 * textScale))}px rgba(0,0,0,0.88)`
     : 'none';
-  const outlineWidthPx = Math.max(0.5, Number((6 * effectiveScale).toFixed(2)));
+  const outlineWidthPx = Math.max(0.5, Number((6 * textScale).toFixed(2)));
   const textOutlineStyle = typography.textOutline
     ? `${outlineWidthPx}px ${typography.outlineColor}`
     : undefined;
@@ -2191,6 +2312,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
         </div>
       ) : !isYoutubeLive && !isClearScreen && slide ? (
         <div
+          ref={safeAreaRef}
+          data-slide-safe-area="true"
           className="relative z-10 w-full h-full flex flex-col"
           style={{
             justifyContent: isScriptureSlide
@@ -2208,29 +2331,54 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             textAlign: isScriptureSlide ? resolvedBibleTyp.textAlign : textAlign,
           }}
         >
+          <div ref={fitInnerRef} className="w-full max-w-full min-w-0 flex flex-col">
           {isRosterSlide && parsedRoster ? (
-            /* STRUCTURED JADWAL PELAYANAN / ROSTER PROJECTOR LAYOUT — LARGE, CRISP, ALIGNED COLONS, SCALES WITH A+/A- */
+            /* STRUCTURED JADWAL PELAYANAN / ROSTER PROJECTOR LAYOUT — LARGE, CRISP, ALIGNED COLONS, BOUNDED INSIDE BOX */
             (() => {
-              const rowCount = parsedRoster.rows.length;
+              const rowCount = Math.max(1, parsedRoster.rows.length);
               const useTwoCols = rowCount >= 11;
-              const fontBoost = Math.max(
-                0.7,
-                Math.min(2.25, (typography.manualFontSize || typography.maxFontSize || 124) / 112)
-              );
+              const visibleRowSlots = useTwoCols ? Math.ceil(rowCount / 2) : rowCount;
+              const maxRoleLen = Math.max(4, ...parsedRoster.rows.map((r) => r.role.length));
+              const maxPersonLen = Math.max(4, ...parsedRoster.rows.map((r) => r.person.length));
+              const longestRowChars = maxRoleLen + maxPersonLen + 3;
+
+              const bottomPadPct = alertVisible && alertMessage.trim() ? Math.max(safePadPct, 15) : safePadPct;
+              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * 0.9;
+              const availDesignH = designDims.height * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
+              const userTarget = typography.manualFontSize || typography.maxFontSize || 124;
+              const fontBoost = Math.max(0.7, Math.min(2.35, userTarget / 112));
               const baseTitle = rowCount <= 5 ? 88 : rowCount <= 8 ? 78 : rowCount <= 11 ? 68 : 60;
               const baseRow = rowCount <= 5 ? 68 : rowCount <= 8 ? 58 : rowCount <= 11 ? 50 : 44;
-              const titlePx = Math.max(8, Math.round(baseTitle * fontBoost * effectiveScale));
-              const rowPx = Math.max(6, Math.round(baseRow * fontBoost * effectiveScale));
+              const rawTitle = baseTitle * fontBoost;
+              const rawRow = baseRow * fontBoost;
+              const estHeightAtBoost =
+                (parsedRoster.heading ? rawTitle * 1.24 + 46 : 0) +
+                visibleRowSlots * rawRow * 1.28 +
+                Math.max(0, visibleRowSlots - 1) * 14 +
+                parsedRoster.extraLines.length * rawRow * 1.15;
+              const colWidthLimit = useTwoCols ? availDesignW * 0.47 : availDesignW;
+              const estWidthAtBoost = longestRowChars * rawRow * 0.62;
+              const estTitleWidth = parsedRoster.heading ? parsedRoster.heading.length * rawTitle * 0.66 : 0;
+              const clampFactor = Math.min(
+                1,
+                availDesignH / Math.max(1, estHeightAtBoost),
+                colWidthLimit / Math.max(1, estWidthAtBoost),
+                availDesignW / Math.max(1, estTitleWidth)
+              );
+
+              const titlePx = Math.max(8, Math.round(rawTitle * clampFactor * textScale));
+              const rowPx = Math.max(6, Math.round(rawRow * clampFactor * textScale));
               const rowGapPx = Math.max(
                 2,
-                Math.round((rowCount <= 5 ? 20 : rowCount <= 8 ? 16 : rowCount <= 11 ? 12 : 9) * effectiveScale)
+                Math.round((rowCount <= 5 ? 20 : rowCount <= 8 ? 16 : rowCount <= 11 ? 12 : 9) * clampFactor * textScale)
               );
-              const colGapPx = Math.max(4, Math.round(24 * effectiveScale));
+              const colGapPx = Math.max(4, Math.round(24 * clampFactor * textScale));
 
               return (
                 <div
                   key={`roster-${slide.id}-${slide.text}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
-                  className={`w-full h-full flex flex-col items-center justify-center ${transitionClass}`}
+                  data-text-frame="true"
+                  className={`w-full max-w-full min-w-0 flex flex-col items-center justify-center ${transitionClass}`}
                   style={{
                     animationDuration: `${animDurationMs}ms`,
                     backgroundColor:
@@ -2238,16 +2386,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                         ? `rgba(0, 0, 0, ${typography.textBackgroundOpacity})`
                         : 'transparent',
                     borderRadius:
-                      typography.textBackgroundOpacity > 0 ? `${Math.max(4, Math.round(20 * effectiveScale))}px` : undefined,
+                      typography.textBackgroundOpacity > 0 ? `${Math.max(4, Math.round(20 * textScale))}px` : undefined,
                   }}
                 >
                   {parsedRoster.heading && (
                     <div
-                      className="w-full text-center flex flex-col items-center"
-                      style={{ marginBottom: `${Math.max(4, Math.round(30 * effectiveScale))}px` }}
+                      className="w-full max-w-full text-center flex flex-col items-center"
+                      style={{ marginBottom: `${Math.max(4, Math.round(30 * clampFactor * textScale))}px` }}
                     >
                       <h2
-                        className="font-display font-extrabold tracking-[0.04em] uppercase leading-[1.12]"
+                        className="font-display font-extrabold tracking-[0.04em] uppercase leading-[1.12] max-w-full break-words"
                         style={{
                           fontFamily: resolveFontStack(typography.fontFamily),
                           fontSize: `${titlePx}px`,
@@ -2262,8 +2410,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       <div
                         className="rounded-full bg-gradient-to-r from-transparent via-amber-300/90 to-transparent"
                         style={{
-                          marginTop: `${Math.max(2, Math.round(14 * effectiveScale))}px`,
-                          height: `${Math.max(1, Math.round(3.5 * effectiveScale))}px`,
+                          marginTop: `${Math.max(2, Math.round(14 * clampFactor * textScale))}px`,
+                          height: `${Math.max(1, Math.round(3.5 * textScale))}px`,
                           width: '56%',
                         }}
                       />
@@ -2272,16 +2420,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
                   {useTwoCols ? (
                     <div
-                      className="grid grid-cols-2 w-full max-w-[94%] mx-auto"
-                      style={{ columnGap: `${Math.max(6, Math.round(48 * effectiveScale))}px`, rowGap: `${rowGapPx}px` }}
+                      className="grid grid-cols-2 w-full max-w-[94%] mx-auto min-w-0"
+                      style={{ columnGap: `${Math.max(6, Math.round(48 * clampFactor * textScale))}px`, rowGap: `${rowGapPx}px` }}
                     >
                       {parsedRoster.rows.map((r, idx) => (
                         <div
                           key={idx}
-                          className="grid items-baseline text-left"
+                          className="grid items-baseline text-left min-w-0"
                           style={{
                             gridTemplateColumns: 'minmax(0, 44%) auto minmax(0, 56%)',
-                            columnGap: `${Math.max(2, Math.round(14 * effectiveScale))}px`,
+                            columnGap: `${Math.max(2, Math.round(14 * clampFactor * textScale))}px`,
                             fontFamily: `"${typography.fontFamily}", "Plus Jakarta Sans", sans-serif`,
                             fontSize: `${rowPx}px`,
                             lineHeight: 1.2,
@@ -2289,17 +2437,17 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                             ...hdFontCrispCss,
                           }}
                         >
-                          <span className="font-bold text-amber-200 tracking-wide truncate">{r.role}</span>
+                          <span className="font-bold text-amber-200 tracking-wide break-words min-w-0">{r.role}</span>
                           <span className="font-bold text-amber-300/90">:</span>
-                          <span className="font-extrabold text-white tracking-wide truncate">{r.person}</span>
+                          <span className="font-extrabold text-white tracking-wide break-words min-w-0">{r.person}</span>
                         </div>
                       ))}
                     </div>
                   ) : (
                     <div
-                      className="inline-grid max-w-[92%] mx-auto text-left"
+                      className="inline-grid w-auto max-w-[92%] mx-auto text-left min-w-0"
                       style={{
-                        gridTemplateColumns: 'max-content auto minmax(0, 1fr)',
+                        gridTemplateColumns: 'minmax(0, max-content) auto minmax(0, 1fr)',
                         columnGap: `${colGapPx}px`,
                         rowGap: `${rowGapPx}px`,
                         fontFamily: `"${typography.fontFamily}", "Plus Jakarta Sans", sans-serif`,
@@ -2312,11 +2460,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     >
                       {parsedRoster.rows.map((r, idx) => (
                         <React.Fragment key={idx}>
-                          <span className="font-bold text-amber-200 tracking-[0.03em] whitespace-nowrap">
+                          <span className="font-bold text-amber-200 tracking-[0.03em] break-words min-w-0">
                             {r.role}
                           </span>
                           <span className="font-bold text-amber-300/95">:</span>
-                          <span className="font-extrabold text-white tracking-[0.02em] break-words">
+                          <span className="font-extrabold text-white tracking-[0.02em] break-words min-w-0">
                             {r.person}
                           </span>
                         </React.Fragment>
@@ -2326,13 +2474,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
                   {parsedRoster.extraLines.length > 0 && (
                     <div
-                      className="text-center max-w-[88%]"
-                      style={{ marginTop: `${Math.max(3, Math.round(24 * effectiveScale))}px` }}
+                      className="text-center max-w-[88%] min-w-0"
+                      style={{ marginTop: `${Math.max(3, Math.round(24 * clampFactor * textScale))}px` }}
                     >
                       {parsedRoster.extraLines.map((ln, idx) => (
                         <p
                           key={idx}
-                          className="font-semibold text-white/95 leading-snug"
+                          className="font-semibold text-white/95 leading-snug break-words"
                           style={{
                             fontSize: `${Math.max(6, Math.round(rowPx * 0.85))}px`,
                             textShadow: textShadowStyle,
@@ -2347,7 +2495,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               );
             })()
           ) : isPrayerOrStructuredSlide ? (
-            /* STRUCTURED DOA-DOA / PENGUMUMAN / POIN KHOTBAH LAYOUT — BIG HEADER + CRISP LIST, SCALES WITH A+/A- */
+            /* STRUCTURED DOA-DOA / PENGUMUMAN / POIN KHOTBAH LAYOUT — BIG HEADER + CRISP LIST, BOUNDED INSIDE BOX */
             (() => {
               const allLines = (slide.text || '')
                 .split('\n')
@@ -2357,29 +2505,49 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const heading = hasListBody ? allLines[0] : slide.label || '';
               const bodyLines = hasListBody ? allLines.slice(1) : allLines;
               const isNumberedOrBulleted = bodyLines.some((l) => /^\d+[.)]|^[•\-*]/.test(l));
-              const lineCount = bodyLines.length;
-              const fontBoost = Math.max(
-                0.7,
-                Math.min(2.25, (typography.manualFontSize || typography.maxFontSize || 124) / 112)
-              );
+              const lineCount = Math.max(1, bodyLines.length);
+
+              const bottomPadPct = alertVisible && alertMessage.trim() ? Math.max(safePadPct, 15) : safePadPct;
+              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * 0.9;
+              const availDesignH = designDims.height * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
+              const userTarget = typography.manualFontSize || typography.maxFontSize || 124;
+              const fontBoost = Math.max(0.7, Math.min(2.35, userTarget / 112));
               const baseHeading = lineCount <= 4 ? 84 : lineCount <= 7 ? 74 : 64;
               const baseBody = lineCount <= 4 ? 66 : lineCount <= 6 ? 56 : lineCount <= 8 ? 48 : 42;
-              const headingPx = Math.max(8, Math.round(baseHeading * fontBoost * effectiveScale));
-              const bodyPx = Math.max(6, Math.round(baseBody * fontBoost * effectiveScale));
+              const rawHeading = baseHeading * fontBoost;
+              const rawBody = baseBody * fontBoost;
+              const estTotalWrappedLines = bodyLines.reduce(
+                (acc, ln) => acc + Math.max(1, Math.ceil((ln.length * rawBody * 0.6) / Math.max(200, availDesignW))),
+                0
+              );
+              const estHeight =
+                (heading ? rawHeading * 1.22 + 44 : 0) +
+                estTotalWrappedLines * rawBody * 1.3 +
+                Math.max(0, lineCount - 1) * 16;
+              const estHeadingW = heading ? heading.length * rawHeading * 0.66 : 0;
+              const clampFactor = Math.min(
+                1,
+                availDesignH / Math.max(1, estHeight),
+                availDesignW / Math.max(1, estHeadingW)
+              );
+
+              const headingPx = Math.max(8, Math.round(rawHeading * clampFactor * textScale));
+              const bodyPx = Math.max(6, Math.round(rawBody * clampFactor * textScale));
 
               return (
                 <div
                   key={`structured-${slide.id}-${slide.text}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
-                  className={`w-full h-full flex flex-col items-center justify-center ${transitionClass}`}
+                  data-text-frame="true"
+                  className={`w-full max-w-full min-w-0 flex flex-col items-center justify-center ${transitionClass}`}
                   style={{ animationDuration: `${animDurationMs}ms` }}
                 >
                   {heading && (
                     <div
-                      className="w-full text-center flex flex-col items-center"
-                      style={{ marginBottom: `${Math.max(4, Math.round(28 * effectiveScale))}px` }}
+                      className="w-full max-w-full text-center flex flex-col items-center"
+                      style={{ marginBottom: `${Math.max(4, Math.round(28 * clampFactor * textScale))}px` }}
                     >
                       <h2
-                        className="font-display font-extrabold tracking-[0.03em] uppercase leading-[1.15]"
+                        className="font-display font-extrabold tracking-[0.03em] uppercase leading-[1.15] max-w-full break-words"
                         style={{
                           fontFamily: resolveFontStack(typography.fontFamily),
                           fontSize: `${headingPx}px`,
@@ -2394,8 +2562,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       <div
                         className="rounded-full bg-gradient-to-r from-transparent via-amber-300/85 to-transparent"
                         style={{
-                          marginTop: `${Math.max(2, Math.round(14 * effectiveScale))}px`,
-                          height: `${Math.max(1, Math.round(3 * effectiveScale))}px`,
+                          marginTop: `${Math.max(2, Math.round(14 * clampFactor * textScale))}px`,
+                          height: `${Math.max(1, Math.round(3 * textScale))}px`,
                           width: '46%',
                         }}
                       />
@@ -2403,19 +2571,20 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   )}
 
                   <div
-                    className={`max-w-[90%] mx-auto flex flex-col ${isNumberedOrBulleted ? 'text-left' : 'text-center'}`}
-                    style={{ rowGap: `${Math.max(2, Math.round(18 * effectiveScale))}px` }}
+                    className={`w-full max-w-[90%] mx-auto min-w-0 flex flex-col ${isNumberedOrBulleted ? 'text-left' : 'text-center'}`}
+                    style={{ rowGap: `${Math.max(2, Math.round(18 * clampFactor * textScale))}px` }}
                   >
                     {bodyLines.map((ln, idx) => (
                       <p
                         key={idx}
-                        className="leading-[1.28] whitespace-pre-wrap break-words"
+                        className="leading-[1.28] whitespace-pre-wrap break-words max-w-full min-w-0"
                         style={{
                           fontFamily: `"${typography.fontFamily}", "Plus Jakarta Sans", sans-serif`,
                           fontWeight: Math.max(typography.fontWeight, 700),
                           fontSize: `${bodyPx}px`,
                           color: typography.textColor,
                           textShadow: textShadowStyle,
+                          overflowWrap: 'break-word',
                           ...textStrokeExtras,
                           ...hdFontCrispCss,
                         }}
@@ -2435,10 +2604,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               effect === 'blockbuster_clean_stack' ||
               effect === 'script_celestial_ink' ||
               effect === 'brush_swoosh_underline';
-            const neonGlowShadow = `0 0 ${Math.max(2, Math.round(10 * effectiveScale))}px rgba(255,255,255,0.9), 0 0 ${Math.max(4, Math.round(24 * effectiveScale))}px ${typography.accentColor || '#2563EB'}, 0 0 ${Math.max(8, Math.round(48 * effectiveScale))}px #1D4ED8`;
-            const neonStrokeWidth = Math.max(1.1, Number((3.4 * effectiveScale).toFixed(2)));
+            const neonGlowShadow = `0 0 ${Math.max(2, Math.round(10 * textScale))}px rgba(255,255,255,0.9), 0 0 ${Math.max(4, Math.round(24 * textScale))}px ${typography.accentColor || '#2563EB'}, 0 0 ${Math.max(8, Math.round(48 * textScale))}px #1D4ED8`;
+            const neonStrokeWidth = Math.max(1.1, Number((3.4 * textScale).toFixed(2)));
             const ruleWidth = textAlign === 'center' ? '76%' : '88%';
-            const ruleHeight = Math.max(1, Math.round(3.5 * effectiveScale));
+            const ruleHeight = Math.max(1, Math.round(3.5 * textScale));
             const alignItemsClass =
               textAlign === 'left' ? 'items-start' : textAlign === 'right' ? 'items-end' : 'items-center';
             const activeAnimType = typography.textAnimation || 'none';
@@ -2477,20 +2646,30 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             const renderLineWordsForAnim = (node: React.ReactNode, lineText: string, baseDelayMs: number) => {
               if (typeof node !== 'string') return node;
               if (activeAnimType === 'char_stagger') {
-                const chars = Array.from(lineText);
                 const charStep = Math.max(10, Math.min(80, Math.round(staggerStepMs * 0.48)));
-                return chars.map((ch, cIdx) => (
-                  <span
-                    key={cIdx}
-                    className={`ew-char-cascade inline-block ${transitionClass}`}
-                    style={{
-                      animationDuration: `${animDurationMs}ms`,
-                      animationDelay: `${animDelayMs + baseDelayMs + Math.min(cIdx, 48) * charStep}ms`,
-                      whiteSpace: ch === ' ' ? 'pre' : undefined,
-                    }}
-                  >
-                    {ch === ' ' ? '\u00A0' : ch}
-                  </span>
+                const words = lineText.trim().split(/\s+/).filter(Boolean);
+                let globalCharIdx = 0;
+                return words.map((word, wIdx) => (
+                  <React.Fragment key={wIdx}>
+                    <span className="inline-block whitespace-nowrap max-w-full">
+                      {Array.from(word).map((ch, cIdx) => {
+                        const myIdx = globalCharIdx++;
+                        return (
+                          <span
+                            key={cIdx}
+                            className={`ew-char-cascade inline-block ${transitionClass}`}
+                            style={{
+                              animationDuration: `${animDurationMs}ms`,
+                              animationDelay: `${animDelayMs + baseDelayMs + Math.min(myIdx, 48) * charStep}ms`,
+                            }}
+                          >
+                            {ch}
+                          </span>
+                        );
+                      })}
+                    </span>
+                    {wIdx < words.length - 1 ? ' ' : null}
+                  </React.Fragment>
                 ));
               }
               if (
@@ -2528,7 +2707,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   effect === 'split_highlight'
                     ? {
                         color: accentHex,
-                        textShadow: `0 0 ${Math.max(4, Math.round(18 * effectiveScale))}px ${accentHex}, ${textShadowStyle}`,
+                        textShadow: `0 0 ${Math.max(4, Math.round(18 * textScale))}px ${accentHex}, ${textShadowStyle}`,
                       }
                     : effect === 'duotone_clean' && lineIdx % 2 === 1
                     ? { color: typography.textColor }
@@ -2671,15 +2850,15 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 : typography.fontWeight;
 
               const goldGlowHex = typography.accentColor || '#FACC15';
-              const inkShadowOffset = Math.max(1.5, Math.round(5 * effectiveScale));
+              const inkShadowOffset = Math.max(1.5, Math.round(5 * textScale));
               const glowTextShadow = isCrispOutlineInk
                 ? `${inkShadowOffset}px ${inkShadowOffset}px 0px ${accentHex}`
                 : isScriptCelestialInk
-                ? `0 ${Math.max(1.5, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(10, 6, 2, 0.88)`
+                ? `0 ${Math.max(1.5, Math.round(4 * textScale))}px ${Math.max(4, Math.round(14 * textScale))}px rgba(10, 6, 2, 0.88)`
                 : isBlockbusterStack
-                ? `0 ${Math.max(2, Math.round(6 * effectiveScale))}px ${Math.max(6, Math.round(22 * effectiveScale))}px rgba(4, 12, 24, 0.72)`
+                ? `0 ${Math.max(2, Math.round(6 * textScale))}px ${Math.max(6, Math.round(22 * textScale))}px rgba(4, 12, 24, 0.72)`
                 : isBrushSwoosh
-                ? `${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(2, Math.round(6 * effectiveScale))}px ${Math.max(5, Math.round(16 * effectiveScale))}px rgba(28, 4, 44, 0.78)`
+                ? `${Math.max(1, Math.round(3 * textScale))}px ${Math.max(2, Math.round(6 * textScale))}px ${Math.max(5, Math.round(16 * textScale))}px rgba(28, 4, 44, 0.78)`
                 : isGradientText ||
                   isHollowEchoLine ||
                   isHighlightTapeLine ||
@@ -2695,13 +2874,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 : effect === 'neon_blue_outline'
                 ? neonGlowShadow
                 : effect === 'gold_leaf_glow'
-                ? `0 0 ${Math.max(4, Math.round(22 * effectiveScale))}px rgba(250, 204, 21, ${
+                ? `0 0 ${Math.max(4, Math.round(22 * textScale))}px rgba(250, 204, 21, ${
                     isGoldHero ? '0.62' : '0.32'
                   }), ${textShadowStyle}`
                 : isRoyalGoldSilver
                 ? 'none'
                 : motionStyle === 'cinematic_glow'
-                ? `0 0 ${Math.max(6, Math.round(28 * effectiveScale))}px rgba(255,255,255,0.34), ${textShadowStyle}`
+                ? `0 0 ${Math.max(6, Math.round(28 * textScale))}px rgba(255,255,255,0.34), ${textShadowStyle}`
                 : textShadowStyle;
 
               const color =
@@ -2736,17 +2915,17 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   ? `${typography.letterSpacingEm}em`
                   : undefined;
 
-              const crispInkWidth = Math.max(1.2, Number((3.4 * effectiveScale).toFixed(2)));
-              const scriptInkWidth = Math.max(1.4, Number((4.8 * effectiveScale).toFixed(2)));
+              const crispInkWidth = Math.max(1.2, Number((3.4 * textScale).toFixed(2)));
+              const scriptInkWidth = Math.max(1.4, Number((4.8 * textScale).toFixed(2)));
               const specialEffectsCss: React.CSSProperties = isHollowEchoLine
                 ? {
                     WebkitTextFillColor: 'transparent',
-                    WebkitTextStroke: `${Math.max(1, Number((2.6 * effectiveScale).toFixed(2)))}px ${
+                    WebkitTextStroke: `${Math.max(1, Number((2.6 * textScale).toFixed(2)))}px ${
                       typography.outlineColor || typography.textColor || '#FFFFFF'
                     }`,
                     paintOrder: 'stroke fill',
                     filter: typography.textShadow
-                      ? `drop-shadow(0 ${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(3, Math.round(12 * effectiveScale))}px rgba(0,0,0,0.85))`
+                      ? `drop-shadow(0 ${Math.max(1, Math.round(3 * textScale))}px ${Math.max(3, Math.round(12 * textScale))}px rgba(0,0,0,0.85))`
                       : undefined,
                   }
                 : isScriptCelestialInk
@@ -2778,8 +2957,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     WebkitTextFillColor: 'transparent',
                     color: 'transparent',
                     filter: isRoyalSilverLine
-                      ? `drop-shadow(0 ${Math.max(2, Math.round(5 * effectiveScale))}px ${Math.max(4, Math.round(12 * effectiveScale))}px rgba(2,6,23,0.94)) drop-shadow(0 0 ${Math.max(3, Math.round(10 * effectiveScale))}px rgba(226,232,240,0.32))`
-                      : `drop-shadow(0 ${Math.max(2, Math.round(5 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(10,6,2,0.95)) drop-shadow(0 0 ${Math.max(4, Math.round(16 * effectiveScale))}px rgba(250,204,21,0.45))`,
+                      ? `drop-shadow(0 ${Math.max(2, Math.round(5 * textScale))}px ${Math.max(4, Math.round(12 * textScale))}px rgba(2,6,23,0.94)) drop-shadow(0 0 ${Math.max(3, Math.round(10 * textScale))}px rgba(226,232,240,0.32))`
+                      : `drop-shadow(0 ${Math.max(2, Math.round(5 * textScale))}px ${Math.max(4, Math.round(14 * textScale))}px rgba(10,6,2,0.95)) drop-shadow(0 0 ${Math.max(4, Math.round(16 * textScale))}px rgba(250,204,21,0.45))`,
                   }
                 : isGradientText
                 ? {
@@ -2789,7 +2968,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     WebkitTextFillColor: 'transparent',
                     color: 'transparent',
                     filter: typography.textShadow
-                      ? `drop-shadow(0 ${Math.max(1, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(14 * effectiveScale))}px rgba(0,0,0,0.88))`
+                      ? `drop-shadow(0 ${Math.max(1, Math.round(4 * textScale))}px ${Math.max(4, Math.round(14 * textScale))}px rgba(0,0,0,0.88))`
                       : undefined,
                   }
                 : undefined;
@@ -2842,16 +3021,19 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                       : undefined,
                   padding:
                     effect === 'strip_bars'
-                      ? `${Math.max(2, Math.round(10 * effectiveScale))}px ${Math.max(8, Math.round(40 * effectiveScale))}px`
+                      ? `${Math.max(2, Math.round(10 * textScale))}px ${Math.max(8, Math.round(40 * textScale))}px`
                       : isHighlightTapeLine
-                      ? `${Math.max(2, Math.round(8 * effectiveScale))}px ${Math.max(8, Math.round(30 * effectiveScale))}px`
+                      ? `${Math.max(2, Math.round(8 * textScale))}px ${Math.max(8, Math.round(30 * textScale))}px`
                       : undefined,
                   width: effect === 'strip_bars' ? '88%' : undefined,
+                  maxWidth: '100%',
+                  boxSizing: 'border-box',
+                  overflowWrap: 'break-word',
                   borderRadius:
                     effect === 'strip_bars'
-                      ? `${Math.max(2, Math.round(6 * effectiveScale))}px`
+                      ? `${Math.max(2, Math.round(6 * textScale))}px`
                       : isHighlightTapeLine
-                      ? `${Math.max(2, Math.round(4 * effectiveScale))}px`
+                      ? `${Math.max(2, Math.round(4 * textScale))}px`
                       : undefined,
                   display: isHighlightTapeLine ? 'inline-block' : undefined,
                   ...hdFontCrispCss,
@@ -2860,10 +3042,12 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               };
             };
 
-            const bracketArm = Math.max(10, Math.round(44 * effectiveScale));
-            const bracketThick = Math.max(2, Math.round(5 * effectiveScale));
+            const bracketArm = Math.max(10, Math.round(44 * textScale));
+            const bracketThick = Math.max(2, Math.round(5 * textScale));
             const resolvedMaxWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? 100));
             const activeFrameStyle: React.CSSProperties = {
+              boxSizing: 'border-box',
+              minWidth: 0,
               backgroundColor:
                 effect === 'glass_pill'
                   ? isDarkInk
@@ -2920,51 +3104,51 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 effect === 'architectural_block' ||
                 effect === 'editorial_badge' ||
                 effect === 'kinetic_corner_brackets'
-                  ? `${Math.max(6, Math.round(30 * effectiveScale))}px ${Math.max(10, Math.round(48 * effectiveScale))}px`
+                  ? `${Math.max(6, Math.round(30 * textScale))}px ${Math.max(10, Math.round(48 * textScale))}px`
                   : effect === 'accent_left_bar'
-                  ? `${Math.max(4, Math.round(18 * effectiveScale))}px ${Math.max(8, Math.round(36 * effectiveScale))}px`
+                  ? `${Math.max(4, Math.round(18 * textScale))}px ${Math.max(8, Math.round(36 * textScale))}px`
                   : typography.textBackgroundOpacity > 0 && effect !== 'strip_bars'
-                  ? `${Math.max(3, Math.round(20 * effectiveScale))}px ${Math.max(6, Math.round(32 * effectiveScale))}px`
+                  ? `${Math.max(3, Math.round(20 * textScale))}px ${Math.max(6, Math.round(32 * textScale))}px`
                   : '0',
               border:
                 effect === 'square_frame'
-                  ? `${Math.max(1.2, Number((5 * effectiveScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.82)' : 'rgba(255,255,255,0.92)'}`
+                  ? `${Math.max(1.2, Number((5 * textScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.82)' : 'rgba(255,255,255,0.92)'}`
                   : effect === 'architectural_block'
-                  ? `${Math.max(1, Number((2.5 * effectiveScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.22)' : 'rgba(255,255,255,0.28)'}`
+                  ? `${Math.max(1, Number((2.5 * textScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.22)' : 'rgba(255,255,255,0.28)'}`
                   : effect === 'glass_pill'
-                  ? `${Math.max(1, Number((2 * effectiveScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.18)' : 'rgba(255,255,255,0.24)'}`
+                  ? `${Math.max(1, Number((2 * textScale).toFixed(1)))}px solid ${isDarkInk ? 'rgba(24,24,27,0.18)' : 'rgba(255,255,255,0.24)'}`
                   : undefined,
               borderTop:
                 effect === 'architectural_block'
-                  ? `${Math.max(2, Math.round(6 * effectiveScale))}px solid ${accentHex}`
+                  ? `${Math.max(2, Math.round(6 * textScale))}px solid ${accentHex}`
                   : effect === 'editorial_badge'
-                  ? `${Math.max(1, Number((2 * effectiveScale).toFixed(1)))}px solid ${accentHex}`
+                  ? `${Math.max(1, Number((2 * textScale).toFixed(1)))}px solid ${accentHex}`
                   : undefined,
               borderBottom:
                 effect === 'editorial_badge'
-                  ? `${Math.max(1, Number((2 * effectiveScale).toFixed(1)))}px solid ${accentHex}`
+                  ? `${Math.max(1, Number((2 * textScale).toFixed(1)))}px solid ${accentHex}`
                   : undefined,
               borderLeft:
                 effect === 'accent_left_bar'
-                  ? `${Math.max(2.5, Math.round(10 * effectiveScale))}px solid ${accentHex}`
+                  ? `${Math.max(2.5, Math.round(10 * textScale))}px solid ${accentHex}`
                   : effect === 'architectural_block'
-                  ? `${Math.max(3.5, Math.round(16 * effectiveScale))}px solid ${accentHex}`
+                  ? `${Math.max(3.5, Math.round(16 * textScale))}px solid ${accentHex}`
                   : undefined,
               boxShadow:
                 effect === 'square_frame'
-                  ? `0 ${Math.max(1, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(20 * effectiveScale))}px rgba(0,0,0,0.45)`
+                  ? `0 ${Math.max(1, Math.round(4 * textScale))}px ${Math.max(4, Math.round(20 * textScale))}px rgba(0,0,0,0.45)`
                   : effect === 'glass_pill'
-                  ? `0 ${Math.max(2, Math.round(14 * effectiveScale))}px ${Math.max(8, Math.round(32 * effectiveScale))}px rgba(0,0,0,0.5)`
+                  ? `0 ${Math.max(2, Math.round(14 * textScale))}px ${Math.max(8, Math.round(32 * textScale))}px rgba(0,0,0,0.5)`
                   : undefined,
               borderRadius:
                 effect === 'glass_pill'
-                  ? `${Math.max(6, Math.round(26 * effectiveScale))}px`
+                  ? `${Math.max(6, Math.round(26 * textScale))}px`
                   : effect === 'architectural_block' || effect === 'editorial_badge' || effect === 'kinetic_corner_brackets'
                   ? '2px'
                   : effect === 'accent_left_bar'
-                  ? `0 ${Math.max(4, Math.round(16 * effectiveScale))}px ${Math.max(4, Math.round(16 * effectiveScale))}px 0`
+                  ? `0 ${Math.max(4, Math.round(16 * textScale))}px ${Math.max(4, Math.round(16 * textScale))}px 0`
                   : typography.textBackgroundOpacity > 0 && effect !== 'square_frame' && effect !== 'strip_bars'
-                  ? `${Math.max(4, Math.round(20 * effectiveScale))}px`
+                  ? `${Math.max(4, Math.round(20 * textScale))}px`
                   : undefined,
               width:
                 effect === 'square_frame' ||
@@ -2987,18 +3171,18 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   : undefined,
               rowGap:
                 typography.lineSpacingPx && typography.lineSpacingPx > 0
-                  ? `${Math.max(1, Math.round((8 + typography.lineSpacingPx) * effectiveScale))}px`
+                  ? `${Math.max(1, Math.round((8 + typography.lineSpacingPx) * textScale))}px`
                   : effect === 'strip_bars'
-                  ? `${Math.max(2, Math.round(12 * effectiveScale))}px`
+                  ? `${Math.max(2, Math.round(12 * textScale))}px`
                   : effect === 'blockbuster_clean_stack' ||
                     motionStyle === 'poster_hero_stack' ||
                     motionStyle === 'concert_billboard'
-                  ? `${Math.max(0.5, Math.round(2 * effectiveScale))}px`
+                  ? `${Math.max(0.5, Math.round(2 * textScale))}px`
                   : motionStyle === 'split_cadence' || motionStyle === 'magazine_spread'
-                  ? `${Math.max(3, Math.round(16 * effectiveScale))}px`
+                  ? `${Math.max(3, Math.round(16 * textScale))}px`
                   : motionStyle === 'monolith_column'
-                  ? `${Math.max(1, Math.round(4 * effectiveScale))}px`
-                  : `${Math.max(2, Math.round(8 * effectiveScale))}px`,
+                  ? `${Math.max(1, Math.round(4 * textScale))}px`
+                  : `${Math.max(2, Math.round(8 * textScale))}px`,
             };
 
             const renderBrushSwooshSvg = (isBetweenLines = false) => (
@@ -3008,10 +3192,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 aria-hidden="true"
                 style={{
                   width: textAlign === 'center' ? '74%' : '82%',
-                  height: `${Math.max(4, Math.round(26 * effectiveScale))}px`,
-                  marginTop: `${Math.max(1, Math.round((isBetweenLines ? 4 : 10) * effectiveScale))}px`,
-                  marginBottom: isBetweenLines ? `${Math.max(2, Math.round(8 * effectiveScale))}px` : 0,
-                  filter: `drop-shadow(0 ${Math.max(1, Math.round(3 * effectiveScale))}px ${Math.max(3, Math.round(10 * effectiveScale))}px rgba(32, 4, 48, 0.72))`,
+                  height: `${Math.max(4, Math.round(26 * textScale))}px`,
+                  marginTop: `${Math.max(1, Math.round((isBetweenLines ? 4 : 10) * textScale))}px`,
+                  marginBottom: isBetweenLines ? `${Math.max(2, Math.round(8 * textScale))}px` : 0,
+                  filter: `drop-shadow(0 ${Math.max(1, Math.round(3 * textScale))}px ${Math.max(3, Math.round(10 * textScale))}px rgba(32, 4, 48, 0.72))`,
                 }}
               >
                 <path
@@ -3026,23 +3210,23 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 className="flex items-center justify-center"
                 style={{
                   width: textAlign === 'center' ? '44%' : '52%',
-                  gap: `${Math.max(4, Math.round(16 * effectiveScale))}px`,
-                  marginBottom: position === 'top' ? `${Math.max(3, Math.round(20 * effectiveScale))}px` : 0,
-                  marginTop: position === 'bottom' ? `${Math.max(3, Math.round(20 * effectiveScale))}px` : 0,
+                  gap: `${Math.max(4, Math.round(16 * textScale))}px`,
+                  marginBottom: position === 'top' ? `${Math.max(3, Math.round(20 * textScale))}px` : 0,
+                  marginTop: position === 'bottom' ? `${Math.max(3, Math.round(20 * textScale))}px` : 0,
                 }}
               >
                 <div
                   style={{
                     flex: 1,
-                    height: `${Math.max(1, Math.round(2 * effectiveScale))}px`,
+                    height: `${Math.max(1, Math.round(2 * textScale))}px`,
                     background: `linear-gradient(90deg, transparent 0%, ${accentHex} 100%)`,
                     opacity: 0.85,
                   }}
                 />
                 <div
                   style={{
-                    width: `${Math.max(4, Math.round(12 * effectiveScale))}px`,
-                    height: `${Math.max(4, Math.round(12 * effectiveScale))}px`,
+                    width: `${Math.max(4, Math.round(12 * textScale))}px`,
+                    height: `${Math.max(4, Math.round(12 * textScale))}px`,
                     backgroundColor: accentHex,
                     transform: 'rotate(45deg)',
                     flexShrink: 0,
@@ -3051,7 +3235,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 <div
                   style={{
                     flex: 1,
-                    height: `${Math.max(1, Math.round(2 * effectiveScale))}px`,
+                    height: `${Math.max(1, Math.round(2 * textScale))}px`,
                     background: `linear-gradient(90deg, ${accentHex} 0%, transparent 100%)`,
                     opacity: 0.85,
                   }}
@@ -3066,7 +3250,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   style={{
                     width: ruleWidth,
                     height: `${ruleHeight}px`,
-                    marginBottom: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
+                    marginBottom: `${Math.max(3, Math.round(20 * textScale))}px`,
                     boxShadow: isDarkInk ? 'none' : '0 2px 10px rgba(0,0,0,0.55)',
                   }}
                 />
@@ -3078,10 +3262,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   style={{
                     backgroundColor: accentHex,
                     color: isHexDarkColor(accentHex) ? '#FFFFFF' : '#09090B',
-                    fontSize: `${Math.max(5.5, Math.round(22 * effectiveScale))}px`,
-                    padding: `${Math.max(2, Math.round(7 * effectiveScale))}px ${Math.max(6, Math.round(20 * effectiveScale))}px`,
+                    fontSize: `${Math.max(5.5, Math.round(22 * textScale))}px`,
+                    padding: `${Math.max(2, Math.round(7 * textScale))}px ${Math.max(6, Math.round(20 * textScale))}px`,
                     borderRadius: '2px',
-                    marginBottom: `${Math.max(4, Math.round(20 * effectiveScale))}px`,
+                    marginBottom: `${Math.max(4, Math.round(20 * textScale))}px`,
                   }}
                 >
                   {slide?.label && slide.label !== 'Preview Tema Motion' ? slide.label : 'LITURGI PUJIAN'}
@@ -3091,8 +3275,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   className="rounded-full"
                   style={{
                     width: '28%',
-                    height: `${Math.max(1, Math.round(2.5 * effectiveScale))}px`,
-                    marginBottom: `${Math.max(3, Math.round(18 * effectiveScale))}px`,
+                    height: `${Math.max(1, Math.round(2.5 * textScale))}px`,
+                    marginBottom: `${Math.max(3, Math.round(18 * textScale))}px`,
                     backgroundColor: accentHex,
                     opacity: 0.78,
                   }}
@@ -3106,7 +3290,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   style={{
                     width: ruleWidth,
                     height: `${ruleHeight}px`,
-                    marginTop: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
+                    marginTop: `${Math.max(3, Math.round(20 * textScale))}px`,
                     boxShadow: isDarkInk ? 'none' : '0 2px 10px rgba(0,0,0,0.55)',
                   }}
                 />
@@ -3119,20 +3303,20 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   className={`flex items-center gap-2 ${textAlign === 'center' ? 'justify-center' : ''}`}
                   style={{
                     width: textAlign === 'center' ? '48%' : '56%',
-                    marginTop: `${Math.max(4, Math.round(22 * effectiveScale))}px`,
+                    marginTop: `${Math.max(4, Math.round(22 * textScale))}px`,
                   }}
                 >
                   <div
                     style={{
                       width: '68%',
-                      height: `${Math.max(2, Math.round(8 * effectiveScale))}px`,
+                      height: `${Math.max(2, Math.round(8 * textScale))}px`,
                       backgroundColor: accentHex,
                     }}
                   />
                   <div
                     style={{
                       width: '32%',
-                      height: `${Math.max(1, Math.round(3 * effectiveScale))}px`,
+                      height: `${Math.max(1, Math.round(3 * textScale))}px`,
                       backgroundColor: typography.textColor || '#FFFFFF',
                       opacity: 0.65,
                     }}
@@ -3143,8 +3327,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   className="rounded-full"
                   style={{
                     width: '28%',
-                    height: `${Math.max(1, Math.round(2.5 * effectiveScale))}px`,
-                    marginTop: `${Math.max(3, Math.round(18 * effectiveScale))}px`,
+                    height: `${Math.max(1, Math.round(2.5 * textScale))}px`,
+                    marginTop: `${Math.max(3, Math.round(18 * textScale))}px`,
                     backgroundColor: accentHex,
                     opacity: 0.78,
                   }}
@@ -3187,20 +3371,20 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               }
 
               const { animationDuration, animationDelay, ...textCss } = lineStyle;
-              const echoShiftY = Math.max(2, Math.round(12 * effectiveScale));
-              const echoShiftX = Math.max(2, Math.round(10 * effectiveScale));
+              const echoShiftY = Math.max(2, Math.round(12 * textScale));
+              const echoShiftX = Math.max(2, Math.round(10 * textScale));
               return (
                 <React.Fragment key={keyId}>
-                  <div className="ew-anim-line-wrap max-w-full relative">
+                  <div className="ew-anim-line-wrap max-w-full min-w-0 relative">
                     {showEchoGhost && (
                       <p
                         aria-hidden="true"
-                        className={`whitespace-pre-wrap break-words pointer-events-none select-none absolute inset-0 ${extraClass}`}
+                        className={`whitespace-pre-wrap break-words max-w-full min-w-0 pointer-events-none select-none absolute inset-0 ${extraClass}`}
                         style={{
                           ...textCss,
                           color: 'transparent',
                           WebkitTextFillColor: 'transparent',
-                          WebkitTextStroke: `${Math.max(1, Number((2 * effectiveScale).toFixed(2)))}px ${accentHex}`,
+                          WebkitTextStroke: `${Math.max(1, Number((2 * textScale).toFixed(2)))}px ${accentHex}`,
                           opacity: 0.28,
                           transform: `translate(${echoShiftX}px, ${echoShiftY}px)`,
                           textShadow: 'none',
@@ -3210,12 +3394,12 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                         {formattedLine}
                       </p>
                     )}
-                    <p className={`whitespace-pre-wrap break-words relative z-[1] ${extraClass}`} style={textCss}>
+                    <p className={`whitespace-pre-wrap break-words max-w-full min-w-0 relative z-[1] ${extraClass}`} style={textCss}>
                       {isWordCascade ? (
                         renderLineWordsForAnim(styledContent, formattedLine, lineIdx * 105)
                       ) : (
                         <span
-                          className={`ew-anim-inner inline-block max-w-full ${transitionClass}`}
+                          className={`ew-anim-inner inline-block max-w-full min-w-0 break-words ${transitionClass}`}
                           style={{ animationDuration, animationDelay, ...(gradientCss || {}) }}
                         >
                           {styledContent}
@@ -3231,16 +3415,17 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             if (isTwoWordsProgressive) {
               const activePx = Math.max(
                 8,
-                Math.round(Math.min(layout.fontSize, 300) * effectiveScale)
+                Math.round(Math.min(layout.fontSize, 300) * textScale)
               );
               const nextPx = Math.max(
                 6,
-                Math.round(Math.max(36, Math.min(96, layout.fontSize * 0.56)) * effectiveScale)
+                Math.round(Math.max(36, Math.min(96, layout.fontSize * 0.56)) * textScale)
               );
               return (
-                <div className={`w-full mx-auto flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}>
+                <div className={`w-full max-w-full min-w-0 mx-auto flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}>
                   <div
                     key={`twp-active-${slide.id}-${twoWordsData.activeLines.join('|')}-${effect}-${motionStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                    data-text-frame="true"
                     className={`flex flex-col ${alignItemsClass}`}
                     style={activeFrameStyle}
                   >
@@ -3270,16 +3455,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   {twoWordsData.previewLines.length > 0 && (
                     <div
                       key={`twp-next-${slide.id}-${twoWordsData.previewLines.join('|')}`}
-                      className={`flex flex-col ${alignItemsClass} transition-opacity duration-300 ease-out`}
+                      className={`w-full max-w-full min-w-0 flex flex-col ${alignItemsClass} transition-opacity duration-300 ease-out`}
                       style={{
-                        marginTop: `${Math.max(4, Math.round(28 * effectiveScale))}px`,
-                        rowGap: `${Math.max(1, Math.round(6 * effectiveScale))}px`,
+                        marginTop: `${Math.max(4, Math.round(28 * textScale))}px`,
+                        rowGap: `${Math.max(1, Math.round(6 * textScale))}px`,
                       }}
                     >
                       {twoWordsData.previewLines.map((nextLn, i) => (
                         <p
                           key={i}
-                          className="leading-[1.2] whitespace-pre-wrap break-words"
+                          className="leading-[1.2] whitespace-pre-wrap break-words max-w-full min-w-0"
                           style={{
                             fontFamily: resolveFontStack(typography.fontFamily),
                             fontWeight: Math.max(500, typography.fontWeight - 200),
@@ -3297,10 +3482,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
                   {slide.reference && (
                     <p
-                      className="font-medium text-amber-200/95 tracking-wide"
+                      className="font-medium text-amber-200/95 tracking-wide max-w-full break-words"
                       style={{
-                        marginTop: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
-                        fontSize: `${Math.max(6, Math.round(32 * effectiveScale))}px`,
+                        marginTop: `${Math.max(3, Math.round(20 * textScale))}px`,
+                        fontSize: `${Math.max(6, Math.round(32 * textScale))}px`,
                         textShadow: '0 2px 12px rgba(0,0,0,0.92)',
                       }}
                     >
@@ -3316,14 +3501,14 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const line1Items = twoLineGroupLayout?.line1Lines ?? layout.lines;
               const line2Items = twoLineGroupLayout?.line2Lines ?? (progressivePair.previewLine ? [progressivePair.previewLine] : []);
               const line1MinHeightPx = twoLineGroupLayout
-                ? Math.max(10, Math.round(twoLineGroupLayout.line1SlotHeightPx * effectiveScale))
+                ? Math.max(10, Math.round(twoLineGroupLayout.line1SlotHeightPx * textScale))
                 : undefined;
               const line2MinHeightPx = twoLineGroupLayout
-                ? Math.max(10, Math.round(twoLineGroupLayout.line2SlotHeightPx * effectiveScale))
+                ? Math.max(10, Math.round(twoLineGroupLayout.line2SlotHeightPx * textScale))
                 : undefined;
               const baseGap = twoLineGroupLayout ? Math.max(16, twoLineGroupLayout.fontSize * 0.24) : 24;
               const extraGap = Math.max(0, typography.lineSpacingPx || 0);
-              const slotGapPx = Math.max(4, Math.round((baseGap + extraGap) * effectiveScale));
+              const slotGapPx = Math.max(4, Math.round((baseGap + extraGap) * textScale));
 
               const progStyle = typography.progressiveStyle || 'top_to_bottom';
               const isBottomToTop = progStyle === 'bottom_to_top';
@@ -3344,7 +3529,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const line1Slot = (
                 <div
                   key={`prog-line1-${progressivePair.activeLine}-${effect}-${motionStyle}-${progStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
-                  className={`w-full flex flex-col justify-end ${alignItemsClass}`}
+                  className={`w-full max-w-full min-w-0 flex flex-col justify-end ${alignItemsClass}`}
                   style={{
                     minHeight: line1MinHeightPx ? `${line1MinHeightPx}px` : undefined,
                     marginTop: isBottomToTop ? `${slotGapPx}px` : undefined,
@@ -3381,7 +3566,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
               const line2Slot = (
                 <div
-                  className={`w-full flex flex-col justify-start ${alignItemsClass}`}
+                  className={`w-full max-w-full min-w-0 flex flex-col justify-start ${alignItemsClass}`}
                   style={{
                     marginTop: isBottomToTop ? undefined : `${slotGapPx}px`,
                     minHeight: line2MinHeightPx ? `${line2MinHeightPx}px` : undefined,
@@ -3390,13 +3575,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   {line2Items.length > 0 && (
                     <div
                       key={`prog-line2-${slide.id}-${progressivePair.previewLine}-${progStyle}-${animationNonce}`}
-                      className={`w-full flex flex-col ${alignItemsClass} ${line2AnimClass}`}
+                      className={`w-full max-w-full min-w-0 flex flex-col ${alignItemsClass} ${line2AnimClass}`}
                       style={{ animationDuration: `${animDurationMs}ms` }}
                     >
                       {line2Items.map((nextLn, i) => (
                         <p
                           key={`l2-${i}-${nextLn}`}
-                          className="whitespace-pre-wrap break-words tracking-[-0.01em]"
+                          className="whitespace-pre-wrap break-words max-w-full min-w-0 tracking-[-0.01em]"
                           style={{
                             fontFamily: resolveFontStack(typography.fontFamily),
                             fontWeight: typography.fontWeight,
@@ -3406,6 +3591,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                             color: isHighlightProg ? (typography.accentColor || typography.textColor) : typography.textColor,
                             opacity: isHighlightProg ? 0.52 : 0.72,
                             textShadow: textShadowStyle,
+                            overflowWrap: 'break-word',
                             ...textStrokeExtras,
                             ...hdFontCrispCss,
                           }}
@@ -3420,7 +3606,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
               return (
                 <div
-                  className={`w-full flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}
+                  className={`w-full max-w-full min-w-0 flex flex-col justify-center ${alignItemsClass} transition-opacity duration-200 ease-out`}
                   style={{
                     maxWidth: `${resolvedMaxWidthPct}%`,
                     marginLeft: textAlign === 'left' ? 0 : 'auto',
@@ -3429,6 +3615,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 >
                   {/* Group Container: Line 1 & Line 2 share ONE unified font size & stable vertical anchor */}
                   <div
+                    data-text-frame="true"
                     className={`w-full flex flex-col ${alignItemsClass}`}
                     style={activeFrameStyle}
                   >
@@ -3449,10 +3636,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
                   {slide.reference && (
                     <p
-                      className="font-medium text-amber-200/95 tracking-wide"
+                      className="font-medium text-amber-200/95 tracking-wide max-w-full break-words"
                       style={{
-                        marginTop: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
-                        fontSize: `${Math.max(6, Math.round(32 * effectiveScale))}px`,
+                        marginTop: `${Math.max(3, Math.round(20 * textScale))}px`,
+                        fontSize: `${Math.max(6, Math.round(32 * textScale))}px`,
                         textShadow: '0 2px 12px rgba(0,0,0,0.92)',
                       }}
                     >
@@ -3466,21 +3653,21 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
             if (isScriptureSlide && bibleLayout) {
               const bibleAnimClass = getTextAnimationClass(resolvedBibleTyp.textAnimation, 'fade');
-              const bibleFontPx = Math.max(7, Number((bibleLayout.fontSize * effectiveScale).toFixed(2)));
+              const bibleFontPx = Math.max(7, Number((bibleLayout.fontSize * textScale).toFixed(2)));
               const refBasePx = resolvedBibleTyp.referenceFontSize ?? Math.max(36, Math.round(bibleLayout.fontSize * 0.45));
-              const refFontPx = Math.max(6.5, Number((refBasePx * effectiveScale).toFixed(2)));
+              const refFontPx = Math.max(6.5, Number((refBasePx * textScale).toFixed(2)));
               const bibleShadow = resolvedBibleTyp.textShadow
-                ? `0 ${Math.max(1, Math.round(4 * effectiveScale))}px ${Math.max(4, Math.round(20 * effectiveScale))}px rgba(0,0,0,0.94), 0 ${Math.max(1, Math.round(2 * effectiveScale))}px ${Math.max(2, Math.round(7 * effectiveScale))}px rgba(0,0,0,0.85)`
+                ? `0 ${Math.max(1, Math.round(4 * textScale))}px ${Math.max(4, Math.round(20 * textScale))}px rgba(0,0,0,0.94), 0 ${Math.max(1, Math.round(2 * textScale))}px ${Math.max(2, Math.round(7 * textScale))}px rgba(0,0,0,0.85)`
                 : 'none';
               const bibleStroke: React.CSSProperties = resolvedBibleTyp.textOutline
                 ? {
-                    WebkitTextStroke: `${Math.max(0.5, Number((4.5 * effectiveScale).toFixed(2)))}px ${resolvedBibleTyp.outlineColor}`,
+                    WebkitTextStroke: `${Math.max(0.5, Number((4.5 * textScale).toFixed(2)))}px ${resolvedBibleTyp.outlineColor}`,
                     paintOrder: 'stroke fill',
                   }
                 : {};
               const refBadge = slide.reference ? (
                 <div
-                  className={`flex flex-col ${
+                  className={`flex flex-col max-w-full min-w-0 ${
                     resolvedBibleTyp.textAlign === 'left'
                       ? 'items-start'
                       : resolvedBibleTyp.textAlign === 'right'
@@ -3490,16 +3677,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   style={{
                     marginBottom:
                       resolvedBibleTyp.referencePosition === 'top'
-                        ? `${Math.max(4, Math.round(24 * effectiveScale))}px`
+                        ? `${Math.max(4, Math.round(24 * textScale))}px`
                         : 0,
                     marginTop:
                       resolvedBibleTyp.referencePosition === 'bottom'
-                        ? `${Math.max(4, Math.round(26 * effectiveScale))}px`
+                        ? `${Math.max(4, Math.round(26 * textScale))}px`
                         : 0,
                   }}
                 >
                   <p
-                    className="font-display font-extrabold tracking-[0.03em]"
+                    className="font-display font-extrabold tracking-[0.03em] max-w-full break-words"
                     style={{
                       fontFamily: resolveFontStack(resolvedBibleTyp.fontFamily),
                       fontSize: `${refFontPx}px`,
@@ -3515,9 +3702,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     <div
                       className="rounded-full"
                       style={{
-                        marginTop: `${Math.max(2, Math.round(10 * effectiveScale))}px`,
-                        height: `${Math.max(1, Math.round(3 * effectiveScale))}px`,
-                        width: `${Math.max(24, Math.round(220 * effectiveScale))}px`,
+                        marginTop: `${Math.max(2, Math.round(10 * textScale))}px`,
+                        height: `${Math.max(1, Math.round(3 * textScale))}px`,
+                        width: `${Math.max(24, Math.round(220 * textScale))}px`,
                         backgroundColor: resolvedBibleTyp.referenceColor,
                         opacity: 0.72,
                       }}
@@ -3529,8 +3716,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               return (
                 <div
                   key={`bible-${slide.id}-${slide.text}-${resolvedBibleTyp.textAnimation || 'fade'}-${animDurationMs}-${animationNonce}`}
-                  className={`w-full rounded-2xl ${bibleAnimClass}`}
+                  data-text-frame="true"
+                  className={`w-full max-w-full min-w-0 rounded-2xl ${bibleAnimClass}`}
                   style={{
+                    boxSizing: 'border-box',
                     animationDuration: `${animDurationMs}ms`,
                     backgroundColor:
                       resolvedBibleTyp.textBackgroundOpacity > 0
@@ -3538,16 +3727,16 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                         : 'transparent',
                     padding:
                       resolvedBibleTyp.textBackgroundOpacity > 0
-                        ? `${Math.max(4, Math.round(30 * effectiveScale))}px ${Math.max(6, Math.round(44 * effectiveScale))}px`
+                        ? `${Math.max(4, Math.round(30 * textScale))}px ${Math.max(6, Math.round(44 * textScale))}px`
                         : '0',
                   }}
                 >
                   {resolvedBibleTyp.referencePosition === 'top' && refBadge}
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 max-w-full min-w-0">
                     {bibleLayout.lines.map((line, i) => (
                       <p
                         key={i}
-                        className="whitespace-pre-wrap break-words"
+                        className="whitespace-pre-wrap break-words max-w-full min-w-0"
                         style={{
                           fontFamily: resolveFontStack(resolvedBibleTyp.fontFamily),
                           fontWeight: resolvedBibleTyp.fontWeight,
@@ -3555,6 +3744,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                           lineHeight: resolvedBibleTyp.lineHeight || 1.32,
                           color: resolvedBibleTyp.textColor,
                           textShadow: bibleShadow,
+                          overflowWrap: 'break-word',
                           ...hdFontCrispCss,
                           ...bibleStroke,
                         }}
@@ -3569,13 +3759,17 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             }
 
             if (isKineticMotionLyric) {
-              const kineticRows = buildKineticLyricLines(
-                slide.lines && slide.lines.length > 0 ? slide.lines.map(applyCase) : [displayText],
-                motionStyle
-              );
+              const kineticSourceLines =
+                slide.lines && slide.lines.length >= 2
+                  ? slide.lines.map(applyCase)
+                  : layout.lines.length > 0
+                  ? layout.lines
+                  : [displayText];
+              const kineticRows = buildKineticLyricLines(kineticSourceLines, motionStyle);
               return (
                 <div
                   key={`kinetic-${slide.id}-${displayText}-${effect}-${motionStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                  data-text-frame="true"
                   className={`w-full flex flex-col justify-center ${alignItemsClass}`}
                   style={activeFrameStyle}
                 >
@@ -3601,10 +3795,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   {renderDoubleRuleBottom(kineticRows.length)}
                   {slide.reference && (
                     <p
-                      className="font-medium text-amber-200/95 tracking-wide"
+                      className="font-medium text-amber-200/95 tracking-wide max-w-full break-words"
                       style={{
-                        marginTop: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
-                        fontSize: `${Math.max(6, Math.round(32 * effectiveScale))}px`,
+                        marginTop: `${Math.max(3, Math.round(20 * textScale))}px`,
+                        fontSize: `${Math.max(6, Math.round(32 * textScale))}px`,
                         textShadow: '0 2px 10px rgba(0,0,0,0.9)',
                       }}
                     >
@@ -3620,6 +3814,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             return (
               <div
                 key={`${slide.id}-${displayText}-${effect}-${motionStyle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                data-text-frame="true"
                 className={`w-full rounded-xl flex flex-col ${alignItemsClass}`}
                 style={activeFrameStyle}
               >
@@ -3647,10 +3842,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
                 {slide.reference && (
                   <p
-                    className="font-medium text-amber-200/95 tracking-wide"
+                    className="font-medium text-amber-200/95 tracking-wide max-w-full break-words"
                     style={{
-                      marginTop: `${Math.max(3, Math.round(20 * effectiveScale))}px`,
-                      fontSize: `${Math.max(6, Math.round(32 * effectiveScale))}px`,
+                      marginTop: `${Math.max(3, Math.round(20 * textScale))}px`,
+                      fontSize: `${Math.max(6, Math.round(32 * textScale))}px`,
                       textShadow: '0 2px 10px rgba(0,0,0,0.9)',
                     }}
                   >
@@ -3661,6 +3856,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               </div>
             );
           })()}
+          </div>
         </div>
       ) : null}
 

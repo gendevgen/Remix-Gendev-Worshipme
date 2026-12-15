@@ -104,7 +104,7 @@ import {
   publishConsoleToolbarFlags,
   subscribeConsoleHeaderActions,
 } from '@/src/utils/consoleCommandBridge';
-import { deduplicateSongLyrics, generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
+import { deduplicateSongLyrics, generateSlidesFromLyrics, resolveFontStack } from '@/src/utils/dynamicLyrics';
 import {
   analyzeSongCuesHeuristic,
   extractManualCuesFromRawLyrics,
@@ -703,6 +703,7 @@ export function EasyWorshipConsole() {
     applyThemeToAllSongs,
     applyThemeToPlaylistItems,
     resetPlaylistItemThemeToDefault,
+    resetPlaylistItemsThemeToDefault,
     applyThemeToPlaylistItem,
     buildSongPlaylistItem,
     updateGlobalTypography,
@@ -1036,6 +1037,12 @@ export function EasyWorshipConsole() {
   const [themePlaylistPickerTheme, setThemePlaylistPickerTheme] = useState<WorshipTheme | null>(null);
   const [themePickerSelectedIds, setThemePickerSelectedIds] = useState<string[]>([]);
   const [themePickerQuery, setThemePickerQuery] = useState('');
+  const [playlistThemeStudioOpen, setPlaylistThemeStudioOpen] = useState(false);
+  const [playlistThemeStudioSelectedIds, setPlaylistThemeStudioSelectedIds] = useState<string[]>([]);
+  const [playlistThemeStudioFilter, setPlaylistThemeStudioFilter] = useState<
+    'all' | 'natal' | 'motion' | 'image' | 'video'
+  >('all');
+  const [playlistThemeStudioQuery, setPlaylistThemeStudioQuery] = useState('');
 
   useEffect(() => {
     try {
@@ -2218,6 +2225,40 @@ export function EasyWorshipConsole() {
     themePlaylistPickerTheme,
   ]);
 
+  const handleOpenPlaylistThemeStudio = useCallback(
+    (initialItemId?: string) => {
+      if (playlist.length === 0) {
+        notify('Susunan Playlist masih kosong. Tambahkan lagu atau slide terlebih dahulu.');
+        return;
+      }
+      const targetId =
+        initialItemId && playlist.some((it) => it.id === initialItemId)
+          ? initialItemId
+          : previewState.item && playlist.some((it) => it.id === previewState.item?.id)
+          ? previewState.item.id
+          : (playlist.find((it) => it.type === 'song') || playlist[0])?.id;
+      setPlaylistThemeStudioSelectedIds(targetId ? [targetId] : []);
+      setPlaylistThemeStudioQuery('');
+      setPlaylistThemeStudioOpen(true);
+    },
+    [notify, playlist, previewState.item]
+  );
+
+  const handleApplyStudioTheme = useCallback(
+    async (themeId: string) => {
+      if (playlistThemeStudioSelectedIds.length === 0) {
+        notify('Pilih minimal satu item Playlist di sebelah kiri.');
+        return;
+      }
+      await applyThemeToPlaylistItems(playlistThemeStudioSelectedIds, themeId);
+      setPreviewAnimNonce((n) => n + 1);
+      if (!safeLiveGuardActive) {
+        setLiveAnimNonce((n) => n + 1);
+      }
+    },
+    [applyThemeToPlaylistItems, notify, playlistThemeStudioSelectedIds, safeLiveGuardActive]
+  );
+
   const handleThemeCardEdit = useCallback((t: WorshipTheme) => {
     setEditingTheme(t);
     setThemeEditorOpen(true);
@@ -3060,6 +3101,7 @@ export function EasyWorshipConsole() {
     const nextMode = previewState.typography.textScalingMode === 'fixed' ? 'fixed' : 'consistent';
     updateTypography({
       textScalingMode: nextMode,
+      autoFitMode: nextMode === 'fixed' ? 'manual' : 'fit_stanza',
       autoFitFullScreen: false,
       autoFitScope: nextMode === 'consistent' ? 'song' : 'slide',
       manualFontSize: nextPx,
@@ -3734,6 +3776,17 @@ export function EasyWorshipConsole() {
               </div>
 
               <div className="flex items-center gap-1 shrink-0 ml-auto">
+                {playlist.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPlaylistThemeStudio()}
+                    className="h-7 px-2 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/30 hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                    title="Atur tema berbeda untuk setiap lagu di Playlist tanpa drag jauh dan tanpa mengubah Tema Default"
+                  >
+                    <Palette className="h-3 w-3 shrink-0 text-amber-300" />
+                    <span>Tema</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -4048,6 +4101,23 @@ export function EasyWorshipConsole() {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenPlaylistThemeStudio(item.id);
+                      }}
+                      title={`Pilih tema khusus Playlist untuk "${item.title}" (1 klik tanpa drag)`}
+                      aria-label={`Atur tema khusus ${item.title}`}
+                      className={`h-7 w-7 rounded-full inline-flex items-center justify-center transition-colors border ${
+                        item.playlistThemeOverride
+                          ? 'bg-amber-500/25 border-amber-400/65 text-amber-200 hover:bg-amber-500/40 hover:text-white'
+                          : 'bg-[#211847] border-violet-400/25 text-violet-200/85 hover:bg-amber-500/25 hover:border-amber-400/55 hover:text-amber-100'
+                      }`}
+                    >
+                      <Palette className="h-3 w-3" />
+                    </button>
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -5500,6 +5570,7 @@ export function EasyWorshipConsole() {
                   const px = previewState.typography.manualFontSize || previewState.typography.maxFontSize || 96;
                   updateTypography({
                     textScalingMode: isFixed ? 'consistent' : 'fixed',
+                    autoFitMode: isFixed ? 'fit_stanza' : 'manual',
                     autoFitFullScreen: false,
                     autoFitScope: isFixed ? 'song' : 'slide',
                     lockFontSize: true,
@@ -9101,6 +9172,322 @@ export function EasyWorshipConsole() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Side-by-Side Studio Modal: Atur Tema Berbeda per Lagu di Playlist dalam 1-Klik Tanpa Drag Jauh */}
+      <Dialog
+        open={playlistThemeStudioOpen}
+        onOpenChange={(open) => {
+          setPlaylistThemeStudioOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-5xl w-[min(96vw,1080px)] border-violet-400/35 bg-[#0F0B24] text-violet-50 p-4 sm:p-5">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 text-base font-bold text-white pr-6">
+              <span className="inline-flex items-center gap-2">
+                <Palette className="h-4 w-4 text-amber-300 shrink-0" />
+                Atur Tema Khusus Playlist (Klik 1x Tanpa Drag)
+              </span>
+              <span className="text-[11px] font-normal text-violet-200/80">
+                Tema Default Global:{' '}
+                <strong className="text-amber-200">{defaultTheme.name}</strong>
+              </span>
+            </DialogTitle>
+            <p className="text-xs text-violet-200/75 mt-1">
+              Klik lagu/item di panel kiri, lalu klik tema di panel kanan untuk langsung menerapkannya hanya di Playlist ini. Tema Default untuk semua lagu tetap aman.
+            </p>
+          </DialogHeader>
+
+          {(() => {
+            const selectedIdSet = new Set(playlistThemeStudioSelectedIds);
+            const selectedItems = playlist.filter((it) => selectedIdSet.has(it.id));
+            const selectedHasOverride = selectedItems.some((it) => it.playlistThemeOverride);
+            const selectedSharedThemeId =
+              selectedItems.length > 0 &&
+              selectedItems.every((it) => it.playlistThemeOverride && it.themeId === selectedItems[0].themeId)
+                ? selectedItems[0].themeId
+                : null;
+
+            const studioThemes = themes.filter((t) => {
+              if (playlistThemeStudioFilter === 'natal') {
+                const hay = `${t.id} ${t.name} ${t.description || ''}`.toLowerCase();
+                if (!hay.includes('natal') && !hay.includes('christmas')) return false;
+              } else if (playlistThemeStudioFilter === 'motion' && t.backgroundType !== 'motion') {
+                return false;
+              } else if (playlistThemeStudioFilter === 'image' && t.backgroundType !== 'image') {
+                return false;
+              } else if (playlistThemeStudioFilter === 'video' && t.backgroundType !== 'video') {
+                return false;
+              }
+              const q = playlistThemeStudioQuery.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                t.name.toLowerCase().includes(q) ||
+                (t.description || '').toLowerCase().includes(q) ||
+                t.typography.fontFamily.toLowerCase().includes(q)
+              );
+            });
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 mt-1">
+                {/* Left Pane: Playlist Items */}
+                <div className="md:col-span-5 rounded-xl border border-violet-400/20 bg-[#140E2C]/85 p-3 flex flex-col gap-2.5 min-h-[340px] max-h-[65vh]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-xs font-semibold text-white tabular-nums">
+                      Susunan Playlist ({playlistThemeStudioSelectedIds.length}/{playlist.length} dipilih)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPlaylistThemeStudioSelectedIds(
+                            playlist.filter((it) => it.type === 'song').map((it) => it.id)
+                          )
+                        }
+                        className="px-2 py-1 rounded-md border border-violet-400/30 bg-[#1B133D] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35 whitespace-nowrap"
+                      >
+                        Lagu Saja
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistThemeStudioSelectedIds(playlist.map((it) => it.id))}
+                        className="px-2 py-1 rounded-md border border-violet-400/30 bg-[#1B133D] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35 whitespace-nowrap"
+                      >
+                        Semua
+                      </button>
+                      {selectedHasOverride && (
+                        <button
+                          type="button"
+                          onClick={() => void resetPlaylistItemsThemeToDefault(playlistThemeStudioSelectedIds)}
+                          className="px-2 py-1 rounded-md border border-amber-400/45 bg-amber-500/15 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-500/30 inline-flex items-center gap-1 whitespace-nowrap"
+                          title="Kembalikan item terpilih ke Tema Default"
+                        >
+                          <RotateCcw className="h-3 w-3" /> Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+                    {playlist.map((it, idx) => {
+                      const isSelected = selectedIdSet.has(it.id);
+                      const customTh =
+                        it.playlistThemeOverride && it.themeId
+                          ? themes.find((th) => th.id === it.themeId)
+                          : undefined;
+
+                      return (
+                        <div
+                          key={it.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setPlaylistThemeStudioSelectedIds([it.id])}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setPlaylistThemeStudioSelectedIds([it.id]);
+                            }
+                          }}
+                          className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'border-amber-400/80 bg-amber-500/15'
+                              : 'border-violet-400/15 bg-[#110C26]/80 hover:border-violet-400/45'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            aria-label={`Centang ${it.title}`}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() =>
+                              setPlaylistThemeStudioSelectedIds((prev) =>
+                                prev.includes(it.id)
+                                  ? prev.filter((id) => id !== it.id)
+                                  : [...prev, it.id]
+                              )
+                            }
+                            className="h-3.5 w-3.5 rounded border-violet-400 accent-amber-500 shrink-0"
+                          />
+                          <span className="h-5 w-5 rounded-full bg-[#211847] border border-violet-400/25 text-[10px] font-mono font-bold tabular-nums text-violet-200 inline-flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <div className="h-8 w-11 rounded-md overflow-hidden border border-violet-300/20 bg-black shrink-0">
+                            <PlaylistThumbImg
+                              item={it}
+                              fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-white truncate">{it.title}</p>
+                            <p className="text-[10.5px] truncate mt-0.5">
+                              <span className="text-violet-300/75">{getScheduleKindBadge(it.type)}</span>
+                              <span className="text-violet-400/60"> · </span>
+                              {customTh ? (
+                                <span className="text-amber-200 font-medium">{customTh.name}</span>
+                              ) : (
+                                <span className="text-violet-200/70">Tema Default</span>
+                              )}
+                            </p>
+                          </div>
+                          {it.playlistThemeOverride && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void resetPlaylistItemThemeToDefault(it.id);
+                              }}
+                              title={`Kembalikan ${it.title} ke Tema Default`}
+                              className="p-1 rounded-md text-amber-200/80 hover:text-white hover:bg-amber-500/25 shrink-0"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Pane: One-Click Theme Grid */}
+                <div className="md:col-span-7 rounded-xl border border-violet-400/20 bg-[#140E2C]/85 p-3 flex flex-col gap-2.5 min-h-[340px] max-h-[65vh]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[160px]">
+                      <Search className="h-3.5 w-3.5 text-violet-300/65 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Input
+                        value={playlistThemeStudioQuery}
+                        onChange={(e) => setPlaylistThemeStudioQuery(e.target.value)}
+                        placeholder="Cari tema (mis. Natal, Emas, Motion)..."
+                        className="pl-8 h-8 text-xs bg-[#0E0921] border-violet-400/25 text-white"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(
+                        [
+                          { id: 'all', label: 'Semua' },
+                          { id: 'natal', label: 'Natal' },
+                          { id: 'motion', label: 'Motion' },
+                          { id: 'image', label: 'Gambar' },
+                          { id: 'video', label: 'Video' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setPlaylistThemeStudioFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                            playlistThemeStudioFilter === tab.id
+                              ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                              : 'bg-[#191237] border-violet-400/20 text-violet-200/80 hover:text-white hover:border-violet-400/45'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {studioThemes.map((t) => {
+                      const isAssignedToSelection = selectedSharedThemeId === t.id;
+                      const isVideoTheme = t.backgroundType === 'video';
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => void handleApplyStudioTheme(t.id)}
+                          className={`text-left rounded-xl border overflow-hidden flex flex-col bg-[#0D081F] transition-colors cursor-pointer ${
+                            isAssignedToSelection
+                              ? 'border-amber-400 ring-2 ring-amber-400/60'
+                              : 'border-violet-400/20 hover:border-amber-300/75 hover:bg-[#171036]'
+                          }`}
+                        >
+                          <div className="w-full aspect-video min-h-[104px] shrink-0 relative overflow-hidden bg-black pointer-events-none">
+                            {isVideoTheme ? (
+                              <div
+                                className="w-full h-full flex flex-col items-center justify-center p-2 text-center"
+                                style={{
+                                  backgroundColor: t.backgroundColor || '#0D0920',
+                                  backgroundImage:
+                                    'radial-gradient(circle at 50% 35%, rgba(139,92,246,0.35), rgba(8,6,20,0.92))',
+                                }}
+                              >
+                                <Film className="h-4 w-4 text-amber-300 mb-1" />
+                                <span
+                                  className="text-[10px] font-bold leading-tight line-clamp-2"
+                                  style={{
+                                    fontFamily: resolveFontStack(t.typography.fontFamily),
+                                    color: t.typography.textColor,
+                                  }}
+                                >
+                                  VIDEO TEMA
+                                </span>
+                              </div>
+                            ) : (
+                              <SlideCanvas
+                                slide={THEME_PREVIEW_SLIDE}
+                                fallbackBackgroundType={t.backgroundType}
+                                fallbackBackgroundUrl={t.backgroundUrl}
+                                fallbackMotionPreset={t.motionPreset}
+                                fallbackMotionConfig={t.motionConfig}
+                                fallbackCustomMotionPalette={t.customMotionPalette}
+                                fallbackBackgroundColor={t.backgroundColor}
+                                typography={t.typography}
+                                animateBackdrop={false}
+                                thumbnailMode={true}
+                                lowSpecMode={true}
+                                scale={0.11}
+                              />
+                            )}
+                            {isAssignedToSelection && (
+                              <span className="absolute top-1 left-1 inline-flex items-center gap-0.5 rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-slate-950">
+                                <Check className="h-2.5 w-2.5" /> Aktif
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2 min-w-0 shrink-0 w-full">
+                            <p className="text-[11px] font-semibold text-white truncate">{t.name}</p>
+                            <p className="text-[9.5px] text-violet-200/70 truncate mt-0.5">
+                              {t.typography.fontFamily} ·{' '}
+                              {t.backgroundType === 'motion'
+                                ? 'Motion'
+                                : t.backgroundType === 'video'
+                                ? 'Video'
+                                : t.backgroundType === 'image'
+                                ? 'Gambar'
+                                : 'Warna'}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {studioThemes.length === 0 && (
+                      <div className="col-span-full py-10 text-center text-xs text-violet-200/70">
+                        Tidak ada tema yang cocok dengan filter pencarian ini.
+                      </div>
+                    )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-violet-400/15">
+            <span className="text-[11px] text-violet-200/75">
+              Tips: Klik lagu lain di kiri kapan saja untuk memberi tema berbeda pada setiap lagu.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="live"
+              onClick={() => setPlaylistThemeStudioOpen(false)}
+            >
+              <Check className="h-3.5 w-3.5" />
+              Selesai
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 

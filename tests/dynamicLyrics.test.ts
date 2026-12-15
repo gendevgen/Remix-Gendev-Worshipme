@@ -754,7 +754,117 @@ Sebab kasih setia-Mu besar sampai ke langit dan kebenaran-Mu sampai ke awan-awan
     );
     expect(previewRes).toEqual(liveRes);
   });
+
+  it('guards large font sizes (200px-260px) inside framed effects, kinetic hero scales, two-line progressive, and active alert banners', () => {
+    const shortSquare = computeDynamicLayout(
+      'YESUS RAJA',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitMode: 'fit_screen',
+        autoFitFullScreen: true,
+        maxFontSize: 260,
+        manualFontSize: null,
+        lockFontSize: false,
+        textEffect: 'square_frame',
+      },
+      1920,
+      1080
+    );
+    expect(shortSquare.fontSize).toBeGreaterThanOrEqual(150);
+    expect(shortSquare.overflowsMinFont).toBe(false);
+
+    const longFramed = computeDynamicLayout(
+      'SEGALA KEMULIAAN HORMAT DAN KUASA HANYA BAGI DIA SANG RAJA SEGALA RAJA',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fixed',
+        autoFitMode: 'manual',
+        manualFontSize: 240,
+        maxFontSize: 240,
+        lockFontSize: true,
+        textEffect: 'editorial_badge',
+      },
+      1920,
+      1080
+    );
+    expect(longFramed.fontSize).toBeLessThan(240);
+    expect(longFramed.overflowsMinFont).toBe(false);
+
+    const billboard = computeDynamicLayout(
+      'HALELUYA\nPUJI TUHAN SELAMANYA',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitMode: 'fit_screen',
+        autoFitFullScreen: true,
+        maxFontSize: 240,
+        manualFontSize: null,
+        lockFontSize: false,
+        motionLyricStyle: 'concert_billboard',
+      },
+      1920,
+      1080
+    );
+    expect(billboard.fontSize).toBeGreaterThanOrEqual(100);
+    expect(billboard.overflowsMinFont).toBe(false);
+
+    const withoutAlert = computeDynamicLayout(
+      'TUHAN ADALAH GEMBALAKU\nTAKKAN KEKURANGAN AKU\nDI PADANG RUMPUT HIJAU',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitMode: 'fit_screen',
+        autoFitFullScreen: true,
+        maxFontSize: 220,
+        manualFontSize: null,
+        lockFontSize: false,
+        textEffect: 'strip_bars',
+      },
+      1920,
+      1080,
+      { alertVisible: false }
+    );
+    const withAlert = computeDynamicLayout(
+      'TUHAN ADALAH GEMBALAKU\nTAKKAN KEKURANGAN AKU\nDI PADANG RUMPUT HIJAU',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fill',
+        autoFitMode: 'fit_screen',
+        autoFitFullScreen: true,
+        maxFontSize: 220,
+        manualFontSize: null,
+        lockFontSize: false,
+        textEffect: 'strip_bars',
+      },
+      1920,
+      1080,
+      { alertVisible: true }
+    );
+    expect(withAlert.fontSize).toBeLessThanOrEqual(withoutAlert.fontSize);
+    expect(withAlert.overflowsMinFont).toBe(false);
+
+    const progHigh = computeTwoLineGroupLayout(
+      'ENGKAULAH GUNUNG BATUKU DAN KESELAMATANKU',
+      'TAKKAN GOYAH SELAMANYA BERSAMAMU TUHAN',
+      {
+        ...DEFAULT_TYPOGRAPHY,
+        textScalingMode: 'fixed',
+        autoFitMode: 'manual',
+        manualFontSize: 220,
+        maxFontSize: 220,
+        textEffect: 'glass_pill',
+      },
+      1920,
+      1080,
+      undefined,
+      true
+    );
+    expect(progHigh.fontSize).toBeLessThan(220);
+    expect(progHigh.fontSize).toBeGreaterThanOrEqual(DEFAULT_TYPOGRAPHY.minFontSize);
+  });
 });
+
 
 
 
