@@ -225,7 +225,12 @@ export function serviceOrderItemToPlaylistItem(
         restored.type as 'roster' | 'prayer' | 'announcement' | 'sermon' | 'countdown',
         nextTitle,
         nextRawLyrics,
-        restoredId
+        restoredId,
+        {
+          subtitle:
+            restored.slides?.find((s) => s.slideSubtitle?.trim())?.slideSubtitle ||
+            restored.subtitle,
+        }
       ).map((sl) => ({
         ...sl,
         backgroundUrl: nextBgUrl,

@@ -658,7 +658,7 @@ export function LivePresentationPage() {
                     }
                     className={`w-20 aspect-video rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
                       editorState.backgroundUrl === bg.url
-                        ? 'border-violet-400 shadow-[0_0_12px_rgba(139,92,246,0.45)]'
+                        ? 'border-violet-400'
                         : 'border-violet-400/20 opacity-75 hover:opacity-100'
                     }`}
                   >

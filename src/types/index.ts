@@ -263,6 +263,13 @@ export interface TypographyConfig {
   /** Maximum horizontal text container width as percentage of Live Output safe width (50-100) */
   maxWidthPct?: number;
   autoFitScope?: 'stanza' | 'song' | 'slide';
+  /** Custom font size override (1920x1080 design px) for Schedule Title & Subtitle */
+  titleFontSize?: number | null;
+  subtitleFontSize?: number | null;
+  titleColor?: string;
+  subtitleColor?: string;
+  titleUppercase?: boolean;
+  showTitleDivider?: boolean;
   textColor: string;
   accentColor?: string;
   textAlign: 'left' | 'center' | 'right';
@@ -381,6 +388,8 @@ export interface SlideContent {
   label: string; // e.g., "Bait 1", "Chorus", "Yohanes 3:16", "Pengumuman"
   stanzaKey?: string; // Stable stanza/bait identifier across all display modes (e.g., "Bait 1", "Chorus")
   sectionType?: 'verse' | 'chorus' | 'bridge' | 'pre-chorus' | 'outro' | 'scripture' | 'announcement' | 'sermon' | 'countdown' | 'prayer' | 'roster';
+  slideTitle?: string;
+  slideSubtitle?: string;
   text: string;
   lines: string[];
   nextLinePreview?: string;

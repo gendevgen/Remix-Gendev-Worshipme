@@ -8,7 +8,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-gradient-to-r from-violet-600 to-indigo-600 text-white border border-violet-400/40 hover:brightness-110 shadow-[0_0_14px_rgba(139,92,246,0.35)]',
+          'bg-gradient-to-r from-violet-600 to-indigo-600 text-white border border-violet-400/40 hover:brightness-110 shadow-sm',
         secondary:
           'bg-[#1C143D]/85 text-violet-100 hover:bg-[#261B52] border border-violet-400/25',
         outline:
@@ -17,7 +17,7 @@ const buttonVariants = cva(
           'hover:bg-violet-500/15 text-violet-200/80 hover:text-white',
         destructive: 'bg-rose-600/90 text-white border border-rose-400/40 hover:bg-rose-500',
         cyan: 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white border border-sky-400/40 hover:brightness-110',
-        live: 'bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 text-white border border-violet-300/55 hover:brightness-110 shadow-[0_0_20px_rgba(139,92,246,0.5)]',
+        live: 'bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 text-white border border-violet-300/55 hover:brightness-110 shadow-sm',
       },
       size: {
         default: 'h-9 px-4 py-2',

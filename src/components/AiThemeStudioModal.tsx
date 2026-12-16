@@ -318,7 +318,7 @@ export function AiThemeStudioModal({
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 border-b border-violet-400/20 bg-gradient-to-r from-[#19103c]/95 via-[#120b2d]/95 to-[#0b152a]/95 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-500 flex items-center justify-center shadow-[0_0_24px_rgba(16,185,129,0.45)] shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-500 flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
@@ -391,7 +391,7 @@ export function AiThemeStudioModal({
                       onClick={() => handleSelectStyleChip(chip)}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
                         active
-                          ? 'bg-emerald-500/25 border-emerald-300/75 text-white shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                          ? 'bg-emerald-500/25 border-emerald-300/75 text-white'
                           : 'bg-[#120b2d]/80 border-violet-400/20 text-violet-200/80 hover:border-violet-400/50 hover:text-white'
                       }`}
                     >
@@ -485,7 +485,7 @@ export function AiThemeStudioModal({
               <button
                 type="button"
                 onClick={() => regenerateOffline({ nextSeed: Date.now() })}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white shadow-[0_0_20px_rgba(16,185,129,0.35)] transition"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white transition"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Generate 4 Tema Motion Offline Instan
@@ -742,7 +742,7 @@ export function AiThemeStudioModal({
                   onApplyLive(activeTheme);
                   setStatusMessage(`Tema "${activeTheme.name}" ditayangkan ke Live Proyektor.`);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-xs font-bold text-white shadow-[0_0_16px_rgba(225,29,72,0.35)] transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-xs font-bold text-white transition"
               >
                 <Radio className="w-3.5 h-3.5" />
                 Tayangkan Live
@@ -774,7 +774,7 @@ export function AiThemeStudioModal({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSave(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-xs font-bold text-white shadow-[0_0_18px_rgba(16,185,129,0.35)] transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-xs font-bold text-white transition disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5" />
                 Simpan &amp; Default Semua Lagu

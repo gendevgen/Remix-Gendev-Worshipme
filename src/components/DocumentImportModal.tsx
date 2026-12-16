@@ -334,7 +334,7 @@ export function DocumentImportModal({ open, onClose, onImported }: DocumentImpor
         {/* Modal Header */}
         <div className="px-5 py-3.5 border-b border-violet-400/20 bg-gradient-to-r from-[#170F38] via-[#130C2E] to-[#110B28] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.5)] shrink-0">
+            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center shrink-0">
               <Presentation className="h-4.5 w-4.5 text-white" />
             </div>
             <div className="min-w-0">
@@ -399,7 +399,7 @@ export function DocumentImportModal({ open, onClose, onImported }: DocumentImpor
                 onClick={() => fileInputRef.current?.click()}
                 className={`rounded-2xl border-2 border-dashed p-8 sm:p-12 text-center transition-all cursor-pointer ${
                   dragActive
-                    ? 'border-violet-400 bg-violet-500/15 shadow-[0_0_30px_rgba(139,92,246,0.28)]'
+                    ? 'border-violet-400 bg-violet-500/15'
                     : 'border-violet-400/30 bg-[#140E2E]/70 hover:border-violet-400/60 hover:bg-[#19123A]/85'
                 }`}
               >
@@ -559,7 +559,7 @@ export function DocumentImportModal({ open, onClose, onImported }: DocumentImpor
                         onClick={() => setSelectedSlideIdx(idx)}
                         className={`rounded-xl border p-2 cursor-pointer transition-all flex items-start gap-2 ${
                           isSelected
-                            ? 'border-violet-400 bg-violet-600/25 shadow-[0_0_14px_rgba(139,92,246,0.25)]'
+                            ? 'border-violet-400 bg-violet-600/25'
                             : sl.included
                             ? 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
                             : 'border-white/5 bg-black/20 opacity-50'

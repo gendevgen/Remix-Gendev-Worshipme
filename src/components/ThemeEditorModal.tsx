@@ -745,7 +745,7 @@ export function ThemeEditorModal({
         {/* Top Studio Header */}
         <header className="flex items-center justify-between gap-3 border-b border-violet-400/20 bg-[#120b2c] px-4 py-2.5 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-lg shadow-violet-600/30">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-lg">
               <Palette className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -1000,7 +1000,7 @@ export function ThemeEditorModal({
                     onClick={() => setActiveTab(tab.id)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-700/40'
+                        ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md'
                         : 'text-violet-200/75 hover:bg-white/5 hover:text-white'
                     }`}
                   >
@@ -1085,7 +1085,7 @@ export function ThemeEditorModal({
                                 onClick={() => selectMotion2Preset(preset.id)}
                                 className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition-all ${
                                   selected
-                                    ? 'border-violet-400 bg-violet-600/20 shadow-[0_0_20px_rgba(139,92,246,0.28)]'
+                                    ? 'border-violet-400 bg-violet-600/20'
                                     : 'border-white/10 bg-[#150e33]/75 hover:border-violet-400/40'
                                 }`}
                               >
@@ -2119,7 +2119,7 @@ export function ThemeEditorModal({
                             }}
                             className={`rounded-xl border p-3 text-left transition-all ${
                               selected
-                                ? 'border-violet-400 bg-violet-600/25 shadow-[0_0_20px_rgba(139,92,246,0.22)]'
+                                ? 'border-violet-400 bg-violet-600/25'
                                 : 'border-white/10 bg-[#150e33]/75 hover:border-violet-400/40'
                             }`}
                           >
@@ -2794,7 +2794,7 @@ export function ThemeEditorModal({
               type="button"
               disabled={saving}
               onClick={() => void handleSaveAction(true, false)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-lg shadow-violet-600/35 hover:brightness-110 disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-lg hover:brightness-110 disabled:opacity-50 whitespace-nowrap"
             >
               <Check className="h-3.5 w-3.5" /> Simpan & Default Semua
             </button>

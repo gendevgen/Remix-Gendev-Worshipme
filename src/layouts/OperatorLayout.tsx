@@ -310,7 +310,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                  wsConnected ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]' : 'bg-slate-500'
+                  wsConnected ? 'bg-emerald-400' : 'bg-slate-500'
                 }`}
                 aria-hidden="true"
               />
@@ -329,7 +329,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               }
               className={`inline-flex items-center gap-2 h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
                 projectorOpen
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/45 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/45'
                   : 'bg-white/[0.06] hover:bg-white/[0.11] text-slate-100 border border-white/[0.12]'
               }`}
             >
@@ -402,7 +402,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               aria-pressed={liveState.isBlackScreen}
               className={`inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
                 liveState.isBlackScreen
-                  ? 'bg-rose-600/90 text-white font-semibold border border-rose-400/50 shadow-[0_0_10px_rgba(225,29,72,0.28)]'
+                  ? 'bg-rose-600/90 text-white font-semibold border border-rose-400/50'
                   : 'text-slate-300/85 hover:text-white hover:bg-white/[0.06] border border-transparent'
               }`}
             >
@@ -450,7 +450,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               <span>Alert</span>
               {liveState.alertVisible && (
                 <span
-                  className="h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.9)]"
+                  className="h-1.5 w-1.5 rounded-full bg-amber-300"
                   aria-hidden="true"
                 />
               )}
@@ -468,7 +468,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               aria-pressed={liveState.isLiveLocked}
               className={`inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
                 liveState.isLiveLocked
-                  ? 'bg-rose-600/90 text-white font-semibold border border-rose-400/50 shadow-[0_0_10px_rgba(225,29,72,0.28)]'
+                  ? 'bg-rose-600/90 text-white font-semibold border border-rose-400/50'
                   : 'text-slate-300/85 hover:text-white hover:bg-white/[0.06] border border-transparent'
               }`}
             >
@@ -500,9 +500,9 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               aria-pressed={safeLiveMode}
               className={`relative inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
                 safeLiveMode && !safeLiveGuardActive
-                  ? 'bg-amber-500/25 text-amber-200 font-semibold border border-amber-400/55 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
+                  ? 'bg-amber-500/25 text-amber-200 font-semibold border border-amber-400/55'
                   : safeLiveMode
-                  ? 'bg-emerald-500/22 text-emerald-200 font-semibold border border-emerald-400/50 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
+                  ? 'bg-emerald-500/22 text-emerald-200 font-semibold border border-emerald-400/50'
                   : 'text-slate-300/85 hover:text-white hover:bg-emerald-500/12 border border-transparent'
               }`}
             >
@@ -522,7 +522,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               </span>
               {safeLiveGuardActive && hasPendingSafeLiveChanges && (
                 <span
-                  className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_6px_rgba(103,232,249,0.95)]"
+                  className="h-1.5 w-1.5 rounded-full bg-cyan-300"
                   aria-hidden="true"
                 />
               )}
@@ -567,7 +567,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
               <span>YouTube</span>
               {consoleFlags.ytHasResults && (
                 <span
-                  className="h-1.5 w-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.9)]"
+                  className="h-1.5 w-1.5 rounded-full bg-rose-400"
                   aria-hidden="true"
                 />
               )}
@@ -706,7 +706,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
                   onClick={() => void pushPreviewStyleToLive()}
                   className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                     hasPendingSafeLiveChanges
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                       : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-100 border border-emerald-400/35'
                   }`}
                   title="Terapkan font, tema, latar belakang & gaya Alkitab dari Preview ke Live tanpa mengganti lagu yang sedang tayang"
@@ -768,7 +768,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             <span
               className={`h-2 w-2 rounded-full shrink-0 ${
                 liveState.item || liveState.activeMediaUrl
-                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                  ? 'bg-emerald-400'
                   : 'bg-violet-400/60'
               }`}
             />
@@ -862,7 +862,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             onClick={() => void updateLive({ isLogoScreen: !liveState.isLogoScreen, isBlackScreen: false })}
             className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-all ${
               liveState.isLogoScreen
-                ? 'bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
+                ? 'bg-violet-600 text-white'
                 : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
             }`}
             title="Layar Logo Gereja (G)"
@@ -875,7 +875,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             onClick={() => void updateLive({ isBlackScreen: !liveState.isBlackScreen })}
             className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-all ${
               liveState.isBlackScreen
-                ? 'bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
+                ? 'bg-rose-600 text-white'
                 : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
             }`}
             title="Layar Hitam Total (B)"
@@ -888,7 +888,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             onClick={() => void updateLive({ isClearScreen: !liveState.isClearScreen })}
             className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-all ${
               liveState.isClearScreen
-                ? 'bg-amber-500 text-white shadow-[0_0_12px_rgba(245,158,11,0.45)]'
+                ? 'bg-amber-500 text-white'
                 : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
             }`}
             title="Bersihkan Teks (C)"
@@ -901,7 +901,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             onClick={() => void updateLive({ isLiveLocked: !liveState.isLiveLocked })}
             className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-all ${
               liveState.isLiveLocked
-                ? 'bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
+                ? 'bg-rose-600 text-white'
                 : 'text-violet-200/80 hover:text-white hover:bg-violet-500/20'
             }`}
             title="Kunci Output Live Total (L)"
@@ -917,9 +917,9 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
             }}
             className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-all ${
               safeLiveMode && !safeLiveGuardActive
-                ? 'bg-amber-500 text-slate-950 font-semibold shadow-[0_0_12px_rgba(245,158,11,0.45)]'
+                ? 'bg-amber-500 text-slate-950 font-semibold'
                 : safeLiveMode
-                ? 'bg-emerald-600 text-white shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                ? 'bg-emerald-600 text-white'
                 : 'text-violet-200/80 hover:text-white hover:bg-emerald-500/20'
             }`}
             title="Mode Aman Ibadah: Lindungi Live dari salah klik pengaturan, font & tema"
@@ -941,7 +941,7 @@ export function OperatorLayout({ children }: { children: React.ReactNode }) {
 
         {/* Right: Brand Signature matching Reference */}
         <div className="hidden lg:flex items-center gap-2.5 shrink-0 pl-2">
-          <span className="h-7 w-7 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center shadow-[0_0_14px_rgba(167,139,250,0.55)]">
+          <span className="h-7 w-7 rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center">
             <Heart className="h-3.5 w-3.5 text-white fill-white/80" />
           </span>
           <div className="leading-tight">

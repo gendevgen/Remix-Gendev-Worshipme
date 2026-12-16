@@ -3743,7 +3743,7 @@ export function EasyWorshipConsole() {
             }
           }}
           className={`md:col-span-3 gw-glass-panel rounded-2xl flex flex-col min-h-[380px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] overflow-hidden transition-all ${
-            isDropTarget ? 'ring-2 ring-violet-400 shadow-[0_0_28px_rgba(139,92,246,0.45)]' : ''
+            isDropTarget ? 'ring-2 ring-violet-400' : ''
           }`}
         >
           {/* Playlist Header */}
@@ -3766,7 +3766,7 @@ export function EasyWorshipConsole() {
                 >
                   <GripVertical className="h-3.5 w-3.5" />
                 </button>
-                <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-500/35 to-indigo-600/35 border border-violet-400/35 flex items-center justify-center shadow-[0_0_12px_rgba(139,92,246,0.3)] shrink-0">
+                <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-500/35 to-indigo-600/35 border border-violet-400/35 flex items-center justify-center shrink-0">
                   <LayoutGrid className="h-3.5 w-3.5 text-violet-200" />
                 </div>
                 <span className="font-display font-bold text-sm text-white whitespace-nowrap">
@@ -4033,24 +4033,24 @@ export function EasyWorshipConsole() {
                   onClick={() => sendPlaylistItemToPreview(item, 0)}
                   className={`gw-row-cv group rounded-2xl p-2 cursor-pointer transition-colors border flex items-center gap-2.5 ${
                     isThemeDropTarget
-                      ? 'border-amber-300 ring-2 ring-amber-400/80 bg-amber-500/20 shadow-[0_0_24px_rgba(245,158,11,0.38)]'
+                      ? 'border-amber-300 ring-2 ring-amber-400/80 bg-amber-500/20'
                       : isItemDragTarget
                       ? 'border-violet-300 ring-2 ring-violet-400/70 bg-violet-600/25'
                       : draggingThemeId
                       ? 'bg-[#171036]/80 border-dashed border-amber-400/35 hover:border-amber-300'
                       : isLive
-                      ? 'bg-gradient-to-r from-violet-600/35 via-indigo-600/25 to-emerald-600/20 border-violet-400/65 shadow-[0_0_22px_rgba(139,92,246,0.3)]'
+                      ? 'bg-gradient-to-r from-violet-600/35 via-indigo-600/25 to-emerald-600/20 border-violet-400/65'
                       : isPreview
-                      ? 'bg-gradient-to-r from-violet-600/40 to-indigo-600/25 border-violet-400/60 shadow-[0_0_20px_rgba(139,92,246,0.28)]'
+                      ? 'bg-gradient-to-r from-violet-600/40 to-indigo-600/25 border-violet-400/60'
                       : 'bg-[#140E2D]/70 border-violet-400/15 hover:border-violet-400/40 hover:bg-[#1A133A]/85'
                   }`}
                 >
                   <span
                     className={`h-6 w-6 rounded-full text-[11px] font-bold font-mono tabular-nums inline-flex items-center justify-center shrink-0 ${
                       isLive
-                        ? 'bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.6)]'
+                        ? 'bg-emerald-500 text-white'
                         : isPreview
-                        ? 'bg-violet-500 text-white shadow-[0_0_12px_rgba(139,92,246,0.7)]'
+                        ? 'bg-violet-500 text-white'
                         : 'bg-[#211847] text-violet-200/80 border border-violet-400/20'
                     }`}
                   >
@@ -4129,14 +4129,14 @@ export function EasyWorshipConsole() {
                       title="Kirim ke Preview"
                       className={`h-7 w-7 rounded-full inline-flex items-center justify-center transition-all ${
                         isPreview || isLive
-                          ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-[0_0_14px_rgba(139,92,246,0.65)]'
+                          ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white'
                           : 'bg-[#211847] text-violet-200 hover:bg-violet-600 hover:text-white border border-violet-400/25'
                       }`}
                     >
                       <Play className="h-3 w-3 ml-0.5" />
                     </button>
 
-                    <div className="hidden group-hover:flex items-center gap-0.5">
+                    <div className={`${isPreview || isLive ? 'flex' : 'hidden group-hover:flex'} items-center gap-0.5`}>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -4271,7 +4271,7 @@ export function EasyWorshipConsole() {
                   onClick={tile.onClick}
                   className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-all border ${
                     tile.active
-                      ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white border-violet-300/50 shadow-[0_0_18px_rgba(139,92,246,0.5)]'
+                      ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white border-violet-300/50'
                       : 'bg-[#171133]/80 text-violet-200/80 border-violet-400/15 hover:text-white hover:border-violet-400/40'
                   }`}
                 >
@@ -4306,7 +4306,7 @@ export function EasyWorshipConsole() {
             }
           }}
           className={`md:col-span-5 gw-glass-panel rounded-2xl flex flex-col min-h-[420px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] overflow-hidden transition-all ${
-            isDropTarget ? 'ring-2 ring-violet-400 shadow-[0_0_28px_rgba(139,92,246,0.45)]' : ''
+            isDropTarget ? 'ring-2 ring-violet-400' : ''
           }`}
         >
           {/* Compact Preview Top Header Toolbar (holds Area 3 media buttons when media is open) */}
@@ -4429,7 +4429,7 @@ export function EasyWorshipConsole() {
                     aria-label="Mode Teks"
                     className={`h-6 w-6 rounded-full inline-flex items-center justify-center transition-all ${
                       previewDisplayMode === 'text'
-                        ? 'bg-violet-600 text-white shadow-[0_0_10px_rgba(139,92,246,0.5)]'
+                        ? 'bg-violet-600 text-white'
                         : 'text-violet-200/80 hover:text-white'
                     }`}
                   >
@@ -4445,7 +4445,7 @@ export function EasyWorshipConsole() {
                     aria-label="Mode Gambar"
                     className={`h-6 w-6 rounded-full inline-flex items-center justify-center transition-all ${
                       previewDisplayMode === 'image'
-                        ? 'bg-violet-600 text-white shadow-[0_0_10px_rgba(139,92,246,0.5)]'
+                        ? 'bg-violet-600 text-white'
                         : 'text-violet-200/80 hover:text-white'
                     }`}
                   >
@@ -4663,7 +4663,7 @@ export function EasyWorshipConsole() {
                           aria-label={`Slide ${dotIdx + 1}`}
                           className={`h-1.5 rounded-full transition-all ${
                             previewState.slideIndex === dotIdx
-                              ? 'w-4 bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.85)]'
+                              ? 'w-4 bg-violet-400'
                               : 'w-1.5 bg-violet-300/30 hover:bg-violet-300/60'
                           }`}
                         />
@@ -4809,9 +4809,9 @@ export function EasyWorshipConsole() {
                       }}
                       className={`group w-full text-left rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 transition-all ${
                         isLiveMatch
-                          ? 'bg-gradient-to-r from-emerald-600/35 via-teal-600/25 to-emerald-500/25 border-emerald-400/70 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                          ? 'bg-gradient-to-r from-emerald-600/35 via-teal-600/25 to-emerald-500/25 border-emerald-400/70'
                           : isActive
-                          ? 'bg-gradient-to-r from-violet-600/45 to-indigo-600/30 border-violet-400/70 shadow-[0_0_18px_rgba(139,92,246,0.3)]'
+                          ? 'bg-gradient-to-r from-violet-600/45 to-indigo-600/30 border-violet-400/70'
                           : 'bg-[#140E2C]/75 border-violet-400/15 hover:border-violet-400/45 hover:bg-[#1C143D]/85'
                       }`}
                     >
@@ -4819,9 +4819,9 @@ export function EasyWorshipConsole() {
                         <span
                           className={`h-6 w-6 rounded-full font-mono text-[11px] font-bold tabular-nums inline-flex items-center justify-center shrink-0 ${
                             isLiveMatch
-                              ? 'bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.6)]'
+                              ? 'bg-emerald-500 text-white'
                               : isActive
-                              ? 'bg-violet-500 text-white shadow-[0_0_10px_rgba(139,92,246,0.6)]'
+                              ? 'bg-violet-500 text-white'
                               : 'bg-[#211847] text-violet-200/80 border border-violet-400/20'
                           }`}
                         >
@@ -4875,7 +4875,7 @@ export function EasyWorshipConsole() {
                           </span>
                         )}
                         {isLiveMatch ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white shadow-[0_0_14px_rgba(16,185,129,0.6)]">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
                             <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                             LIVE
                           </span>
@@ -4924,7 +4924,7 @@ export function EasyWorshipConsole() {
           }
         }}
         className={`md:col-span-4 flex flex-col gap-3 min-h-[380px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] transition-all rounded-2xl ${
-          isDropTarget ? 'ring-2 ring-violet-400 shadow-[0_0_28px_rgba(139,92,246,0.45)]' : ''
+          isDropTarget ? 'ring-2 ring-violet-400' : ''
         }`}
       >
         {rightWidgetOrder.map((widgetId) => {
@@ -4986,7 +4986,7 @@ export function EasyWorshipConsole() {
                     >
                       <GripVertical className="h-3.5 w-3.5" />
                     </button>
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)] shrink-0" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0" />
                     <span className="font-display text-xs font-bold text-white truncate">
                       Live Output (Proyektor)
                     </span>
@@ -5233,7 +5233,7 @@ export function EasyWorshipConsole() {
                   setDragOverRightWidget(null);
                 }}
                 title="Seret untuk mengubah urutan widget"
-                className="h-8 w-8 rounded-xl bg-gradient-to-br from-violet-500/35 to-indigo-600/35 border border-violet-400/35 flex items-center justify-center text-violet-200 cursor-grab active:cursor-grabbing shrink-0 shadow-[0_0_14px_rgba(139,92,246,0.35)]"
+                className="h-8 w-8 rounded-xl bg-gradient-to-br from-violet-500/35 to-indigo-600/35 border border-violet-400/35 flex items-center justify-center text-violet-200 cursor-grab active:cursor-grabbing shrink-0"
               >
                 <Zap className="h-4 w-4 text-violet-200" />
               </button>
@@ -5413,7 +5413,7 @@ export function EasyWorshipConsole() {
               type="submit"
               size="sm"
               disabled={ytSearchLoading}
-              className="h-8 px-3 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-[0_0_12px_rgba(225,29,72,0.4)]"
+              className="h-8 px-3 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Search className="h-3.5 w-3.5" /> {ytSearchLoading ? '...' : 'Cari'}
             </Button>
@@ -6350,7 +6350,7 @@ export function EasyWorshipConsole() {
                         onDoubleClick={() => sendPlaylistItemToPreview(songToPlaylistItem(song), 0)}
                         className={`gw-row-cv rounded-xl px-3 py-2 border cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                           selectedSong?.id === song.id
-                            ? 'bg-gradient-to-r from-violet-600/35 to-indigo-600/25 border-violet-400/60 shadow-[0_0_14px_rgba(139,92,246,0.22)]'
+                            ? 'bg-gradient-to-r from-violet-600/35 to-indigo-600/25 border-violet-400/60'
                             : 'border-violet-400/15 bg-[#130D2B]/75 hover:border-violet-400/40 hover:bg-[#1A133A]/85'
                         }`}
                       >
@@ -7446,7 +7446,7 @@ export function EasyWorshipConsole() {
                   onClick={() => setMediaSubTab('themes')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
                     mediaSubTab === 'themes'
-                      ? 'bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
+                      ? 'bg-violet-600 text-white'
                       : 'text-violet-200/80 hover:text-white'
                   }`}
                 >
@@ -7458,7 +7458,7 @@ export function EasyWorshipConsole() {
                   onClick={() => setMediaSubTab('files')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
                     mediaSubTab === 'files'
-                      ? 'bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
+                      ? 'bg-violet-600 text-white'
                       : 'text-violet-200/80 hover:text-white'
                   }`}
                 >
@@ -7760,7 +7760,7 @@ export function EasyWorshipConsole() {
                         }}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                           isActiveCat
-                            ? 'bg-violet-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.45)]'
+                            ? 'bg-violet-600 text-white'
                             : 'bg-[#171134] text-violet-200/80 hover:text-white'
                         }`}
                       >
@@ -7787,7 +7787,7 @@ export function EasyWorshipConsole() {
                             data-folder-filter-id={src.id}
                             className={`inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 rounded-full border text-[11px] transition-all ${
                               isSelectedFolder
-                                ? 'bg-emerald-600 border-emerald-300/80 text-white shadow-[0_0_14px_rgba(16,185,129,0.45)]'
+                                ? 'bg-emerald-600 border-emerald-300/80 text-white'
                                 : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 hover:border-emerald-300/60'
                             }`}
                           >
@@ -8162,6 +8162,8 @@ export function EasyWorshipConsole() {
         }}
         editingItem={editingScheduleItem}
         typography={settings.typography}
+        mediaItems={mediaItems}
+        onMediaUploaded={loadMedia}
         onUpdateTypography={(patch) => void updateGlobalTypography(patch, { syncLive: syncFontToLive })}
         onSave={handleSaveScheduleItemModal}
       />
@@ -9604,7 +9606,7 @@ export function EasyWorshipConsole() {
                     }}
                     className={`shrink-0 max-w-[220px] rounded-xl border px-3 py-2 transition-all flex items-center gap-2 select-none ${
                       isOver
-                        ? 'border-amber-300 bg-amber-500/35 text-white ring-2 ring-amber-400/85 scale-[1.03] shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+                        ? 'border-amber-300 bg-amber-500/35 text-white ring-2 ring-amber-400/85 scale-[1.03]'
                         : 'border-dashed border-amber-400/45 bg-[#1B123C]/90 text-violet-100 hover:border-amber-300'
                     }`}
                   >

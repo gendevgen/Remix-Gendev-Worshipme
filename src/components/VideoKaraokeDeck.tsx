@@ -1062,7 +1062,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
             onClick={() => setDeckMode('youtube')}
             className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap ${
               deckMode === 'youtube'
-                ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-[0_0_16px_rgba(225,29,72,0.45)]'
+                ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white'
                 : 'bg-[#1D1542] text-violet-200/80 hover:text-white border border-violet-400/20'
             }`}
           >
@@ -1298,7 +1298,7 @@ export function VideoKaraokeDeck({ compact = false }: { compact?: boolean }) {
                           isLiveMatch
                             ? 'border-emerald-400/60 bg-emerald-500/15'
                             : isSelected
-                            ? 'border-violet-400/60 bg-violet-500/20 shadow-[0_0_14px_rgba(139,92,246,0.28)]'
+                            ? 'border-violet-400/60 bg-violet-500/20'
                             : 'border-violet-400/15 bg-[#120B2B]/70 hover:border-violet-400/35'
                         }`}
                       >

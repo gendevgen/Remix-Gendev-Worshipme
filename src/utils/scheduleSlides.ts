@@ -110,10 +110,12 @@ export function buildCustomScheduleSlides(
   kind: CustomScheduleKind,
   title: string,
   rawContent: string,
-  idPrefix = `custom-${Date.now()}`
+  idPrefix = `custom-${Date.now()}`,
+  options?: { subtitle?: string }
 ): SlideContent[] {
   const cleaned = rawContent.replace(/\r\n/g, '\n').trim();
   const safeTitle = title.trim() || (kind === 'roster' ? DEFAULT_ROSTER_TITLE : 'Slide Ibadah');
+  const safeSubtitle = options?.subtitle?.trim() || undefined;
 
   if (kind === 'roster') {
     // Allow optional `---` to split multiple roster slides (e.g. Ibadah Rabu + Ibadah Minggu)
@@ -134,20 +136,35 @@ export function buildCustomScheduleSlides(
         id: `${idPrefix}-roster-${idx}`,
         label: parsed.heading || safeTitle,
         sectionType: 'roster',
+        slideTitle: parsed.heading || safeTitle,
+        slideSubtitle: safeSubtitle,
         text: block,
         lines,
       };
     });
   }
 
+  // Hero Title + Subtitle-only slide when body is empty or just repeats the title
+  if (!cleaned || cleaned.toLowerCase() === safeTitle.toLowerCase()) {
+    return [
+      {
+        id: `${idPrefix}-${kind}-0`,
+        label: safeTitle,
+        sectionType: kind,
+        slideTitle: safeTitle,
+        slideSubtitle: safeSubtitle,
+        text: safeSubtitle ? `${safeTitle}\n${safeSubtitle}` : safeTitle,
+        lines: [],
+      },
+    ];
+  }
+
   // For Prayer, Announcement, Sermon, Countdown: keep lines within the same paragraph together on 1 clean slide;
   // blank line separates slides.
   const blocks = cleaned
-    ? cleaned
-        .split(/\n\s*\n+/)
-        .map((b) => b.trim())
-        .filter(Boolean)
-    : [safeTitle];
+    .split(/\n\s*\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
 
   const sectionLabelMap: Record<Exclude<CustomScheduleKind, 'roster'>, string> = {
     prayer: 'Doa',
@@ -157,16 +174,29 @@ export function buildCustomScheduleSlides(
   };
 
   return blocks.map((block, idx) => {
-    const lines = block
+    const rawLines = block
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
+
+    let slideTitle = safeTitle;
+    let bodyLines = rawLines;
+
+    if (rawLines.length > 0 && rawLines[0].toLowerCase() === safeTitle.toLowerCase()) {
+      bodyLines = rawLines.slice(1);
+    } else if (blocks.length > 1 && idx > 0 && rawLines.length >= 2 && rawLines[0].length <= 64) {
+      slideTitle = rawLines[0];
+      bodyLines = rawLines.slice(1);
+    }
+
     return {
       id: `${idPrefix}-${kind}-${idx}`,
-      label: blocks.length > 1 ? `${safeTitle} (${idx + 1}/${blocks.length})` : safeTitle || sectionLabelMap[kind],
+      label: blocks.length > 1 ? `${slideTitle} (${idx + 1}/${blocks.length})` : slideTitle || sectionLabelMap[kind],
       sectionType: kind,
-      text: block,
-      lines,
+      slideTitle,
+      slideSubtitle: safeSubtitle,
+      text: bodyLines.length > 0 ? `${slideTitle}\n${bodyLines.join('\n')}` : slideTitle,
+      lines: bodyLines,
     };
   });
 }

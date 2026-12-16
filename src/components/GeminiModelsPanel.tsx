@@ -359,7 +359,7 @@ export function GeminiModelsPanel({ compact = false, onModelChanged }: GeminiMod
                   key={m.id}
                   className={`rounded-xl border p-3 flex flex-col justify-between gap-2 transition-colors ${
                     isActive
-                      ? 'border-violet-400/60 bg-violet-500/20 shadow-[0_0_14px_rgba(139,92,246,0.28)]'
+                      ? 'border-violet-400/60 bg-violet-500/20'
                       : 'border-violet-400/15 bg-[#0D0822]/80 hover:border-violet-400/35'
                   }`}
                 >

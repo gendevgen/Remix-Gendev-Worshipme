@@ -841,7 +841,7 @@ export function MediaLyricsCompanionDeck({
                   key={sl.id || idx}
                   className={`rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 transition-all ${
                     isActuallyLive
-                      ? 'bg-gradient-to-r from-emerald-600/35 via-teal-600/25 to-emerald-500/25 border-emerald-400/70 shadow-[0_0_16px_rgba(16,185,129,0.24)]'
+                      ? 'bg-gradient-to-r from-emerald-600/35 via-teal-600/25 to-emerald-500/25 border-emerald-400/70'
                       : isSelectedCue
                       ? 'bg-gradient-to-r from-violet-600/45 to-indigo-600/30 border-violet-400/70'
                       : 'bg-[#140E2C]/80 border-violet-400/15 hover:border-violet-400/45 hover:bg-[#1C143D]/85'
@@ -910,7 +910,7 @@ export function MediaLyricsCompanionDeck({
                       title="Tayangkan slide ini ke Live Lirik sekarang (video Preview tetap berjalan)"
                       className={`h-5 px-2 rounded-full text-[9.5px] font-bold shrink-0 transition-colors ${
                         isActuallyLive
-                          ? 'bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.55)]'
+                          ? 'bg-emerald-500 text-white'
                           : 'bg-violet-600/75 hover:bg-violet-500 text-white'
                       }`}
                     >

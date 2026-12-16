@@ -1904,7 +1904,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
   const isRosterSlide = useMemo(() => looksLikeRosterSlide(slide), [slide]);
   const isPrayerOrStructuredSlide = useMemo(
-    () => !isRosterSlide && isStructuredScheduleSlide(slide) && (slide?.lines?.length ?? 0) >= 2,
+    () =>
+      !isRosterSlide &&
+      (isStructuredScheduleSlide(slide) ||
+        Boolean(slide?.slideTitle?.trim()) ||
+        Boolean(slide?.slideSubtitle?.trim())),
     [slide, isRosterSlide]
   );
   const parsedRoster = useMemo(
@@ -2162,6 +2166,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const domFitSignature = [
     slide?.id || '',
     displayText,
+    slide?.slideTitle || '',
+    slide?.slideSubtitle || '',
     slide?.reference || '',
     layout.fontSize,
     twoLineGroupLayout?.fontSize || 0,
@@ -2170,11 +2176,15 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     typography.fontWeight,
     typography.manualFontSize ?? '',
     typography.maxFontSize,
+    typography.titleFontSize ?? '',
+    typography.subtitleFontSize ?? '',
     typography.textScalingMode || '',
     typography.autoFitMode || '',
     typography.textEffect || '',
     typography.motionLyricStyle || '',
     typography.displayMode,
+    typography.textAlign || '',
+    typography.titleUppercase === false ? '0' : '1',
     typography.maxWidthPct ?? 100,
     typography.safeAreaPaddingPct,
     typography.lineHeight ?? 1.15,
@@ -2603,6 +2613,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           {isRosterSlide && parsedRoster ? (
             /* STRUCTURED JADWAL PELAYANAN / ROSTER PROJECTOR LAYOUT — LARGE, CRISP, ALIGNED COLONS, BOUNDED INSIDE BOX */
             (() => {
+              const rosterTitle = slide.slideTitle?.trim() || parsedRoster.heading;
+              const rosterSubtitle = slide.slideSubtitle?.trim() || '';
               const rowCount = Math.max(1, parsedRoster.rows.length);
               const useTwoCols = rowCount >= 11;
               const visibleRowSlots = useTwoCols ? Math.ceil(rowCount / 2) : rowCount;
@@ -2610,79 +2622,130 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               const maxPersonLen = Math.max(4, ...parsedRoster.rows.map((r) => r.person.length));
               const longestRowChars = maxRoleLen + maxPersonLen + 3;
 
+              const resolvedWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? 94));
               const bottomPadPct = alertVisible && alertMessage.trim() ? Math.max(safePadPct, 15) : safePadPct;
-              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * 0.9;
+              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * (resolvedWidthPct / 100);
               const availDesignH = designDims.height * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
               const userTarget = typography.manualFontSize || typography.maxFontSize || 124;
-              const fontBoost = Math.max(0.7, Math.min(2.35, userTarget / 112));
+              const fontBoost = Math.max(0.55, Math.min(2.35, userTarget / 112));
               const baseTitle = rowCount <= 5 ? 88 : rowCount <= 8 ? 78 : rowCount <= 11 ? 68 : 60;
               const baseRow = rowCount <= 5 ? 68 : rowCount <= 8 ? 58 : rowCount <= 11 ? 50 : 44;
-              const rawTitle = baseTitle * fontBoost;
+              const rawTitle = typography.titleFontSize
+                ? Math.min(240, Math.max(32, typography.titleFontSize))
+                : baseTitle * fontBoost;
+              const rawSubtitle = typography.subtitleFontSize
+                ? Math.min(140, Math.max(20, typography.subtitleFontSize))
+                : Math.round(rawTitle * 0.46);
               const rawRow = baseRow * fontBoost;
               const estHeightAtBoost =
-                (parsedRoster.heading ? rawTitle * 1.24 + 46 : 0) +
+                (rosterTitle ? rawTitle * 1.24 + 42 : 0) +
+                (rosterSubtitle ? rawSubtitle * 1.3 + 22 : 0) +
                 visibleRowSlots * rawRow * 1.28 +
                 Math.max(0, visibleRowSlots - 1) * 14 +
                 parsedRoster.extraLines.length * rawRow * 1.15;
               const colWidthLimit = useTwoCols ? availDesignW * 0.47 : availDesignW;
               const estWidthAtBoost = longestRowChars * rawRow * 0.62;
-              const estTitleWidth = parsedRoster.heading ? parsedRoster.heading.length * rawTitle * 0.66 : 0;
+              const estTitleWidth = rosterTitle ? rosterTitle.length * rawTitle * 0.64 : 0;
+              const estSubtitleWidth = rosterSubtitle ? rosterSubtitle.length * rawSubtitle * 0.56 : 0;
               const clampFactor = Math.min(
                 1,
                 availDesignH / Math.max(1, estHeightAtBoost),
                 colWidthLimit / Math.max(1, estWidthAtBoost),
-                availDesignW / Math.max(1, estTitleWidth)
+                availDesignW / Math.max(1, estTitleWidth, estSubtitleWidth)
               );
 
               const titlePx = Math.max(8, Math.round(rawTitle * clampFactor * textScale));
+              const subtitlePx = Math.max(6, Math.round(rawSubtitle * clampFactor * textScale));
               const rowPx = Math.max(6, Math.round(rawRow * clampFactor * textScale));
               const rowGapPx = Math.max(
                 2,
                 Math.round((rowCount <= 5 ? 20 : rowCount <= 8 ? 16 : rowCount <= 11 ? 12 : 9) * clampFactor * textScale)
               );
               const colGapPx = Math.max(4, Math.round(24 * clampFactor * textScale));
+              const resolvedTitleColor =
+                typography.titleColor ||
+                (typography.textColor && typography.textColor.toUpperCase() !== '#FFFFFF'
+                  ? typography.textColor
+                  : '#FEF08A');
+              const resolvedSubtitleColor = typography.subtitleColor || 'rgba(241, 245, 249, 0.9)';
+              const rosterHeaderAlign =
+                textAlign === 'left'
+                  ? 'items-start text-left'
+                  : textAlign === 'right'
+                  ? 'items-end text-right'
+                  : 'items-center text-center';
 
               return (
                 <div
-                  key={`roster-${slide.id}-${slide.text}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                  key={`roster-${slide.id}-${slide.text}-${rosterSubtitle}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
                   data-text-frame="true"
-                  className={`w-full max-w-full min-w-0 flex flex-col items-center justify-center ${transitionClass}`}
+                  className={`max-w-full min-w-0 flex flex-col items-center justify-center ${transitionClass}`}
                   style={{
+                    width: `${resolvedWidthPct}%`,
+                    marginLeft: textAlign === 'left' ? 0 : 'auto',
+                    marginRight: textAlign === 'right' ? 0 : 'auto',
                     animationDuration: `${animDurationMs}ms`,
                     backgroundColor:
                       typography.textBackgroundOpacity > 0
-                        ? `rgba(0, 0, 0, ${typography.textBackgroundOpacity})`
+                        ? `rgba(6, 8, 18, ${Math.max(0.35, typography.textBackgroundOpacity)})`
                         : 'transparent',
+                    padding:
+                      typography.textBackgroundOpacity > 0
+                        ? `${Math.max(6, Math.round(28 * textScale))}px ${Math.max(8, Math.round(40 * textScale))}px`
+                        : undefined,
                     borderRadius:
-                      typography.textBackgroundOpacity > 0 ? `${Math.max(4, Math.round(20 * textScale))}px` : undefined,
+                      typography.textBackgroundOpacity > 0 ? `${Math.max(4, Math.round(22 * textScale))}px` : undefined,
                   }}
                 >
-                  {parsedRoster.heading && (
+                  {(rosterTitle || rosterSubtitle) && (
                     <div
-                      className="w-full max-w-full text-center flex flex-col items-center"
-                      style={{ marginBottom: `${Math.max(4, Math.round(30 * clampFactor * textScale))}px` }}
+                      className={`w-full max-w-full flex flex-col ${rosterHeaderAlign}`}
+                      style={{ marginBottom: `${Math.max(4, Math.round(28 * clampFactor * textScale))}px` }}
                     >
-                      <h2
-                        className="font-display font-extrabold tracking-[0.04em] uppercase leading-[1.12] max-w-full break-words"
-                        style={{
-                          fontFamily: resolveFontStack(typography.fontFamily),
-                          fontSize: `${titlePx}px`,
-                          color: '#FEF08A',
-                          textShadow: textShadowStyle,
-                          ...textStrokeExtras,
-                          ...hdFontCrispCss,
-                        }}
-                      >
-                        {parsedRoster.heading}
-                      </h2>
-                      <div
-                        className="rounded-full bg-gradient-to-r from-transparent via-amber-300/90 to-transparent"
-                        style={{
-                          marginTop: `${Math.max(2, Math.round(14 * clampFactor * textScale))}px`,
-                          height: `${Math.max(1, Math.round(3.5 * textScale))}px`,
-                          width: '56%',
-                        }}
-                      />
+                      {rosterTitle && (
+                        <h2
+                          className={`font-display font-extrabold leading-[1.12] max-w-full break-words ${
+                            typography.titleUppercase === false ? '' : 'uppercase'
+                          }`}
+                          style={{
+                            fontFamily: resolveFontStack(typography.fontFamily),
+                            fontSize: `${titlePx}px`,
+                            letterSpacing: typography.titleUppercase === false ? '0.01em' : '0.04em',
+                            color: resolvedTitleColor,
+                            textShadow: textShadowStyle,
+                            ...textStrokeExtras,
+                            ...hdFontCrispCss,
+                          }}
+                        >
+                          {rosterTitle}
+                        </h2>
+                      )}
+                      {rosterSubtitle && (
+                        <p
+                          className="font-medium leading-[1.25] max-w-full break-words"
+                          style={{
+                            marginTop: `${Math.max(2, Math.round(8 * clampFactor * textScale))}px`,
+                            fontFamily: resolveFontStack(typography.fontFamily),
+                            fontSize: `${subtitlePx}px`,
+                            color: resolvedSubtitleColor,
+                            letterSpacing: '0.02em',
+                            textShadow: textShadowStyle,
+                            ...hdFontCrispCss,
+                          }}
+                        >
+                          {rosterSubtitle}
+                        </p>
+                      )}
+                      {typography.showTitleDivider !== false && (
+                        <div
+                          className="rounded-full bg-gradient-to-r from-transparent via-amber-300/90 to-transparent"
+                          style={{
+                            marginTop: `${Math.max(2, Math.round(12 * clampFactor * textScale))}px`,
+                            height: `${Math.max(1, Math.round(3.5 * textScale))}px`,
+                            width: textAlign === 'center' ? '56%' : '72%',
+                          }}
+                        />
+                      )}
                     </div>
                   )}
 
@@ -2769,98 +2832,201 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                 .split('\n')
                 .map((l) => l.trim())
                 .filter(Boolean);
-              const hasListBody = allLines.length >= 2 && allLines[0].length <= 48 && !/^\d+[.)]|^[•\-*]/.test(allLines[0]);
-              const heading = hasListBody ? allLines[0] : slide.label || '';
-              const bodyLines = hasListBody ? allLines.slice(1) : allLines;
+              const explicitTitle = slide.slideTitle?.trim();
+              const explicitSubtitle = slide.slideSubtitle?.trim();
+
+              let heading = explicitTitle || '';
+              let bodyLines: string[] = [];
+
+              if (explicitTitle !== undefined) {
+                bodyLines = Array.isArray(slide.lines)
+                  ? slide.lines.filter((l) => l.trim().length > 0)
+                  : allLines.filter((l) => l.toLowerCase() !== explicitTitle.toLowerCase());
+              } else {
+                const hasListBody =
+                  allLines.length >= 2 &&
+                  allLines[0].length <= 56 &&
+                  !/^\d+[.)]|^[•\-*]/.test(allLines[0]);
+                heading = hasListBody ? allLines[0] : slide.label || '';
+                bodyLines = hasListBody ? allLines.slice(1) : allLines;
+              }
+
+              const isHeroTitleOnly = bodyLines.length === 0;
               const isNumberedOrBulleted = bodyLines.some((l) => /^\d+[.)]|^[•\-*]/.test(l));
               const lineCount = Math.max(1, bodyLines.length);
 
+              const resolvedWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? 92));
               const bottomPadPct = alertVisible && alertMessage.trim() ? Math.max(safePadPct, 15) : safePadPct;
-              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * 0.9;
+              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * (resolvedWidthPct / 100);
               const availDesignH = designDims.height * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
-              const userTarget = typography.manualFontSize || typography.maxFontSize || 124;
-              const fontBoost = Math.max(0.7, Math.min(2.35, userTarget / 112));
-              const baseHeading = lineCount <= 4 ? 84 : lineCount <= 7 ? 74 : 64;
-              const baseBody = lineCount <= 4 ? 66 : lineCount <= 6 ? 56 : lineCount <= 8 ? 48 : 42;
-              const rawHeading = baseHeading * fontBoost;
+              const userTarget = typography.manualFontSize || typography.maxFontSize || 100;
+              const fontBoost = Math.max(0.5, Math.min(2.4, userTarget / 100));
+
+              const defaultTitleDesign = isHeroTitleOnly
+                ? Math.min(220, Math.max(44, userTarget * 1.18))
+                : (lineCount <= 4 ? 84 : lineCount <= 7 ? 74 : 64) * fontBoost;
+              const rawHeading = typography.titleFontSize
+                ? Math.min(240, Math.max(32, typography.titleFontSize))
+                : defaultTitleDesign;
+              const rawSubtitle = typography.subtitleFontSize
+                ? Math.min(140, Math.max(20, typography.subtitleFontSize))
+                : Math.round(rawHeading * (isHeroTitleOnly ? 0.44 : 0.5));
+              const baseBody = lineCount <= 4 ? 64 : lineCount <= 6 ? 54 : lineCount <= 8 ? 46 : 40;
               const rawBody = baseBody * fontBoost;
+
+              const estHeadingWrappedLines = heading
+                ? Math.max(1, Math.ceil((heading.length * rawHeading * 0.56) / Math.max(240, availDesignW)))
+                : 0;
+              const estSubtitleWrappedLines = explicitSubtitle
+                ? Math.max(1, Math.ceil((explicitSubtitle.length * rawSubtitle * 0.52) / Math.max(240, availDesignW)))
+                : 0;
               const estTotalWrappedLines = bodyLines.reduce(
-                (acc, ln) => acc + Math.max(1, Math.ceil((ln.length * rawBody * 0.6) / Math.max(200, availDesignW))),
+                (acc, ln) => acc + Math.max(1, Math.ceil((ln.length * rawBody * 0.58) / Math.max(200, availDesignW))),
                 0
               );
               const estHeight =
-                (heading ? rawHeading * 1.22 + 44 : 0) +
-                estTotalWrappedLines * rawBody * 1.3 +
-                Math.max(0, lineCount - 1) * 16;
-              const estHeadingW = heading ? heading.length * rawHeading * 0.66 : 0;
+                (heading ? estHeadingWrappedLines * rawHeading * 1.15 + 16 : 0) +
+                (explicitSubtitle ? estSubtitleWrappedLines * rawSubtitle * 1.28 + 18 : 0) +
+                (bodyLines.length > 0 ? estTotalWrappedLines * rawBody * (typography.lineHeight || 1.28) + Math.max(0, lineCount - 1) * 16 + 24 : 0);
+
+              const longestBodyWordWidth = bodyLines.reduce((maxW, ln) => {
+                const maxWord = ln.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
+                return Math.max(maxW, maxWord * rawBody * 0.62);
+              }, 0);
+              const longestHeadingWordWidth = heading
+                ? heading.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0) * rawHeading * 0.64
+                : 0;
+
               const clampFactor = Math.min(
                 1,
                 availDesignH / Math.max(1, estHeight),
-                availDesignW / Math.max(1, estHeadingW)
+                availDesignW / Math.max(1, longestBodyWordWidth, longestHeadingWordWidth)
               );
 
               const headingPx = Math.max(8, Math.round(rawHeading * clampFactor * textScale));
+              const subtitlePx = Math.max(6, Math.round(rawSubtitle * clampFactor * textScale));
               const bodyPx = Math.max(6, Math.round(rawBody * clampFactor * textScale));
+
+              const resolvedTitleColor =
+                typography.titleColor ||
+                (typography.textColor && typography.textColor.toUpperCase() !== '#FFFFFF'
+                  ? typography.textColor
+                  : '#FEF08A');
+              const resolvedSubtitleColor = typography.subtitleColor || 'rgba(248, 250, 252, 0.92)';
+              const alignItemsClass =
+                textAlign === 'left' ? 'items-start text-left' : textAlign === 'right' ? 'items-end text-right' : 'items-center text-center';
+              const bodyAlignClass =
+                textAlign === 'left'
+                  ? 'text-left'
+                  : textAlign === 'right'
+                  ? 'text-right'
+                  : isNumberedOrBulleted
+                  ? 'text-left'
+                  : 'text-center';
 
               return (
                 <div
-                  key={`structured-${slide.id}-${slide.text}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
+                  key={`structured-${slide.id}-${slide.text}-${explicitSubtitle || ''}-${typography.textAnimation || typography.transition || 'none'}-${animDurationMs}-${animationNonce}`}
                   data-text-frame="true"
-                  className={`w-full max-w-full min-w-0 flex flex-col items-center justify-center ${transitionClass}`}
-                  style={{ animationDuration: `${animDurationMs}ms` }}
+                  className={`max-w-full min-w-0 flex flex-col justify-center ${alignItemsClass} ${transitionClass}`}
+                  style={{
+                    width: `${resolvedWidthPct}%`,
+                    marginLeft: textAlign === 'left' ? 0 : 'auto',
+                    marginRight: textAlign === 'right' ? 0 : 'auto',
+                    animationDuration: `${animDurationMs}ms`,
+                    backgroundColor:
+                      typography.textBackgroundOpacity > 0
+                        ? `rgba(6, 8, 18, ${Math.max(0.35, typography.textBackgroundOpacity)})`
+                        : 'transparent',
+                    padding:
+                      typography.textBackgroundOpacity > 0
+                        ? `${Math.max(6, Math.round(32 * textScale))}px ${Math.max(8, Math.round(48 * textScale))}px`
+                        : undefined,
+                    borderRadius:
+                      typography.textBackgroundOpacity > 0 ? `${Math.max(4, Math.round(24 * textScale))}px` : undefined,
+                  }}
                 >
-                  {heading && (
+                  {(heading || explicitSubtitle) && (
                     <div
-                      className="w-full max-w-full text-center flex flex-col items-center"
-                      style={{ marginBottom: `${Math.max(4, Math.round(28 * clampFactor * textScale))}px` }}
+                      className={`w-full max-w-full flex flex-col ${alignItemsClass}`}
+                      style={{
+                        marginBottom:
+                          bodyLines.length > 0 ? `${Math.max(4, Math.round(24 * clampFactor * textScale))}px` : 0,
+                      }}
                     >
-                      <h2
-                        className="font-display font-extrabold tracking-[0.03em] uppercase leading-[1.15] max-w-full break-words"
-                        style={{
-                          fontFamily: resolveFontStack(typography.fontFamily),
-                          fontSize: `${headingPx}px`,
-                          color: '#FEF08A',
-                          textShadow: textShadowStyle,
-                          ...textStrokeExtras,
-                          ...hdFontCrispCss,
-                        }}
-                      >
-                        {heading}
-                      </h2>
-                      <div
-                        className="rounded-full bg-gradient-to-r from-transparent via-amber-300/85 to-transparent"
-                        style={{
-                          marginTop: `${Math.max(2, Math.round(14 * clampFactor * textScale))}px`,
-                          height: `${Math.max(1, Math.round(3 * textScale))}px`,
-                          width: '46%',
-                        }}
-                      />
+                      {heading && (
+                        <h2
+                          className={`font-display font-extrabold leading-[1.14] max-w-full break-words ${
+                            typography.titleUppercase === false ? '' : 'uppercase'
+                          }`}
+                          style={{
+                            fontFamily: resolveFontStack(typography.fontFamily),
+                            fontSize: `${headingPx}px`,
+                            letterSpacing: typography.titleUppercase === false ? '0.01em' : '0.03em',
+                            color: resolvedTitleColor,
+                            textShadow: textShadowStyle,
+                            ...textStrokeExtras,
+                            ...hdFontCrispCss,
+                          }}
+                        >
+                          {heading}
+                        </h2>
+                      )}
+                      {explicitSubtitle && (
+                        <p
+                          className="font-medium leading-[1.28] max-w-full break-words"
+                          style={{
+                            marginTop: `${Math.max(2, Math.round((isHeroTitleOnly ? 16 : 10) * clampFactor * textScale))}px`,
+                            fontFamily: resolveFontStack(typography.fontFamily),
+                            fontSize: `${subtitlePx}px`,
+                            color: resolvedSubtitleColor,
+                            letterSpacing: '0.015em',
+                            textShadow: textShadowStyle,
+                            ...hdFontCrispCss,
+                          }}
+                        >
+                          {explicitSubtitle}
+                        </p>
+                      )}
+                      {typography.showTitleDivider !== false && (heading || explicitSubtitle) && (
+                        <div
+                          className="rounded-full bg-gradient-to-r from-transparent via-amber-300/85 to-transparent"
+                          style={{
+                            marginTop: `${Math.max(2, Math.round((isHeroTitleOnly ? 18 : 12) * clampFactor * textScale))}px`,
+                            height: `${Math.max(1, Math.round(3 * textScale))}px`,
+                            width: textAlign === 'center' ? (isHeroTitleOnly ? '38%' : '46%') : '65%',
+                          }}
+                        />
+                      )}
                     </div>
                   )}
 
-                  <div
-                    className={`w-full max-w-[90%] mx-auto min-w-0 flex flex-col ${isNumberedOrBulleted ? 'text-left' : 'text-center'}`}
-                    style={{ rowGap: `${Math.max(2, Math.round(18 * clampFactor * textScale))}px` }}
-                  >
-                    {bodyLines.map((ln, idx) => (
-                      <p
-                        key={idx}
-                        className="leading-[1.28] whitespace-pre-wrap break-words max-w-full min-w-0"
-                        style={{
-                          fontFamily: `"${typography.fontFamily}", "Plus Jakarta Sans", sans-serif`,
-                          fontWeight: Math.max(typography.fontWeight, 700),
-                          fontSize: `${bodyPx}px`,
-                          color: typography.textColor,
-                          textShadow: textShadowStyle,
-                          overflowWrap: 'break-word',
-                          ...textStrokeExtras,
-                          ...hdFontCrispCss,
-                        }}
-                      >
-                        {ln}
-                      </p>
-                    ))}
-                  </div>
+                  {bodyLines.length > 0 && (
+                    <div
+                      className={`w-full max-w-full min-w-0 flex flex-col ${bodyAlignClass}`}
+                      style={{ rowGap: `${Math.max(2, Math.round(16 * clampFactor * textScale))}px` }}
+                    >
+                      {bodyLines.map((ln, idx) => (
+                        <p
+                          key={idx}
+                          className="leading-[1.28] whitespace-pre-wrap break-words max-w-full min-w-0"
+                          style={{
+                            fontFamily: resolveFontStack(typography.fontFamily),
+                            fontWeight: Math.max(typography.fontWeight, 600),
+                            fontSize: `${bodyPx}px`,
+                            lineHeight: typography.lineHeight || 1.28,
+                            color: typography.textColor,
+                            textShadow: textShadowStyle,
+                            overflowWrap: 'break-word',
+                            ...textStrokeExtras,
+                            ...hdFontCrispCss,
+                          }}
+                        >
+                          {ln}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })()

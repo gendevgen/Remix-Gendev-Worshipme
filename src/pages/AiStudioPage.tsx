@@ -1163,7 +1163,7 @@ export function AiStudioPage() {
                                   }
                                   className={`rounded-lg border px-2.5 py-1.5 text-left transition-all cursor-pointer ${
                                     isSelected
-                                      ? 'border-violet-400 bg-violet-500/25 shadow-sm shadow-violet-500/20'
+                                      ? 'border-violet-400 bg-violet-500/25 shadow-sm'
                                       : 'border-violet-400/20 bg-[#0B071B]/85 hover:border-violet-400/55 hover:bg-violet-500/10'
                                   }`}
                                 >
