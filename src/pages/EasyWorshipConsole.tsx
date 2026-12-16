@@ -272,7 +272,7 @@ const LiveMediaClockLabel = React.memo(function LiveMediaClockLabel({
       return;
     }
     return subscribeMediaSyncMessages((msg) => {
-      if (msg.mediaKey !== activeMediaKey) return;
+      if (!('mediaKey' in msg) || msg.mediaKey !== activeMediaKey) return;
       if (msg.type === 'sync' || msg.type === 'live_time_report') {
         const nextSec = Math.max(0, Math.floor(msg.currentTime || 0));
         const nextDur = msg.duration && msg.duration > 0 ? Math.floor(msg.duration) : 0;
@@ -3636,8 +3636,8 @@ export function EasyWorshipConsole() {
       const ytId = liveState.youtubeVideoId || (liveState.activeMediaUrl ? extractYouTubeVideoId(liveState.activeMediaUrl) : null);
       return ytId ? buildMediaSyncKey('youtube', ytId) : '';
     }
-    if (liveState.activeMediaType === 'video' && liveState.activeMediaUrl) {
-      return buildMediaSyncKey('video', liveState.activeMediaUrl);
+    if ((liveState.activeMediaType === 'video' || liveState.activeMediaType === 'audio') && liveState.activeMediaUrl) {
+      return buildMediaSyncKey(liveState.activeMediaType, liveState.activeMediaUrl);
     }
     return '';
   }, [liveState.activeMediaType, liveState.activeMediaUrl, liveState.youtubeVideoId]);
@@ -5047,6 +5047,7 @@ export function EasyWorshipConsole() {
                       activeMediaLoop={liveState.activeMediaLoop}
                       mediaIsPlaying={liveState.mediaIsPlaying}
                       mediaVolume={0}
+                      consoleMonitorMode={true}
                       animationNonce={liveAnimNonce}
                       scale={0.24}
                       designResolution={settings.display.projectorResolution}
@@ -5062,6 +5063,8 @@ export function EasyWorshipConsole() {
                       ? `YouTube Video: ${liveState.activeMediaTitle || liveState.youtubeVideoId || 'YouTube'}`
                       : liveState.activeMediaType === 'video'
                       ? `Video Proyektor: ${liveState.activeMediaTitle || 'Video Live'}`
+                      : liveState.activeMediaType === 'audio'
+                      ? `Audio Live: ${liveState.activeMediaTitle || 'Audio Ibadah'}`
                       : liveState.isClearScreen
                       ? 'Teks Dibersihkan (Clear Screen)'
                       : liveState.isLogoScreen
@@ -5070,7 +5073,9 @@ export function EasyWorshipConsole() {
                   </p>
                   <p className="text-[10px] text-violet-200/60 line-clamp-1 tabular-nums">
                     Berikutnya:{' '}
-                    {liveState.activeMediaType === 'youtube' || liveState.activeMediaType === 'video' ? (
+                    {liveState.activeMediaType === 'youtube' ||
+                    liveState.activeMediaType === 'video' ||
+                    liveState.activeMediaType === 'audio' ? (
                       <LiveMediaClockLabel activeMediaKey={activeLiveMediaKey} />
                     ) : (
                       liveSlide?.nextLinePreview || nextLiveSlideObj?.text || 'Akhir bagian'

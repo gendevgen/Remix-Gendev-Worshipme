@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bluetooth,
   EyeOff,
   FileAudio,
   Headphones,
   Layers,
   Pause,
   Play,
+  RefreshCw,
   Repeat,
   Square,
   Tv2,
@@ -24,6 +26,16 @@ import {
 import { isTauriDesktop } from '@/src/services/platform';
 import { formatDuration } from '@/src/lib/utils';
 import {
+  applyAudioSinkSafe,
+  getSavedAudioSinkId,
+  isSetSinkIdSupported,
+  listAudioOutputDevices,
+  recoverMediaElementAudio,
+  saveAudioSinkId,
+  subscribeAudioDeviceChanges,
+  type AudioOutputDeviceInfo,
+} from '@/src/utils/audioDeviceManager';
+import {
   findMatchingPersistentMedia,
   requestLocalMediaBlobUrl,
 } from '@/src/utils/localFolderMedia';
@@ -36,8 +48,11 @@ import {
   buildMediaSyncKey,
   clearPreviewMediaSnapshot,
   postMediaSyncMessage,
+  registerLiveVideoMirrorSource,
+  setMediaAudioHost,
   setPreviewMediaSnapshot,
   subscribeMediaSyncMessages,
+  type MediaAudioHost,
 } from '@/src/utils/mediaSyncChannel';
 import {
   buildYouTubeEmbedUrl,
@@ -93,7 +108,12 @@ export function PreviewMediaStageControls({
   const [savedVolume, setSavedVolume] = useState(0.9);
   const [playbackRate, setPlaybackRate] = useState<number>(liveState.activeMediaRate || 1);
   const [loop, setLoop] = useState<boolean>(Boolean(liveState.activeMediaLoop));
-  const [monitorOperatorAudio, setMonitorOperatorAudio] = useState(false);
+  // Single-source audio ownership: default 'console' (Laptop/Bluetooth/Mixer) eliminates
+  // secondary-window autoplay failures, double audio echo, and Bluetooth dropouts.
+  const [audioHostMode, setAudioHostMode] = useState<MediaAudioHost>('console');
+  const [audioDevices, setAudioDevices] = useState<AudioOutputDeviceInfo[]>([]);
+  const [selectedAudioSinkId, setSelectedAudioSinkId] = useState<string>(() => getSavedAudioSinkId());
+  const [recoveringAudio, setRecoveringAudio] = useState(false);
 
   const [fadeDurationSec, setFadeDurationSec] = useState(settings.media.fadeDurationSec || 5);
   const [autoFadeEndSec, setAutoFadeEndSec] = useState<number>(settings.media.autoFadeNearEndSec || 15);
@@ -118,15 +138,31 @@ export function PreviewMediaStageControls({
   const lastLiveVolPushRef = useRef(0);
   const lastLocalVolEditRef = useRef(0);
   const lastLocalPlayEditRef = useRef(0);
+  const lastUiTimePushRef = useRef(0);
+  const btErrorRetryCountRef = useRef(0);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
   const isPlayingRef = useRef(isPlaying);
+  const isCurrentOnLiveRef = useRef(isCurrentOnLive);
+  const syncMediaKeyRef = useRef('');
+  const selectedSinkRef = useRef(selectedAudioSinkId);
+  const volumeRef = useRef(volume);
+  const muteOperatorPreviewRef = useRef(false);
   const awaitingLiveSnapRef = useRef(false);
   const ytClockAnchorRef = useRef<{ time: number; atMs: number }>({ time: 0, atMs: 0 });
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
+  useEffect(() => {
+    isCurrentOnLiveRef.current = isCurrentOnLive;
+  }, [isCurrentOnLive]);
+  useEffect(() => {
+    selectedSinkRef.current = selectedAudioSinkId;
+  }, [selectedAudioSinkId]);
+  useEffect(() => {
+    volumeRef.current = volume;
+  }, [volume]);
 
   const syncMediaKey = useMemo(
     () =>
@@ -137,6 +173,10 @@ export function PreviewMediaStageControls({
         : '',
     [media.kind, media.url, resolvedYoutubeId]
   );
+
+  useEffect(() => {
+    syncMediaKeyRef.current = syncMediaKey;
+  }, [syncMediaKey]);
 
   const getAuthoritativeTime = useCallback(() => {
     if (media.kind !== 'youtube' && localVideoRef.current) {
@@ -175,9 +215,10 @@ export function PreviewMediaStageControls({
         loop,
         ts: Date.now(),
         forceSeek: override?.forceSeek,
+        audioHost: audioHostMode,
       });
     },
-    [getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, playbackRate, syncMediaKey]
+    [audioHostMode, getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, playbackRate, syncMediaKey]
   );
 
   // Sync projector window status
@@ -240,7 +281,7 @@ export function PreviewMediaStageControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [media.url, media.kind, resolvedYoutubeId, autoPlayOnLoad]);
 
-  // Keep in-memory Preview snapshot fresh so pressing Go Live (F5) mirrors exact timecode, speed, loop & volume
+  // Keep in-memory Preview snapshot fresh without re-running on every 250ms tick
   useEffect(() => {
     if (!syncMediaKey) return;
     setPreviewMediaSnapshot(syncMediaKey, {
@@ -252,14 +293,116 @@ export function PreviewMediaStageControls({
       volume,
       updatedAt: Date.now(),
     });
-  }, [syncMediaKey, currentTime, duration, isPlaying, playbackRate, loop, volume]);
+  }, [syncMediaKey, duration, isPlaying, playbackRate, loop, volume]);
 
-  // Ensure Preview media ALWAYS stops cleanly when PreviewMediaStageControls unmounts (zero phantom background audio/video!)
+  // Broadcast active single-source audio host whenever track goes Live or operator toggles Console vs Projector
+  useEffect(() => {
+    if (!syncMediaKey || !isCurrentOnLive) return;
+    setMediaAudioHost(syncMediaKey, audioHostMode, true, selectedAudioSinkId);
+  }, [audioHostMode, isCurrentOnLive, selectedAudioSinkId, syncMediaKey]);
+
+  // Enumerate OS audio output devices (Bluetooth / Speaker / HDMI) and auto-recover on Bluetooth devicechange
+  const refreshAudioDevicesAndRecover = useCallback(
+    async (opts?: { forceResetSink?: boolean; showToast?: boolean }) => {
+      setRecoveringAudio(true);
+      try {
+        const devices = await listAudioOutputDevices();
+        setAudioDevices(devices);
+        const saved = selectedSinkRef.current || 'default';
+        const stillExists = saved === 'default' || devices.some((d) => d.deviceId === saved);
+        const effectiveSink = stillExists ? saved : 'default';
+        if (!stillExists) {
+          saveAudioSinkId('default');
+          setSelectedAudioSinkId('default');
+          postMediaSyncMessage({ type: 'audio_sink', sinkId: 'default' });
+        }
+
+        const activeEl =
+          media.kind !== 'youtube'
+            ? localVideoRef.current
+            : ytDirectStreamUrl
+            ? ytStreamVideoRef.current
+            : null;
+        if (activeEl) {
+          const result = await recoverMediaElementAudio(activeEl, {
+            shouldPlay: isPlayingRef.current,
+            volume: volumeRef.current,
+            muted: muteOperatorPreviewRef.current,
+            preferredSinkId: effectiveSink,
+            forceResetSink: opts?.forceResetSink,
+          });
+          if (!stillExists) {
+            notify('Perangkat Bluetooth terputus — audio otomatis kembali ke Speaker Sistem Default.');
+          } else if (opts?.showToast) {
+            notify(
+              result === 'autoplay_blocked'
+                ? 'Klik Play sekali untuk mengaktifkan kembali suara pada perangkat audio.'
+                : 'Audio & perangkat Bluetooth berhasil disegarkan.'
+            );
+          }
+        }
+      } finally {
+        setRecoveringAudio(false);
+      }
+    },
+    [media.kind, notify, ytDirectStreamUrl]
+  );
+
+  useEffect(() => {
+    void listAudioOutputDevices().then(setAudioDevices);
+    return subscribeAudioDeviceChanges(() => {
+      void refreshAudioDevicesAndRecover({ forceResetSink: true, showToast: false });
+    }, 450);
+  }, [refreshAudioDevicesAndRecover]);
+
+  const handleSelectAudioSink = useCallback(
+    async (nextSinkId: string) => {
+      const normalized = saveAudioSinkId(nextSinkId);
+      setSelectedAudioSinkId(normalized);
+      postMediaSyncMessage({ type: 'audio_sink', sinkId: normalized });
+      const activeEl =
+        media.kind !== 'youtube'
+          ? localVideoRef.current
+          : ytDirectStreamUrl
+          ? ytStreamVideoRef.current
+          : null;
+      if (activeEl) {
+        const res = await applyAudioSinkSafe(activeEl, normalized);
+        if (res.fellBackToDefault) {
+          saveAudioSinkId('default');
+          setSelectedAudioSinkId('default');
+          notify('Perangkat audio tidak merespons — beralih ke Speaker Default Sistem.');
+          return;
+        }
+        if (isPlayingRef.current) {
+          await recoverMediaElementAudio(activeEl, {
+            shouldPlay: true,
+            volume: volumeRef.current,
+            muted: muteOperatorPreviewRef.current,
+            preferredSinkId: res.appliedSinkId,
+          });
+        }
+      }
+      const picked = audioDevices.find((d) => d.deviceId === normalized);
+      notify(`Output audio dialihkan ke: ${picked?.label || 'Default Sistem'}`);
+    },
+    [audioDevices, media.kind, notify, ytDirectStreamUrl]
+  );
+
+  // Ensure Preview media ALWAYS stops cleanly when PreviewMediaStageControls unmounts;
+  // if media is STILL Live on Projector when Preview switches away, hand off audio cleanly to Projector!
   useEffect(() => {
     return () => {
       if (fadeRafRef.current) {
         cancelAnimationFrame(fadeRafRef.current);
         fadeRafRef.current = null;
+      }
+      const key = syncMediaKeyRef.current;
+      if (key) {
+        registerLiveVideoMirrorSource(key, null);
+        if (isCurrentOnLiveRef.current) {
+          setMediaAudioHost(key, 'projector', true, selectedSinkRef.current);
+        }
       }
       if (localVideoRef.current) {
         localVideoRef.current.pause();
@@ -279,7 +422,7 @@ export function PreviewMediaStageControls({
     if (!syncMediaKey || !isCurrentOnLive) return;
     let snapped = false;
     return subscribeMediaSyncMessages((msg) => {
-      if (msg.mediaKey !== syncMediaKey) return;
+      if (!('mediaKey' in msg) || msg.mediaKey !== syncMediaKey) return;
       if (msg.type === 'query_preview_time') {
         if (awaitingLiveSnapRef.current) return;
         postMediaSyncMessage({
@@ -292,7 +435,15 @@ export function PreviewMediaStageControls({
           loop,
           ts: Date.now(),
           forceSeek: true,
+          audioHost: audioHostMode,
         });
+        return;
+      }
+      if (msg.type === 'audio_blocked' && msg.host === 'projector') {
+        // Projector window hit browser autoplay block — immediately reclaim audio in Console so sound NEVER goes silent!
+        setAudioHostMode('console');
+        setMediaAudioHost(syncMediaKey, 'console', true, selectedSinkRef.current);
+        notify('Audio Proyektor diblokir browser — audio otomatis dialihkan ke Laptop/Bluetooth agar tetap terdengar.');
         return;
       }
       if (snapped || msg.type !== 'live_time_report') return;
@@ -326,9 +477,9 @@ export function PreviewMediaStageControls({
         }
       }
     });
-  }, [getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, media.kind, playbackRate, syncMediaKey, ytDirectStreamUrl]);
+  }, [audioHostMode, getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, media.kind, notify, playbackRate, syncMediaKey, ytDirectStreamUrl]);
 
-  // Continuous 250ms master sync heartbeat from Preview -> Live Output (tight frame & timecode lock)
+  // Low-overhead 1000ms master sync heartbeat from Preview -> External Projector (plus instant push on Play/Pause/Seek)
   useEffect(() => {
     if (!isCurrentOnLive || !syncMediaKey) return;
     const sendHeartbeat = () => {
@@ -342,12 +493,13 @@ export function PreviewMediaStageControls({
         playbackRate,
         loop,
         ts: Date.now(),
+        audioHost: audioHostMode,
       });
     };
     sendHeartbeat();
-    const timer = window.setInterval(sendHeartbeat, 250);
+    const timer = window.setInterval(sendHeartbeat, 1000);
     return () => window.clearInterval(timer);
-  }, [getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, playbackRate, syncMediaKey]);
+  }, [audioHostMode, getAuthoritativeTime, isCurrentOnLive, isPlaying, loop, playbackRate, syncMediaKey]);
 
   // Sync play/volume from Live without resetting playback position
   useEffect(() => {
@@ -361,7 +513,9 @@ export function PreviewMediaStageControls({
     }
   }, [isCurrentOnLive, liveState.mediaIsPlaying, liveState.mediaVolume, fadeMode]);
 
-  const muteOperatorPreview = isCurrentOnLive && projectorOpen && !monitorOperatorAudio;
+  // Only mute operator Preview when Projector is open AND explicitly selected as audio host
+  const muteOperatorPreview = isCurrentOnLive && projectorOpen && audioHostMode === 'projector';
+  muteOperatorPreviewRef.current = muteOperatorPreview;
 
   const triggerYtStreamFallback = useCallback(async () => {
     if (!resolvedYoutubeId) return;
@@ -381,7 +535,26 @@ export function PreviewMediaStageControls({
     }
   }, [resolvedYoutubeId]);
 
-  // Apply play/pause, volume, speed, loop strictly to offline <video> so Preview NEVER lags behind Live!
+  // Register local <video> (or YouTube direct stream) so Console Live Output mirrors frames directly with ZERO extra decoder!
+  useEffect(() => {
+    if (!syncMediaKey) return;
+    const sourceEl =
+      media.kind === 'video'
+        ? localVideoRef.current
+        : media.kind === 'youtube' && ytDirectStreamUrl
+        ? ytStreamVideoRef.current
+        : null;
+    if (sourceEl) {
+      registerLiveVideoMirrorSource(syncMediaKey, sourceEl);
+    }
+    return () => {
+      if (sourceEl) {
+        registerLiveVideoMirrorSource(syncMediaKey, null);
+      }
+    };
+  }, [media.kind, syncMediaKey, resolvedPersistentUrl, recoveredBlobUrl, ytDirectStreamUrl]);
+
+  // Apply play/pause, volume, speed, loop & Bluetooth sink strictly to offline <video>
   useEffect(() => {
     const el = localVideoRef.current;
     if (!el || media.kind === 'youtube') return;
@@ -389,6 +562,7 @@ export function PreviewMediaStageControls({
     el.muted = muteOperatorPreview || volume <= 0.005;
     el.playbackRate = playbackRate;
     el.loop = loop;
+    void applyAudioSinkSafe(el, selectedAudioSinkId);
     if (isPlaying) {
       if (el.paused) {
         void el.play().catch(() => {
@@ -400,9 +574,9 @@ export function PreviewMediaStageControls({
     } else if (!el.paused) {
       el.pause();
     }
-  }, [media.kind, isPlaying, volume, muteOperatorPreview, playbackRate, loop, resolvedPersistentUrl, recoveredBlobUrl]);
+  }, [media.kind, isPlaying, volume, muteOperatorPreview, playbackRate, loop, selectedAudioSinkId, resolvedPersistentUrl, recoveredBlobUrl]);
 
-  // Apply play/pause, volume, speed, loop strictly to YouTube direct stream <video> fallback
+  // Apply play/pause, volume, speed, loop & Bluetooth sink strictly to YouTube direct stream <video> fallback
   useEffect(() => {
     const el = ytStreamVideoRef.current;
     if (!el || media.kind !== 'youtube' || !ytDirectStreamUrl) return;
@@ -410,6 +584,7 @@ export function PreviewMediaStageControls({
     el.muted = muteOperatorPreview || volume <= 0.005;
     el.playbackRate = playbackRate;
     el.loop = loop;
+    void applyAudioSinkSafe(el, selectedAudioSinkId);
     if (isPlaying) {
       if (el.paused) {
         void el.play().catch(() => {
@@ -420,7 +595,7 @@ export function PreviewMediaStageControls({
     } else if (!el.paused) {
       el.pause();
     }
-  }, [media.kind, ytDirectStreamUrl, isPlaying, volume, muteOperatorPreview, playbackRate, loop]);
+  }, [media.kind, ytDirectStreamUrl, isPlaying, volume, muteOperatorPreview, playbackRate, loop, selectedAudioSinkId]);
 
   const applyYtPlayerControls = useCallback(() => {
     const frame = ytIframeRef.current;
@@ -711,7 +886,7 @@ export function PreviewMediaStageControls({
           else if (ytDirectStreamUrl && ytStreamVideoRef.current) ytStreamVideoRef.current.pause();
           else sendYouTubePlayerCommand(ytIframeRef.current, 'pauseVideo');
           setIsPlaying(false);
-          broadcastSyncToLive({ currentTime, isPlaying: false });
+          broadcastSyncToLive({ currentTime: getAuthoritativeTime(), isPlaying: false });
           pushLiveMediaPatch({ mediaVolume: 0, mediaIsPlaying: false });
         }
         setFadeMode('idle');
@@ -745,7 +920,7 @@ export function PreviewMediaStageControls({
             else if (ytDirectStreamUrl && ytStreamVideoRef.current) ytStreamVideoRef.current.pause();
             else sendYouTubePlayerCommand(ytIframeRef.current, 'pauseVideo');
             setIsPlaying(false);
-            broadcastSyncToLive({ currentTime, isPlaying: false });
+            broadcastSyncToLive({ currentTime: getAuthoritativeTime(), isPlaying: false });
             pushLiveMediaPatch({ mediaVolume: 0, mediaIsPlaying: false });
           } else {
             pushLiveMediaPatch({ mediaVolume: 0 });
@@ -756,7 +931,7 @@ export function PreviewMediaStageControls({
       fadeRafRef.current = requestAnimationFrame(step);
       notify(`Fade Out halus (${fadeDurationSec} detik)...`);
     },
-    [broadcastSyncToLive, cancelFade, currentTime, fadeDurationSec, fadeMode, isCurrentOnLive, media.kind, notify, pushLiveMediaPatch, updateLive, volume, ytDirectStreamUrl]
+    [broadcastSyncToLive, cancelFade, fadeDurationSec, fadeMode, getAuthoritativeTime, isCurrentOnLive, media.kind, notify, pushLiveMediaPatch, updateLive, volume, ytDirectStreamUrl]
   );
 
   const handleFadeIn = useCallback(async () => {
@@ -781,7 +956,7 @@ export function PreviewMediaStageControls({
         }
       }
       setIsPlaying(true);
-      broadcastSyncToLive({ currentTime, isPlaying: true });
+      broadcastSyncToLive({ currentTime: getAuthoritativeTime(), isPlaying: true });
       pushLiveMediaPatch({ mediaIsPlaying: true, mediaVolume: startVol });
     }
 
@@ -811,7 +986,7 @@ export function PreviewMediaStageControls({
 
     fadeRafRef.current = requestAnimationFrame(step);
     notify('Fade In suara (3 detik)...');
-  }, [broadcastSyncToLive, cancelFade, currentTime, fadeMode, isCurrentOnLive, isPlaying, media.kind, notify, pushLiveMediaPatch, savedVolume, updateLive, volume, ytDirectStreamUrl]);
+  }, [broadcastSyncToLive, cancelFade, fadeMode, getAuthoritativeTime, isCurrentOnLive, isPlaying, media.kind, notify, pushLiveMediaPatch, savedVolume, updateLive, volume, ytDirectStreamUrl]);
 
   // Auto-fade trigger near end
   useEffect(() => {
@@ -1011,6 +1186,10 @@ export function PreviewMediaStageControls({
                   el.volume = Math.min(1, Math.max(0, volume));
                   el.muted = muteOperatorPreview || volume <= 0.005;
                   el.playbackRate = playbackRate;
+                  if (syncMediaKey) {
+                    registerLiveVideoMirrorSource(syncMediaKey, el);
+                  }
+                  void applyAudioSinkSafe(el, selectedSinkRef.current);
                   if (currentTimeRef.current > 0.25) {
                     try {
                       el.currentTime = currentTimeRef.current;
@@ -1032,7 +1211,22 @@ export function PreviewMediaStageControls({
                 onTimeUpdate={(e) => {
                   const t = e.currentTarget.currentTime;
                   currentTimeRef.current = t;
-                  setCurrentTime(t);
+                  if (syncMediaKey) {
+                    setPreviewMediaSnapshot(syncMediaKey, {
+                      currentTime: t,
+                      duration: durationRef.current,
+                      isPlaying: isPlayingRef.current,
+                      playbackRate,
+                      loop,
+                      volume: volumeRef.current,
+                      updatedAt: Date.now(),
+                    });
+                  }
+                  const now = performance.now();
+                  if (now - lastUiTimePushRef.current >= 350) {
+                    lastUiTimePushRef.current = now;
+                    setCurrentTime(t);
+                  }
                 }}
                 onEnded={() => {
                   if (!loop) setIsPlaying(false);
@@ -1116,6 +1310,11 @@ export function PreviewMediaStageControls({
                       el.volume = Math.min(1, Math.max(0, volume));
                       el.muted = muteOperatorPreview || volume <= 0.005;
                       el.playbackRate = playbackRate;
+                      btErrorRetryCountRef.current = 0;
+                      if (syncMediaKey && media.kind === 'video') {
+                        registerLiveVideoMirrorSource(syncMediaKey, el);
+                      }
+                      void applyAudioSinkSafe(el, selectedSinkRef.current);
                       if (currentTimeRef.current > 0.25) {
                         try {
                           el.currentTime = currentTimeRef.current;
@@ -1133,6 +1332,9 @@ export function PreviewMediaStageControls({
                       }
                     }}
                     onPlay={() => {
+                      if (syncMediaKey && media.kind === 'video' && localVideoRef.current) {
+                        registerLiveVideoMirrorSource(syncMediaKey, localVideoRef.current);
+                      }
                       if (!isPlayingRef.current && performance.now() - lastLocalPlayEditRef.current > 350) {
                         setIsPlaying(true);
                       }
@@ -1145,16 +1347,55 @@ export function PreviewMediaStageControls({
                     onTimeUpdate={(e) => {
                       const t = e.currentTarget.currentTime;
                       currentTimeRef.current = t;
-                      setCurrentTime(t);
+                      if (syncMediaKey) {
+                        setPreviewMediaSnapshot(syncMediaKey, {
+                          currentTime: t,
+                          duration: durationRef.current,
+                          isPlaying: isPlayingRef.current,
+                          playbackRate,
+                          loop,
+                          volume: volumeRef.current,
+                          updatedAt: Date.now(),
+                        });
+                      }
+                      const now = performance.now();
+                      if (now - lastUiTimePushRef.current >= 350) {
+                        lastUiTimePushRef.current = now;
+                        setCurrentTime(t);
+                      }
                     }}
                     onEnded={() => {
                       if (!loop) {
                         setIsPlaying(false);
+                        setCurrentTime(durationRef.current);
                         broadcastSyncToLive({ currentTime: durationRef.current, isPlaying: false });
                         pushLiveMediaPatch({ mediaIsPlaying: false });
                       }
                     }}
-                    onError={() => {
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      // Recover automatically from transient Bluetooth audio sink/decode resets mid-playback
+                      if (
+                        el.error &&
+                        (el.error.code === 3 || el.error.code === 4) &&
+                        currentTimeRef.current > 0.4 &&
+                        btErrorRetryCountRef.current < 2
+                      ) {
+                        btErrorRetryCountRef.current += 1;
+                        void recoverMediaElementAudio(el, {
+                          shouldPlay: isPlayingRef.current,
+                          volume: volumeRef.current,
+                          muted: muteOperatorPreviewRef.current,
+                          preferredSinkId: 'default',
+                          forceResetSink: true,
+                        }).then((res) => {
+                          if (res === 'ok' || res === 'recovered_reload') {
+                            setCodecError(null);
+                            notify('Audio/media dipulihkan otomatis setelah perubahan perangkat Bluetooth.');
+                          }
+                        });
+                        return;
+                      }
                       if (media.url.startsWith('blob:') && !recoveredBlobUrl) {
                         void (async () => {
                           const direct = await requestLocalMediaBlobUrl(media.url);
@@ -1232,20 +1473,63 @@ export function PreviewMediaStageControls({
             </span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 shrink-0">
             {isCurrentOnLive && projectorOpen && (
               <button
                 type="button"
-                onClick={() => setMonitorOperatorAudio((v) => !v)}
+                onClick={() => {
+                  const nextHost: MediaAudioHost = audioHostMode === 'console' ? 'projector' : 'console';
+                  setAudioHostMode(nextHost);
+                  if (syncMediaKey) {
+                    setMediaAudioHost(syncMediaKey, nextHost, true, selectedAudioSinkId);
+                  }
+                  notify(
+                    nextHost === 'console'
+                      ? 'Audio tunggal aktif di Laptop/Bluetooth (Proyektor dibisukan agar bebas gema).'
+                      : 'Audio tunggal dialihkan ke jendela Proyektor (HDMI).'
+                  );
+                }}
                 className={`h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                  monitorOperatorAudio
-                    ? 'border-violet-400/60 bg-violet-500/25 text-white'
-                    : 'border-violet-400/20 text-violet-200 hover:bg-violet-500/15'
+                  audioHostMode === 'console'
+                    ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                    : 'border-violet-400/35 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25'
                 }`}
-                title="Monitor audio pratinjau di laptop"
+                title="Pilih 1 sumber audio utama (Laptop/Bluetooth atau Proyektor) agar tidak dobel suara dan bebas error"
               >
-                <Headphones className="h-3 w-3" />
-                {monitorOperatorAudio ? 'Laptop Nyala' : 'Audio Proyektor'}
+                {audioHostMode === 'console' ? (
+                  <Bluetooth className="h-3 w-3 text-emerald-300" />
+                ) : (
+                  <Headphones className="h-3 w-3" />
+                )}
+                {audioHostMode === 'console' ? 'Audio Laptop / BT' : 'Audio Proyektor'}
+              </button>
+            )}
+            {media.kind !== 'youtube' && isSetSinkIdSupported() && audioDevices.length > 1 && (
+              <select
+                value={selectedAudioSinkId}
+                onChange={(e) => void handleSelectAudioSink(e.target.value)}
+                className="h-7 max-w-[145px] rounded-lg border border-sky-400/30 bg-[#141033] px-1.5 text-[10.5px] text-sky-100 truncate"
+                title="Pilih perangkat output audio (Speaker / Bluetooth / HDMI)"
+                aria-label="Pilih Output Audio / Bluetooth"
+              >
+                {audioDevices.map((dev) => (
+                  <option key={dev.deviceId} value={dev.deviceId}>
+                    {dev.isBluetooth ? `BT: ${dev.label}` : dev.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {media.kind !== 'youtube' && (
+              <button
+                type="button"
+                disabled={recoveringAudio}
+                onClick={() => void refreshAudioDevicesAndRecover({ forceResetSink: true, showToast: true })}
+                className="h-7 px-2 rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-50"
+                title="Segarkan jalur suara jika baru menyambungkan/memutus speaker Bluetooth"
+                aria-label="Segarkan Audio Bluetooth"
+              >
+                <RefreshCw className={`h-3 w-3 ${recoveringAudio ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Audio BT</span>
               </button>
             )}
             <button

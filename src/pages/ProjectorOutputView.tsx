@@ -13,9 +13,18 @@ import {
 } from '@/src/services/platform';
 import { isPersistentMediaRef, useResolvedMediaUrl } from '@/src/utils/persistentMediaDb';
 import {
+  applyAudioSinkSafe,
+  getSavedAudioSinkId,
+  recoverMediaElementAudio,
+  subscribeAudioDeviceChanges,
+} from '@/src/utils/audioDeviceManager';
+import {
   buildMediaSyncKey,
+  computeDriftSyncAction,
+  getMediaAudioHost,
   postMediaSyncMessage,
   subscribeMediaSyncMessages,
+  type MediaAudioHost,
 } from '@/src/utils/mediaSyncChannel';
 import { resolveDesignResolution } from '@/src/utils/dynamicLyrics';
 
@@ -51,7 +60,10 @@ export function ProjectorOutputContent({
   const containerRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastAudioSeekNonceRef = useRef<number>(0);
+  const lastAudioAutoSeekAtRef = useRef<number>(0);
   const idleTimerRef = useRef<number | null>(null);
+  const [audioHost, setAudioHost] = useState<MediaAudioHost>('projector');
+  const [audioSinkId, setAudioSinkId] = useState<string>(() => getSavedAudioSinkId());
   const desktopMode = isTauriDesktop();
   const designDims = resolveDesignResolution(designResolution);
   const resolvedAudioUrl = useResolvedMediaUrl(
@@ -257,25 +269,75 @@ export function ProjectorOutputContent({
     }, 2400);
   };
 
+  const activeAudioKey =
+    liveState.activeMediaType === 'audio' && liveState.activeMediaUrl
+      ? buildMediaSyncKey('audio', liveState.activeMediaUrl)
+      : '';
+
+  useEffect(() => {
+    if (!activeAudioKey) return;
+    setAudioHost(getMediaAudioHost(activeAudioKey));
+  }, [activeAudioKey]);
+
+  const audioShouldMute = liveState.mediaVolume <= 0.01 || audioHost === 'console';
+
   useEffect(() => {
     const el = audioRef.current;
     if (!el || liveState.activeMediaType !== 'audio' || !effectiveAudioSrc) return;
     el.volume = Math.min(1, Math.max(0, liveState.mediaVolume));
-    el.muted = liveState.mediaVolume <= 0.01;
-    el.playbackRate = Math.min(4, Math.max(0.25, liveState.activeMediaRate || 1));
+    el.muted = audioShouldMute;
+    el.playbackRate = Math.min(2, Math.max(0.5, liveState.activeMediaRate || 1));
     el.loop = Boolean(liveState.activeMediaLoop);
+    if (!audioShouldMute) {
+      void applyAudioSinkSafe(el, audioSinkId);
+    }
     if (liveState.mediaIsPlaying) {
-      void el.play().catch(() => {});
+      void el.play().catch((err) => {
+        const isAutoplayBlock = (err as { name?: string })?.name === 'NotAllowedError';
+        if (isAutoplayBlock && !audioShouldMute && activeAudioKey) {
+          postMediaSyncMessage({ type: 'audio_blocked', mediaKey: activeAudioKey, host: 'projector' });
+        }
+      });
     } else {
       el.pause();
     }
   }, [
+    activeAudioKey,
+    audioShouldMute,
+    audioSinkId,
     liveState.activeMediaType,
     effectiveAudioSrc,
     liveState.mediaIsPlaying,
     liveState.mediaVolume,
     liveState.activeMediaRate,
     liveState.activeMediaLoop,
+  ]);
+
+  useEffect(() => {
+    if (liveState.activeMediaType !== 'audio' || !effectiveAudioSrc) return;
+    return subscribeAudioDeviceChanges(() => {
+      const el = audioRef.current;
+      if (!el) return;
+      void recoverMediaElementAudio(el, {
+        shouldPlay: Boolean(liveState.mediaIsPlaying),
+        volume: liveState.mediaVolume,
+        muted: audioShouldMute,
+        preferredSinkId: audioSinkId,
+        forceResetSink: !audioShouldMute,
+      }).then((res) => {
+        if (res === 'autoplay_blocked' && !audioShouldMute && activeAudioKey) {
+          postMediaSyncMessage({ type: 'audio_blocked', mediaKey: activeAudioKey, host: 'projector' });
+        }
+      });
+    }, 450);
+  }, [
+    activeAudioKey,
+    audioShouldMute,
+    audioSinkId,
+    effectiveAudioSrc,
+    liveState.activeMediaType,
+    liveState.mediaIsPlaying,
+    liveState.mediaVolume,
   ]);
 
   useEffect(() => {
@@ -286,6 +348,7 @@ export function ProjectorOutputContent({
       lastAudioSeekNonceRef.current = nonce;
       try {
         el.currentTime = Math.max(0, liveState.activeMediaSeekSec);
+        lastAudioAutoSeekAtRef.current = performance.now();
       } catch {
         // Ignore seek before metadata is loaded
       }
@@ -298,13 +361,16 @@ export function ProjectorOutputContent({
   ]);
 
   useEffect(() => {
-    if (liveState.activeMediaType !== 'audio' || !liveState.activeMediaUrl) return;
-    const audioKey = buildMediaSyncKey('audio', liveState.activeMediaUrl);
+    if (!activeAudioKey) return;
     return subscribeMediaSyncMessages((msg) => {
+      if (msg.type === 'audio_sink') {
+        setAudioSinkId(msg.sinkId || 'default');
+        return;
+      }
       const el = audioRef.current;
       if (!el) return;
       if (msg.type === 'stop') {
-        if (msg.mediaKey && msg.mediaKey !== audioKey) return;
+        if (msg.mediaKey && msg.mediaKey !== activeAudioKey) return;
         el.pause();
         try {
           el.currentTime = 0;
@@ -313,11 +379,16 @@ export function ProjectorOutputContent({
         }
         return;
       }
-      if (msg.mediaKey !== audioKey) return;
+      if (msg.mediaKey !== activeAudioKey) return;
+      if (msg.type === 'audio_host') {
+        setAudioHost(msg.host);
+        if (msg.sinkId) setAudioSinkId(msg.sinkId);
+        return;
+      }
       if (msg.type === 'query_live_time') {
         postMediaSyncMessage({
           type: 'live_time_report',
-          mediaKey: audioKey,
+          mediaKey: activeAudioKey,
           currentTime: el.currentTime || 0,
           isPlaying: !el.paused,
           ts: Date.now(),
@@ -325,17 +396,35 @@ export function ProjectorOutputContent({
         return;
       }
       if (msg.type === 'sync') {
+        if (msg.audioHost) setAudioHost(msg.audioHost);
         const targetSec = Math.max(0, msg.currentTime + (msg.isPlaying ? (Date.now() - msg.ts) / 1000 : 0));
-        if (Math.abs(el.playbackRate - msg.playbackRate) > 0.01) el.playbackRate = msg.playbackRate;
         if (el.loop !== msg.loop) el.loop = msg.loop;
-        if (msg.forceSeek || Math.abs(el.currentTime - targetSec) > 0.25) {
-          el.currentTime = targetSec;
+        const decision = computeDriftSyncAction({
+          currentTime: el.currentTime,
+          targetTime: targetSec,
+          baseRate: msg.playbackRate,
+          isSeeking: el.seeking,
+          readyState: el.readyState,
+          forceSeek: msg.forceSeek,
+          lastAutoSeekAtMs: lastAudioAutoSeekAtRef.current,
+          nowMs: performance.now(),
+        });
+        if (decision.action === 'seek') {
+          if (Math.abs(el.playbackRate - decision.rate) > 0.01) el.playbackRate = decision.rate;
+          try {
+            el.currentTime = decision.targetTime;
+            lastAudioAutoSeekAtRef.current = performance.now();
+          } catch {
+            // ignore pre-metadata
+          }
+        } else if (decision.action === 'nudge_rate' || decision.action === 'noop') {
+          if (Math.abs(el.playbackRate - decision.rate) > 0.01) el.playbackRate = decision.rate;
         }
         if (msg.isPlaying && el.paused) void el.play().catch(() => {});
         else if (!msg.isPlaying && !el.paused) el.pause();
       }
     });
-  }, [liveState.activeMediaType, liveState.activeMediaUrl]);
+  }, [activeAudioKey]);
 
   const currentSlide = liveState.item?.slides?.[liveState.slideIndex] ?? null;
   const nextSlide = liveState.item?.slides?.[liveState.slideIndex + 1] ?? null;

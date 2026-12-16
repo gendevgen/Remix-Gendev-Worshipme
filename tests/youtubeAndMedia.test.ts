@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildYouTubeEmbedUrl, extractYouTubeVideoId } from '../src/utils/youtube';
 import {
   buildPersistentFolderMediaId,
@@ -8,9 +8,21 @@ import {
 import {
   buildMediaSyncKey,
   clearPreviewMediaSnapshot,
+  computeDriftSyncAction,
+  getLiveVideoMirrorSource,
+  getMediaAudioHost,
   getPreviewMediaSnapshot,
+  postMediaSyncMessage,
+  registerLiveVideoMirrorSource,
+  setMediaAudioHost,
   setPreviewMediaSnapshot,
+  subscribeLiveVideoMirrorSource,
+  subscribeMediaSyncMessages,
 } from '../src/utils/mediaSyncChannel';
+import {
+  applyAudioSinkSafe,
+  isBluetoothAudioLabel,
+} from '../src/utils/audioDeviceManager';
 import type { MediaItem, PlaylistItem } from '../src/types';
 
 describe('YouTube Video-Only Helpers', () => {
@@ -146,3 +158,168 @@ describe('Local Folder Media Detection & Persistent Relinking', () => {
     expect(items[1].title).toBe('Malam Kudus');
   });
 });
+
+describe('Two-Tier Media Drift Sync, Mirror Registry & Bluetooth Audio Safety', () => {
+  it('defers when metadata is not loaded and never interrupts an active H.264 keyframe seek', () => {
+    expect(
+      computeDriftSyncAction({
+        currentTime: 0,
+        targetTime: 21,
+        baseRate: 1,
+        isSeeking: false,
+        readyState: 0,
+        lastAutoSeekAtMs: 0,
+        nowMs: 5000,
+      })
+    ).toEqual({ action: 'defer' });
+
+    expect(
+      computeDriftSyncAction({
+        currentTime: 0,
+        targetTime: 21,
+        baseRate: 1,
+        isSeeking: true,
+        readyState: 4,
+        lastAutoSeekAtMs: 0,
+        nowMs: 5000,
+      })
+    ).toEqual({ action: 'noop', rate: 1 });
+  });
+
+  it('ignores tiny drift (<=0.28s), smoothly nudges medium drift, and throttles large hard-seeks', () => {
+    expect(
+      computeDriftSyncAction({
+        currentTime: 20.85,
+        targetTime: 21.0,
+        baseRate: 1,
+        isSeeking: false,
+        readyState: 4,
+        lastAutoSeekAtMs: 0,
+        nowMs: 5000,
+      })
+    ).toEqual({ action: 'noop', rate: 1 });
+
+    const nudge = computeDriftSyncAction({
+      currentTime: 20.2,
+      targetTime: 21.0,
+      baseRate: 1,
+      isSeeking: false,
+      readyState: 4,
+      lastAutoSeekAtMs: 0,
+      nowMs: 5000,
+    });
+    expect(nudge.action).toBe('nudge_rate');
+    if (nudge.action === 'nudge_rate') {
+      expect(nudge.rate).toBeGreaterThan(1);
+      expect(nudge.rate).toBeLessThanOrEqual(1.12);
+    }
+
+    // Large drift inside 1200ms cooldown avoids seek-thrash by nudging instead
+    const cooldownDecision = computeDriftSyncAction({
+      currentTime: 10,
+      targetTime: 21,
+      baseRate: 1,
+      isSeeking: false,
+      readyState: 4,
+      lastAutoSeekAtMs: 4500,
+      nowMs: 5000,
+    });
+    expect(cooldownDecision.action).toBe('nudge_rate');
+
+    // Large drift after cooldown performs a clean hard-seek
+    expect(
+      computeDriftSyncAction({
+        currentTime: 10,
+        targetTime: 21,
+        baseRate: 1,
+        isSeeking: false,
+        readyState: 4,
+        lastAutoSeekAtMs: 3000,
+        nowMs: 5000,
+      })
+    ).toEqual({ action: 'seek', targetTime: 21, rate: 1 });
+
+    // Explicit forceSeek always seeks immediately even during cooldown/seeking
+    expect(
+      computeDriftSyncAction({
+        currentTime: 20.9,
+        targetTime: 21.0,
+        baseRate: 1,
+        isSeeking: true,
+        readyState: 4,
+        forceSeek: true,
+        lastAutoSeekAtMs: 4990,
+        nowMs: 5000,
+      })
+    ).toEqual({ action: 'seek', targetTime: 21, rate: 1 });
+  });
+
+  it('tracks single-source audio host, local sync delivery, and zero-decode mirror video sources', () => {
+    const key = buildMediaSyncKey('video', '/media/karaoke-hari-ini.mp4');
+    const received: string[] = [];
+    const unsubMsg = subscribeMediaSyncMessages((msg) => {
+      received.push(msg.type);
+    });
+
+    setMediaAudioHost(key, 'console', true);
+    expect(getMediaAudioHost(key)).toBe('console');
+    expect(received).toContain('audio_host');
+
+    postMediaSyncMessage({
+      type: 'sync',
+      mediaKey: key,
+      currentTime: 21,
+      isPlaying: true,
+      playbackRate: 1,
+      loop: false,
+      ts: Date.now(),
+      audioHost: 'projector',
+    });
+    expect(getMediaAudioHost(key)).toBe('projector');
+    unsubMsg();
+
+    const mirrorChanges = vi.fn();
+    const unsubMirror = subscribeLiveVideoMirrorSource(mirrorChanges);
+    const fakeVideo = { isConnected: true } as unknown as HTMLVideoElement;
+    registerLiveVideoMirrorSource(key, fakeVideo);
+    expect(getLiveVideoMirrorSource(key)).toBe(fakeVideo);
+    expect(mirrorChanges).toHaveBeenCalledTimes(1);
+
+    registerLiveVideoMirrorSource(key, null);
+    expect(getLiveVideoMirrorSource(key)).toBeNull();
+    unsubMirror();
+  });
+
+  it('identifies Bluetooth audio device labels and safely falls back to default sink on disconnect', async () => {
+    expect(isBluetoothAudioLabel('Headphones (JBL Flip 6 Stereo)')).toBe(true);
+    expect(isBluetoothAudioLabel('Bluetooth Hands-Free AG Audio')).toBe(true);
+    expect(isBluetoothAudioLabel('AirPods Pro Stereo')).toBe(true);
+    expect(isBluetoothAudioLabel('Speakers (Realtek High Definition Audio)')).toBe(false);
+
+    const calls: string[] = [];
+    const fakeMediaEl = {
+      sinkId: 'default',
+      setSinkId: vi.fn(async (id: string) => {
+        calls.push(id);
+        if (id === 'bt-disconnected-123') {
+          const err = new Error('Requested device not found');
+          err.name = 'NotFoundError';
+          throw err;
+        }
+        fakeMediaEl.sinkId = id;
+      }),
+    } as unknown as HTMLMediaElement & { sinkId: string };
+
+    // Redundant binding to already-active 'default' skips setSinkId completely
+    const skipRes = await applyAudioSinkSafe(fakeMediaEl, 'default');
+    expect(skipRes.appliedSinkId).toBe('default');
+    expect(calls).toHaveLength(0);
+
+    // Disconnected Bluetooth sink falls back cleanly to 'default'
+    const fallbackRes = await applyAudioSinkSafe(fakeMediaEl, 'bt-disconnected-123');
+    expect(fallbackRes.fellBackToDefault).toBe(true);
+    expect(fallbackRes.appliedSinkId).toBe('default');
+    expect(calls).toEqual(['bt-disconnected-123', 'default']);
+  });
+});
+

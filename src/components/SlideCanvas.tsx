@@ -35,11 +35,113 @@ import {
 } from '@/src/utils/worshipThemes';
 import { isStructuredScheduleSlide, looksLikeRosterSlide, parseRosterContent } from '@/src/utils/scheduleSlides';
 import {
+  applyAudioSinkSafe,
+  getSavedAudioSinkId,
+  recoverMediaElementAudio,
+  subscribeAudioDeviceChanges,
+} from '@/src/utils/audioDeviceManager';
+import {
   buildMediaSyncKey,
+  computeDriftSyncAction,
+  getLiveVideoMirrorSource,
+  getMediaAudioHost,
   postMediaSyncMessage,
+  subscribeLiveVideoMirrorSource,
   subscribeMediaSyncMessages,
+  type MediaAudioHost,
 } from '@/src/utils/mediaSyncChannel';
 import { buildYouTubeEmbedUrl, extractYouTubeVideoId, sendYouTubePlayerCommand } from '@/src/utils/youtube';
+
+/**
+ * Lightweight same-window video mirror canvas for the Console Live Output mini-monitor.
+ * Copies decoded frames directly from Preview's <video> at ~15fps (capped at 480x270)
+ * -> ZERO second H.264 decoder on the laptop & 100% frame-exact Preview <-> Live sync.
+ */
+const VideoMirrorCanvas = React.memo(function VideoMirrorCanvas({
+  sourceVideo,
+  isPlaying,
+}: {
+  sourceVideo: HTMLVideoElement;
+  isPlaying: boolean;
+}) {
+  const mirrorCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+
+  React.useEffect(() => {
+    const canvas = mirrorCanvasRef.current;
+    if (!canvas || !sourceVideo) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    let rafId = 0;
+    let lastDrawAt = 0;
+    const drawFrame = () => {
+      if (!sourceVideo.isConnected || sourceVideo.readyState < 2) return;
+      const vw = sourceVideo.videoWidth || 480;
+      const vh = sourceVideo.videoHeight || 270;
+      const scaleDown = Math.min(1, 480 / Math.max(1, vw));
+      const targetW = Math.max(64, Math.round(vw * scaleDown));
+      const targetH = Math.max(36, Math.round(vh * scaleDown));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      try {
+        ctx.drawImage(sourceVideo, 0, 0, targetW, targetH);
+      } catch {
+        // Ignore transient tainted/unready frame
+      }
+    };
+
+    drawFrame();
+
+    const onInstantEvent = () => drawFrame();
+    sourceVideo.addEventListener('loadeddata', onInstantEvent);
+    sourceVideo.addEventListener('seeked', onInstantEvent);
+    sourceVideo.addEventListener('play', onInstantEvent);
+    sourceVideo.addEventListener('pause', onInstantEvent);
+
+    const loop = (now: number) => {
+      if (now - lastDrawAt >= 66) {
+        lastDrawAt = now;
+        drawFrame();
+      }
+      if (isPlaying && !sourceVideo.paused) {
+        rafId = window.requestAnimationFrame(loop);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    if (isPlaying) {
+      rafId = window.requestAnimationFrame(loop);
+    }
+
+    const onPlayStart = () => {
+      drawFrame();
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(loop);
+      }
+    };
+    sourceVideo.addEventListener('playing', onPlayStart);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      sourceVideo.removeEventListener('loadeddata', onInstantEvent);
+      sourceVideo.removeEventListener('seeked', onInstantEvent);
+      sourceVideo.removeEventListener('play', onInstantEvent);
+      sourceVideo.removeEventListener('pause', onInstantEvent);
+      sourceVideo.removeEventListener('playing', onPlayStart);
+    };
+  }, [isPlaying, sourceVideo]);
+
+  return (
+    <canvas
+      ref={mirrorCanvasRef}
+      data-video-mirror-canvas="true"
+      className="absolute inset-0 w-full h-full object-contain bg-black"
+    />
+  );
+});
 
 const MOTION_PALETTES: Partial<Record<
   Exclude<MotionBackdropPreset, 'none'>,
@@ -1058,6 +1160,7 @@ interface SlideCanvasProps {
   activeMediaLoop?: boolean;
   mediaIsPlaying?: boolean;
   mediaVolume?: number;
+  consoleMonitorMode?: boolean;
 }
 
 export const SlideCanvas = React.memo(function SlideCanvas({
@@ -1098,6 +1201,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   activeMediaLoop = false,
   mediaIsPlaying = true,
   mediaVolume = 1,
+  consoleMonitorMode = false,
 }: SlideCanvasProps) {
   const svgUid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const canvasRef = React.useRef<HTMLDivElement | null>(null);
@@ -1107,6 +1211,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const ytStreamVideoRef = React.useRef<HTMLVideoElement | null>(null);
   const youtubeIframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const lastSeekNonceRef = React.useRef<number>(0);
+  const lastAutoSeekAtRef = React.useRef<number>(0);
+  const pendingVideoSyncRef = React.useRef<{ sec: number; ts: number; isPlaying: boolean; rate: number } | null>(null);
   const ytPlayerReadyRef = React.useRef<boolean>(false);
   const ytCurrentTimeRef = React.useRef<number>(0);
   const ytPlayerStateRef = React.useRef<number>(-1);
@@ -1118,6 +1224,9 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const [measuredBox, setMeasuredBox] = useState<{ width: number; height: number } | null>(null);
   const [fontRevision, setFontRevision] = useState(0);
   const [domFitScale, setDomFitScale] = useState(1);
+  const [mirrorRegistryRev, setMirrorRegistryRev] = useState(0);
+  const [audioHost, setAudioHost] = useState<MediaAudioHost>('projector');
+  const [audioSinkId, setAudioSinkId] = useState<string>(() => getSavedAudioSinkId());
   const domFitPassesRef = React.useRef(0);
   const designDims = useMemo(() => resolveDesignResolution(designResolution), [designResolution]);
 
@@ -1192,6 +1301,27 @@ export const SlideCanvas = React.memo(function SlideCanvas({
         : '',
     [isYoutubeLive, resolvedYoutubeId, activeMediaType, activeMediaUrl]
   );
+
+  // Subscribe to same-window Preview <video> mirror registry when rendered as Console Live mini-monitor
+  React.useEffect(() => {
+    if (!consoleMonitorMode || !activeSyncKey) return;
+    setMirrorRegistryRev((v) => v + 1);
+    return subscribeLiveVideoMirrorSource(() => {
+      setMirrorRegistryRev((v) => v + 1);
+    });
+  }, [consoleMonitorMode, activeSyncKey]);
+
+  const sameWindowMirrorVideo = useMemo(() => {
+    if (!consoleMonitorMode || !activeSyncKey) return null;
+    void mirrorRegistryRev;
+    return getLiveVideoMirrorSource(activeSyncKey);
+  }, [consoleMonitorMode, activeSyncKey, mirrorRegistryRev]);
+
+  // Keep local audioHost synchronized with Preview/Console ownership
+  React.useEffect(() => {
+    if (!activeSyncKey) return;
+    setAudioHost(getMediaAudioHost(activeSyncKey));
+  }, [activeSyncKey]);
 
   const isScriptureSlide = Boolean(
     slide &&
@@ -1307,19 +1437,29 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const routedVideoEffectivePlaying = Boolean(
     mediaIsPlaying && !isBlackScreen && !isLogoScreen && !isEmergencyScreen
   );
+  // Single-source audio guard: if Console owns audio (or mini-monitor volume is 0), Projector video stays muted
+  const routedVideoShouldMute =
+    !isRoutedVideo || mediaVolume <= 0.01 || consoleMonitorMode || audioHost === 'console';
 
   React.useEffect(() => {
     const vid = videoRef.current;
     if (!vid || bgType !== 'video') return;
     if (isRoutedVideo) {
       vid.volume = Math.min(1, Math.max(0, mediaVolume));
-      vid.muted = mediaVolume <= 0.01;
+      vid.muted = routedVideoShouldMute;
       vid.playbackRate = Math.min(2, Math.max(0.5, activeMediaRate || 1));
       vid.loop = Boolean(activeMediaLoop);
+      if (!routedVideoShouldMute) {
+        void applyAudioSinkSafe(vid, audioSinkId);
+      }
       if (routedVideoEffectivePlaying) {
-        void vid.play().catch(() => {
+        void vid.play().catch((err) => {
+          const isAutoplayBlock = (err as { name?: string })?.name === 'NotAllowedError';
           vid.muted = true;
           void vid.play().catch(() => {});
+          if (isAutoplayBlock && !routedVideoShouldMute && activeSyncKey) {
+            postMediaSyncMessage({ type: 'audio_blocked', mediaKey: activeSyncKey, host: 'projector' });
+          }
         });
       } else {
         vid.pause();
@@ -1329,13 +1469,45 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       void vid.play().catch(() => {});
     }
   }, [
+    activeSyncKey,
+    audioSinkId,
     bgType,
     effectiveVideoUrl,
     isRoutedVideo,
     routedVideoEffectivePlaying,
+    routedVideoShouldMute,
     mediaVolume,
     activeMediaRate,
     activeMediaLoop,
+  ]);
+
+  // Auto-recover Projector audio pipeline when Bluetooth speaker connects/disconnects
+  React.useEffect(() => {
+    if (thumbnailMode || consoleMonitorMode || !isRoutedVideo) return;
+    return subscribeAudioDeviceChanges(() => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      void recoverMediaElementAudio(vid, {
+        shouldPlay: routedVideoEffectivePlaying,
+        volume: mediaVolume,
+        muted: routedVideoShouldMute,
+        preferredSinkId: audioSinkId,
+        forceResetSink: !routedVideoShouldMute,
+      }).then((res) => {
+        if (res === 'autoplay_blocked' && !routedVideoShouldMute && activeSyncKey) {
+          postMediaSyncMessage({ type: 'audio_blocked', mediaKey: activeSyncKey, host: 'projector' });
+        }
+      });
+    }, 450);
+  }, [
+    activeSyncKey,
+    audioSinkId,
+    consoleMonitorMode,
+    isRoutedVideo,
+    mediaVolume,
+    routedVideoEffectivePlaying,
+    routedVideoShouldMute,
+    thumbnailMode,
   ]);
 
   // Apply operator seek updates to routed video
@@ -1344,32 +1516,72 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     if (!targetVideo || (!isRoutedVideo && !(isYoutubeLive && ytDirectStreamUrl))) return;
     if (activeMediaSeekSec != null && activeMediaSeekNonce !== lastSeekNonceRef.current) {
       lastSeekNonceRef.current = activeMediaSeekNonce;
+      const targetSec = Math.max(0, activeMediaSeekSec);
+      if (targetVideo.readyState < 1) {
+        pendingVideoSyncRef.current = {
+          sec: targetSec,
+          ts: Date.now(),
+          isPlaying: routedVideoEffectivePlaying,
+          rate: activeMediaRate || 1,
+        };
+        return;
+      }
       try {
-        targetVideo.currentTime = Math.max(0, activeMediaSeekSec);
+        targetVideo.currentTime = targetSec;
+        lastAutoSeekAtRef.current = performance.now();
       } catch {
         // Ignore seek errors before metadata is loaded
       }
     }
-  }, [isRoutedVideo, isYoutubeLive, ytDirectStreamUrl, activeMediaSeekSec, activeMediaSeekNonce]);
+  }, [
+    activeMediaRate,
+    activeMediaSeekNonce,
+    activeMediaSeekSec,
+    isRoutedVideo,
+    isYoutubeLive,
+    routedVideoEffectivePlaying,
+    ytDirectStreamUrl,
+  ]);
 
   const youtubeEffectivePlaying = Boolean(
     mediaIsPlaying && !isBlackScreen && !isLogoScreen && !isEmergencyScreen
   );
+  const youtubeShouldMute = mediaVolume <= 0.01 || consoleMonitorMode || audioHost === 'console';
 
   // Keep direct YouTube MP4 fallback <video> synced with operator playback controls
   React.useEffect(() => {
     const vid = ytStreamVideoRef.current;
     if (!vid || !isYoutubeLive || !ytDirectStreamUrl) return;
     vid.volume = Math.min(1, Math.max(0, mediaVolume));
-    vid.muted = mediaVolume <= 0.01;
+    vid.muted = youtubeShouldMute;
     vid.playbackRate = Math.min(2, Math.max(0.5, activeMediaRate || 1));
     vid.loop = Boolean(activeMediaLoop);
+    if (!youtubeShouldMute) {
+      void applyAudioSinkSafe(vid, audioSinkId);
+    }
     if (youtubeEffectivePlaying) {
-      void vid.play().catch(() => {});
+      void vid.play().catch((err) => {
+        const isAutoplayBlock = (err as { name?: string })?.name === 'NotAllowedError';
+        vid.muted = true;
+        void vid.play().catch(() => {});
+        if (isAutoplayBlock && !youtubeShouldMute && activeSyncKey) {
+          postMediaSyncMessage({ type: 'audio_blocked', mediaKey: activeSyncKey, host: 'projector' });
+        }
+      });
     } else {
       vid.pause();
     }
-  }, [isYoutubeLive, ytDirectStreamUrl, youtubeEffectivePlaying, mediaVolume, activeMediaRate, activeMediaLoop]);
+  }, [
+    activeSyncKey,
+    audioSinkId,
+    isYoutubeLive,
+    ytDirectStreamUrl,
+    youtubeEffectivePlaying,
+    youtubeShouldMute,
+    mediaVolume,
+    activeMediaRate,
+    activeMediaLoop,
+  ]);
 
   // Memoize YouTube embed URL ONLY on videoId/loop/domain so play/pause/volume never reloads the video!
   // Always boot with muted: true so browser autoplay never stalls on boot; syncYoutubeControls unmutes via postMessage once ready.
@@ -1387,7 +1599,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
   const syncYoutubeControls = React.useCallback(() => {
     const frame = youtubeIframeRef.current;
     if (!frame || !isYoutubeLive || ytDirectStreamUrl) return;
-    const volPct = Math.round(Math.min(1, Math.max(0, mediaVolume)) * 100);
+    const volPct = youtubeShouldMute ? 0 : Math.round(Math.min(1, Math.max(0, mediaVolume)) * 100);
     if (volPct <= 1) {
       sendYouTubePlayerCommand(frame, 'mute');
       sendYouTubePlayerCommand(frame, 'setVolume', [0]);
@@ -1401,7 +1613,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     } else {
       sendYouTubePlayerCommand(frame, 'pauseVideo');
     }
-  }, [isYoutubeLive, ytDirectStreamUrl, youtubeEffectivePlaying, mediaVolume, activeMediaRate]);
+  }, [isYoutubeLive, ytDirectStreamUrl, youtubeEffectivePlaying, youtubeShouldMute, mediaVolume, activeMediaRate]);
 
   React.useEffect(() => {
     syncYoutubeControls();
@@ -1416,12 +1628,17 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     }
   }, [isYoutubeLive, ytDirectStreamUrl, activeMediaSeekSec, activeMediaSeekNonce]);
 
-  // Listen to BroadcastChannel lockstep sync messages from Center Preview & respond to time queries
+  // Listen to lockstep sync, audio_host, and audio_sink messages from Preview (with anti-thrash drift correction!)
   React.useEffect(() => {
     if (thumbnailMode || !activeSyncKey) return;
     return subscribeMediaSyncMessages((msg) => {
+      if (msg.type === 'audio_sink') {
+        setAudioSinkId(msg.sinkId || 'default');
+        return;
+      }
       if (msg.type === 'stop') {
         if (msg.mediaKey && msg.mediaKey !== activeSyncKey) return;
+        pendingVideoSyncRef.current = null;
         if (videoRef.current) {
           videoRef.current.pause();
           try {
@@ -1447,7 +1664,14 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
       if (msg.mediaKey !== activeSyncKey) return;
 
+      if (msg.type === 'audio_host') {
+        setAudioHost(msg.host);
+        if (msg.sinkId) setAudioSinkId(msg.sinkId);
+        return;
+      }
+
       if (msg.type === 'query_live_time') {
+        if (consoleMonitorMode) return;
         const cur = isYoutubeLive
           ? ytDirectStreamUrl && ytStreamVideoRef.current
             ? ytStreamVideoRef.current.currentTime
@@ -1464,30 +1688,73 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       }
 
       if (msg.type === 'sync') {
+        if (msg.audioHost) {
+          setAudioHost(msg.audioHost);
+        }
+        // Console Live mini-monitor uses zero-decode canvas mirror when Preview <video> is mounted
+        if (consoleMonitorMode && sameWindowMirrorVideo) {
+          return;
+        }
         const targetSec = Math.max(0, msg.currentTime + (msg.isPlaying ? (Date.now() - msg.ts) / 1000 : 0));
         const shouldPlay = Boolean(msg.isPlaying && !isBlackScreen && !isLogoScreen && !isEmergencyScreen);
 
+        const applyVideoDriftSync = (vid: HTMLVideoElement) => {
+          if (vid.loop !== msg.loop) vid.loop = msg.loop;
+          const decision = computeDriftSyncAction({
+            currentTime: vid.currentTime,
+            targetTime: targetSec,
+            baseRate: msg.playbackRate,
+            isSeeking: vid.seeking,
+            readyState: vid.readyState,
+            forceSeek: msg.forceSeek,
+            lastAutoSeekAtMs: lastAutoSeekAtRef.current,
+            nowMs: performance.now(),
+          });
+
+          if (decision.action === 'defer') {
+            pendingVideoSyncRef.current = {
+              sec: msg.currentTime,
+              ts: msg.ts,
+              isPlaying: shouldPlay,
+              rate: msg.playbackRate,
+            };
+          } else if (decision.action === 'seek') {
+            pendingVideoSyncRef.current = null;
+            if (Math.abs(vid.playbackRate - decision.rate) > 0.01) vid.playbackRate = decision.rate;
+            try {
+              vid.currentTime = decision.targetTime;
+              lastAutoSeekAtRef.current = performance.now();
+            } catch {
+              // Ignore seek before metadata
+            }
+          } else if (decision.action === 'nudge_rate') {
+            if (Math.abs(vid.playbackRate - decision.rate) > 0.01) vid.playbackRate = decision.rate;
+          } else if (Math.abs(vid.playbackRate - decision.rate) > 0.01) {
+            vid.playbackRate = decision.rate;
+          }
+
+          if (shouldPlay && vid.paused) {
+            void vid.play().catch((err) => {
+              const isAutoplayBlock = (err as { name?: string })?.name === 'NotAllowedError';
+              vid.muted = true;
+              void vid.play().catch(() => {});
+              if (isAutoplayBlock && !consoleMonitorMode && mediaVolume > 0.01 && activeSyncKey) {
+                postMediaSyncMessage({ type: 'audio_blocked', mediaKey: activeSyncKey, host: 'projector' });
+              }
+            });
+          } else if (!shouldPlay && !vid.paused) {
+            vid.pause();
+          }
+        };
+
         if (isYoutubeLive) {
           if (ytDirectStreamUrl && ytStreamVideoRef.current) {
-            const vid = ytStreamVideoRef.current;
-            if (Math.abs(vid.playbackRate - msg.playbackRate) > 0.01) vid.playbackRate = msg.playbackRate;
-            if (vid.loop !== msg.loop) vid.loop = msg.loop;
-            if (msg.forceSeek || Math.abs(vid.currentTime - targetSec) > 0.25) {
-              vid.currentTime = targetSec;
-            }
-            if (shouldPlay && vid.paused) {
-              void vid.play().catch(() => {
-                vid.muted = true;
-                void vid.play().catch(() => {});
-              });
-            } else if (!shouldPlay && !vid.paused) {
-              vid.pause();
-            }
+            applyVideoDriftSync(ytStreamVideoRef.current);
           } else {
             pendingSeekTargetRef.current = { sec: msg.currentTime, ts: msg.ts };
             const frame = youtubeIframeRef.current;
             if (frame && ytPlayerReadyRef.current) {
-              if (msg.forceSeek || Math.abs(ytCurrentTimeRef.current - targetSec) > 0.45) {
+              if (msg.forceSeek || Math.abs(ytCurrentTimeRef.current - targetSec) > 0.75) {
                 ytCurrentTimeRef.current = targetSec;
                 sendYouTubePlayerCommand(frame, 'seekTo', [targetSec, true]);
               }
@@ -1499,31 +1766,21 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             }
           }
         } else if (isRoutedVideo && videoRef.current) {
-          const vid = videoRef.current;
-          if (Math.abs(vid.playbackRate - msg.playbackRate) > 0.01) vid.playbackRate = msg.playbackRate;
-          if (vid.loop !== msg.loop) vid.loop = msg.loop;
-          if (msg.forceSeek || Math.abs(vid.currentTime - targetSec) > 0.25) {
-            vid.currentTime = targetSec;
-          }
-          if (shouldPlay && vid.paused) {
-            void vid.play().catch(() => {
-              vid.muted = true;
-              void vid.play().catch(() => {});
-            });
-          } else if (!shouldPlay && !vid.paused) {
-            vid.pause();
-          }
+          applyVideoDriftSync(videoRef.current);
         }
       }
     });
   }, [
     activeSyncKey,
+    consoleMonitorMode,
     isBlackScreen,
     isEmergencyScreen,
     isLogoScreen,
     isRoutedVideo,
     isYoutubeLive,
     mediaIsPlaying,
+    mediaVolume,
+    sameWindowMirrorVideo,
     thumbnailMode,
     ytDirectStreamUrl,
   ]);
@@ -2163,6 +2420,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             </div>
           );
         })()
+      ) : bgType === 'video' && isRoutedVideo && consoleMonitorMode && sameWindowMirrorVideo ? (
+        <VideoMirrorCanvas
+          sourceVideo={sameWindowMirrorVideo}
+          isPlaying={routedVideoEffectivePlaying}
+        />
       ) : bgType === 'video' && effectiveVideoUrl ? (
         <video
           ref={videoRef}
@@ -2171,14 +2433,27 @@ export const SlideCanvas = React.memo(function SlideCanvas({
           autoPlay={thumbnailMode ? false : isRoutedVideo ? routedVideoEffectivePlaying : true}
           preload={thumbnailMode ? 'metadata' : 'auto'}
           loop={isRoutedVideo ? Boolean(activeMediaLoop) : true}
-          muted={!isRoutedVideo || mediaVolume <= 0.01}
+          muted={routedVideoShouldMute}
           playsInline
           onLoadedMetadata={(e) => {
             if (!isRoutedVideo) return;
             const el = e.currentTarget;
-            if (activeMediaSeekSec != null && activeMediaSeekSec > 0) {
+            el.muted = routedVideoShouldMute;
+            el.volume = Math.min(1, Math.max(0, mediaVolume));
+            if (!routedVideoShouldMute) {
+              void applyAudioSinkSafe(el, audioSinkId);
+            }
+            const pending = pendingVideoSyncRef.current;
+            const targetSec = pending
+              ? Math.max(0, pending.sec + (pending.isPlaying ? (Date.now() - pending.ts) / 1000 : 0))
+              : activeMediaSeekSec != null && activeMediaSeekSec > 0
+              ? activeMediaSeekSec
+              : 0;
+            pendingVideoSyncRef.current = null;
+            if (targetSec > 0.15) {
               try {
-                el.currentTime = activeMediaSeekSec;
+                el.currentTime = targetSec;
+                lastAutoSeekAtRef.current = performance.now();
               } catch {
                 // Ignore pre-seek timing
               }
@@ -2187,11 +2462,6 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               el.pause();
             }
             if (!thumbnailMode && activeSyncKey) {
-              postMediaSyncMessage({ type: 'query_preview_time', mediaKey: activeSyncKey });
-            }
-          }}
-          onCanPlay={() => {
-            if (!thumbnailMode && isRoutedVideo && activeSyncKey) {
               postMediaSyncMessage({ type: 'query_preview_time', mediaKey: activeSyncKey });
             }
           }}
