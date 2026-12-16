@@ -751,4 +751,30 @@ export const api = {
         platform: 'windows-public-docs' | 'local-server';
       };
     }>('/api/storage/clear-cache', { method: 'POST' }),
+  syncMediaLyricsWithAi: (payload: {
+    mode: 'match_song' | 'sync_frame' | 'build_timeline';
+    mediaTitle: string;
+    currentTimeSec?: number;
+    durationSec?: number;
+    frameBase64?: string;
+    frameMimeType?: string;
+    slides?: Array<{ index: number; label?: string; text: string }>;
+    candidateSongs?: Array<{ id: string; title: string; snippet: string }>;
+  }) =>
+    request<{
+      mode: string;
+      activeModel: string;
+      matchedSongId?: string | null;
+      matchedTitle?: string;
+      matchedSlideIndex?: number;
+      phase?: string;
+      detectedScreenText?: string;
+      confidence?: number;
+      reason?: string;
+      cues?: Array<{ slideIndex: number; startSec: number; note?: string }>;
+      summary?: string;
+    }>('/api/ai/media-lyrics-sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

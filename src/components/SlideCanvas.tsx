@@ -2201,7 +2201,6 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       isClearScreen ||
       isLogoScreen ||
       isEmergencyScreen ||
-      isYoutubeLive ||
       !slide
     ) {
       return;
@@ -2491,8 +2490,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       ) : null}
 
       {/* Contrast Overlay Scrim (skipped for pure visual presentation slides so PDF/PPTX graphics keep 100% original brightness) */}
-      {!isYoutubeLive &&
-        !(isRoutedVideo && isClearScreen) &&
+      {!((isRoutedVideo || isYoutubeLive) && isClearScreen) &&
         !(slide?.isVisualSlide && !slide?.text?.trim()) &&
         (() => {
           const isDarkLyricInk = !isScriptureSlide && isHexDarkColor(typography.textColor);
@@ -2580,11 +2578,11 @@ export const SlideCanvas = React.memo(function SlideCanvas({
             )}
           </div>
         </div>
-      ) : !isYoutubeLive && !isClearScreen && slide ? (
+      ) : !isClearScreen && slide ? (
         <div
           ref={safeAreaRef}
           data-slide-safe-area="true"
-          className="relative z-10 w-full h-full flex flex-col"
+          className="relative z-10 w-full h-full flex flex-col pointer-events-none"
           style={{
             justifyContent: isScriptureSlide
               ? resolvedBibleTyp.verticalAlign === 'top'

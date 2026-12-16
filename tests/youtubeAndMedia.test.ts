@@ -23,7 +23,13 @@ import {
   applyAudioSinkSafe,
   isBluetoothAudioLabel,
 } from '../src/utils/audioDeviceManager';
-import type { MediaItem, PlaylistItem } from '../src/types';
+import {
+  captureVideoFrameBase64,
+  findBestMatchingSongs,
+  findCueSlideIndexAtTime,
+  normalizeMediaTitleForSongMatch,
+} from '../src/utils/mediaLyricsSync';
+import type { MediaItem, PlaylistItem, Song } from '../src/types';
 
 describe('YouTube Video-Only Helpers', () => {
   it('extracts video IDs from watch, youtu.be, shorts, live, embed, and raw IDs', () => {
@@ -322,4 +328,86 @@ describe('Two-Tier Media Drift Sync, Mirror Registry & Bluetooth Audio Safety', 
     expect(calls).toEqual(['bt-disconnected-123', 'default']);
   });
 });
+
+describe('Media-Lyrics Companion & AI Sync Helpers', () => {
+  it('normalizes karaoke/youtube media filenames into clean searchable titles', () => {
+    expect(normalizeMediaTitleForSongMatch('01.HARI-INI-KURASA-BAHAGIA-KARAOKE-ROHANI-NADA-PRIA-E-DO_001_720p.mp4')).toBe(
+      'hari ini kurasa bahagia'
+    );
+    expect(normalizeMediaTitleForSongMatch('12 - Bagaikan Bahtera (Live Worship HD 1080p).mkv')).toBe(
+      'bagaikan bahtera'
+    );
+  });
+
+  it('matches noisy karaoke media titles against the Songs library accurately', () => {
+    const sampleSongs: Song[] = [
+      {
+        id: 'song-hari-ini',
+        title: 'Hari Ini Kurasa Bahagia',
+        artist: 'Traditional',
+        author: '',
+        year: 2024,
+        language: 'Indonesia',
+        category: 'Praise',
+        theme: '',
+        notes: '',
+        rawLyrics: 'Hari ini kurasa bahagia berkumpul bersama saudara seiman',
+        slides: [
+          {
+            id: 'sl-1',
+            label: 'Bait 1',
+            text: 'Hari ini kurasa bahagia\nberkumpul bersama saudara seiman',
+            lines: ['Hari ini kurasa bahagia', 'berkumpul bersama saudara seiman'],
+          },
+        ],
+        createdAt: '2026-12-15T00:00:00.000Z',
+        updatedAt: '2026-12-15T00:00:00.000Z',
+      },
+      {
+        id: 'song-bagaikan',
+        title: 'Bagaikan Bahtera',
+        artist: 'JPCC',
+        author: '',
+        year: 2024,
+        language: 'Indonesia',
+        category: 'Worship',
+        theme: '',
+        notes: '',
+        rawLyrics: 'Bagaikan bahtera di tengah samudra',
+        slides: [
+          {
+            id: 'sl-2',
+            label: 'Bait 1',
+            text: 'Bagaikan bahtera di tengah samudra',
+            lines: ['Bagaikan bahtera di tengah samudra'],
+          },
+        ],
+        createdAt: '2026-12-15T00:00:00.000Z',
+        updatedAt: '2026-12-15T00:00:00.000Z',
+      },
+    ];
+
+    const matches = findBestMatchingSongs(
+      '01.HARI-INI-KURASA-BAHAGIA-KARAOKE-ROHANI-NADA-PRIA-DO=E_720p.mp4',
+      sampleSongs
+    );
+    expect(matches.length).toBeGreaterThanOrEqual(1);
+    expect(matches[0].song.id).toBe('song-hari-ini');
+    expect(matches[0].score).toBeGreaterThan(70);
+  });
+
+  it('resolves active lyric cue slide from timestamps and returns null safely on null video', () => {
+    const cues = [
+      { slideIndex: 0, startSec: 12 },
+      { slideIndex: 1, startSec: 28 },
+      { slideIndex: 2, startSec: 46 },
+    ];
+    expect(findCueSlideIndexAtTime(cues, 4)).toBeNull();
+    expect(findCueSlideIndexAtTime(cues, 12.1)).toBe(0);
+    expect(findCueSlideIndexAtTime(cues, 31.5)).toBe(1);
+    expect(findCueSlideIndexAtTime(cues, 60)).toBe(2);
+    expect(captureVideoFrameBase64(null)).toBeNull();
+  });
+});
+
 

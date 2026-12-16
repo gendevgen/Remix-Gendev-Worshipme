@@ -728,6 +728,20 @@ describe('GENDEV WORSHIPME Server & SQLite Integration', () => {
     expect(events.some((e) => e.type === 'meta')).toBe(true);
     expect(events.some((e) => e.type === 'result' && e.data?.intent === 'bible')).toBe(true);
     expect(events.some((e) => e.type === 'done')).toBe(true);
+
+    // 5. Validates inputs for /api/ai/media-lyrics-sync cleanly
+    const missingTitleSync = await api('/api/ai/media-lyrics-sync', {
+      method: 'POST',
+      body: JSON.stringify({ mode: 'detect_slide', slides: [] }),
+    });
+    expect(missingTitleSync.status).toBe(400);
+
+    const emptySlidesSync = await api('/api/ai/media-lyrics-sync', {
+      method: 'POST',
+      body: JSON.stringify({ mediaTitle: 'Hari Ini Kurasa Bahagia.mp4', mode: 'detect_slide', slides: [] }),
+    });
+    expect(emptySlidesSync.status).toBe(400);
   });
 });
+
 

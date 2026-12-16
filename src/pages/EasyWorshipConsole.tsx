@@ -104,6 +104,7 @@ import {
   publishConsoleToolbarFlags,
   subscribeConsoleHeaderActions,
 } from '@/src/utils/consoleCommandBridge';
+import { dispatchAttachSongToPreviewMedia } from '@/src/utils/mediaLyricsSync';
 import { deduplicateSongLyrics, generateSlidesFromLyrics, resolveFontStack } from '@/src/utils/dynamicLyrics';
 import {
   analyzeSongCuesHeuristic,
@@ -746,6 +747,7 @@ export function EasyWorshipConsole() {
   const [aiCueBusy, setAiCueBusy] = useState(false);
   const [savingCueId, setSavingCueId] = useState<string | null>(null);
   const [inlineEditMode, setInlineEditMode] = useState(false);
+  const [previewMediaHeaderSlot, setPreviewMediaHeaderSlot] = useState<HTMLDivElement | null>(null);
   const [projectorSetupOpen, setProjectorSetupOpen] = useState(false);
   const [availableMonitors, setAvailableMonitors] = useState<DisplayMonitorInfo[]>([]);
   const [displayEnv, setDisplayEnv] = useState<DisplayEnvironmentInfo | null>(null);
@@ -4307,8 +4309,12 @@ export function EasyWorshipConsole() {
             isDropTarget ? 'ring-2 ring-violet-400 shadow-[0_0_28px_rgba(139,92,246,0.45)]' : ''
           }`}
         >
-          {/* Compact Symbol-Only Preview Top Header Toolbar */}
-          <div className="px-2.5 py-2 border-b border-violet-400/15 flex items-center justify-between gap-1 shrink-0 overflow-x-auto no-scrollbar">
+          {/* Compact Preview Top Header Toolbar (holds Area 3 media buttons when media is open) */}
+          <div
+            className={`px-2 py-1.5 border-b border-violet-400/15 flex items-center justify-between gap-1 shrink-0 ${
+              activePreviewMedia ? 'flex-wrap' : 'overflow-x-auto no-scrollbar'
+            }`}
+          >
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
@@ -4448,6 +4454,13 @@ export function EasyWorshipConsole() {
                 </div>
               )}
             </div>
+
+            {activePreviewMedia && (
+              <div
+                ref={setPreviewMediaHeaderSlot}
+                className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-1 px-0.5"
+              />
+            )}
 
             <div className="flex items-center gap-1 shrink-0">
               <div className="inline-flex items-center h-7 rounded-full border border-violet-400/20 bg-[#130D2B]/90 px-0.5 gap-0.5">
@@ -4606,6 +4619,8 @@ export function EasyWorshipConsole() {
             <PreviewMediaStageControls
               media={activePreviewMedia}
               autoPlayOnLoad={false}
+              songs={songs}
+              headerSlotEl={previewMediaHeaderSlot}
               onExitMediaPreview={handleCloseMediaAndSyncLive}
             />
           ) : (
@@ -5060,11 +5075,23 @@ export function EasyWorshipConsole() {
                     {liveState.isBlackScreen
                       ? 'Layar Hitam Aktif (Black Screen)'
                       : liveState.activeMediaType === 'youtube'
-                      ? `YouTube Video: ${liveState.activeMediaTitle || liveState.youtubeVideoId || 'YouTube'}`
+                      ? `${!liveState.isClearScreen && liveSlide?.text ? 'YouTube + Lirik: ' : 'YouTube Video: '}${
+                          !liveState.isClearScreen && liveSlide?.text
+                            ? liveSlide.text
+                            : liveState.activeMediaTitle || liveState.youtubeVideoId || 'YouTube'
+                        }`
                       : liveState.activeMediaType === 'video'
-                      ? `Video Proyektor: ${liveState.activeMediaTitle || 'Video Live'}`
+                      ? `${!liveState.isClearScreen && liveSlide?.text ? 'Video + Lirik: ' : 'Video Proyektor: '}${
+                          !liveState.isClearScreen && liveSlide?.text
+                            ? liveSlide.text
+                            : liveState.activeMediaTitle || 'Video Live'
+                        }`
                       : liveState.activeMediaType === 'audio'
-                      ? `Audio Live: ${liveState.activeMediaTitle || 'Audio Ibadah'}`
+                      ? `${!liveState.isClearScreen && liveSlide?.text ? 'Audio + Lirik: ' : 'Audio Live: '}${
+                          !liveState.isClearScreen && liveSlide?.text
+                            ? liveSlide.text
+                            : liveState.activeMediaTitle || 'Audio Ibadah'
+                        }`
                       : liveState.isClearScreen
                       ? 'Teks Dibersihkan (Clear Screen)'
                       : liveState.isLogoScreen
@@ -6535,6 +6562,17 @@ export function EasyWorshipConsole() {
                         >
                           <ListPlus className="h-3.5 w-3.5" /> + Playlist
                         </Button>
+                        {activePreviewMedia && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs border-emerald-400/50 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25"
+                            onClick={() => dispatchAttachSongToPreviewMedia(selectedSong.id)}
+                            title="Tambahkan lirik lagu ini tepat di bawah media Preview"
+                          >
+                            <Music2 className="h-3.5 w-3.5 text-emerald-300" /> + Lirik ke Media
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"

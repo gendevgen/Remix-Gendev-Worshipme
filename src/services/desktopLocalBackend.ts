@@ -3250,6 +3250,53 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
     } as T;
   }
 
+  if (pathname === '/api/ai/media-lyrics-sync' && method === 'POST') {
+    const mode = String(body.mode || 'sync_frame');
+    const mediaTitle = String(body.mediaTitle || '').trim();
+    if (!mediaTitle) {
+      throw new Error('Judul media wajib diisi.');
+    }
+    const candidates = Array.isArray(body.candidateSongs) ? body.candidateSongs : [];
+    const slides = Array.isArray(body.slides) ? body.slides : [];
+    const prompt =
+      mode === 'match_song'
+        ? `Judul media: "${mediaTitle}". Pilih 1 id lagu terbaik JSON {matchedSongId,matchedTitle,confidence,reason} dari: ${JSON.stringify(
+            candidates.slice(0, 20)
+          )}`
+        : mode === 'build_timeline'
+        ? `Judul: "${mediaTitle}", durasi ${Number(body.durationSec) || 210}s. Buat JSON {cues:[{slideIndex,startSec,note}],summary} untuk slide: ${JSON.stringify(
+            slides.slice(0, 40)
+          )}`
+        : `Media: "${mediaTitle}", waktu ${Number(body.currentTimeSec) || 0}s. Kembalikan JSON {matchedSlideIndex,phase,detectedScreenText,confidence,reason} dari slide: ${JSON.stringify(
+            slides.slice(0, 40)
+          )}`;
+    const onlineResp = await callOnlineAiChatDesktop(
+      [
+        {
+          role: 'system',
+          content: 'Kembalikan HANYA JSON valid tanpa teks pembuka atau markdown.',
+        },
+        { role: 'user', content: prompt },
+      ],
+      12000
+    );
+    if (!onlineResp?.content) {
+      throw new Error(
+        'Google Gemini API belum terhubung di Desktop. Tambahkan gemini-personal.key atau hubungkan server untuk AI Sync.'
+      );
+    }
+    const cleaned = onlineResp.content
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return {
+      mode,
+      activeModel: onlineResp.modelLabel,
+      ...JSON.parse(cleaned),
+    } as T;
+  }
+
   // Backup / Restore
   if (pathname === '/api/backup/export') {
     return {

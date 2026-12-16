@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bluetooth,
   EyeOff,
   FileAudio,
   Headphones,
   Layers,
+  Maximize2,
+  Minimize2,
   Pause,
+  PictureInPicture2,
   Play,
   RefreshCw,
   Repeat,
   Square,
   Tv2,
+  Type,
   Volume2,
   VolumeX,
   X,
@@ -18,6 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/src/services/api';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
+import type { PlaylistItem, Song, TypographyConfig } from '@/src/types';
 import {
   isOutputWindowOpen,
   openOutputWindow,
@@ -59,6 +65,9 @@ import {
   extractYouTubeVideoId,
   sendYouTubePlayerCommand,
 } from '@/src/utils/youtube';
+import type { MediaLiveOutputMode } from '@/src/utils/mediaLyricsSync';
+import { getThemeById } from '@/src/utils/worshipThemes';
+import { MediaLyricsCompanionDeck } from '@/src/components/MediaLyricsCompanionDeck';
 import { Button } from '@/src/components/ui/button';
 import { Slider } from '@/src/components/ui/controls';
 
@@ -72,15 +81,27 @@ export interface PreviewMediaDescriptor {
 interface PreviewMediaStageControlsProps {
   media: PreviewMediaDescriptor;
   autoPlayOnLoad?: boolean;
+  songs?: Song[];
+  headerSlotEl?: HTMLElement | null;
   onExitMediaPreview?: () => void | Promise<void>;
 }
 
 export function PreviewMediaStageControls({
   media,
   autoPlayOnLoad = false,
+  songs = [],
+  headerSlotEl = null,
   onExitMediaPreview,
 }: PreviewMediaStageControlsProps) {
-  const { settings, liveState, updateLive, folderMediaEntries, notify } = useWorshipStore();
+  const {
+    settings,
+    themes,
+    liveState,
+    updateLive,
+    buildSongPlaylistItem,
+    folderMediaEntries,
+    notify,
+  } = useWorshipStore();
   const resolvedPersistentUrl = useResolvedMediaUrl(
     media.kind === 'youtube' ? undefined : media.url
   );
@@ -128,9 +149,17 @@ export function PreviewMediaStageControls({
   const [ytResolvingStream, setYtResolvingStream] = useState(false);
   const [ytErrorNote, setYtErrorNote] = useState<string | null>(null);
 
+  const [attachedSongId, setAttachedSongId] = useState<string | null>(null);
+  const [attachedSlideIndex, setAttachedSlideIndex] = useState(0);
+  const [selectedLyricThemeId, setSelectedLyricThemeId] = useState<string>('');
+  const [videoExpanded, setVideoExpanded] = useState(false);
+  const [floatingPinOpen, setFloatingPinOpen] = useState(false);
+
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const ytStreamVideoRef = useRef<HTMLVideoElement | null>(null);
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const floatingCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lyricsScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const ytReadyRef = useRef(false);
   const pendingYtSeekRef = useRef<number | null>(null);
   const fadeRafRef = useRef<number | null>(null);
@@ -1091,6 +1120,246 @@ export function PreviewMediaStageControls({
     ytDirectStreamUrl,
   ]);
 
+  const attachedSong = useMemo(
+    () => (attachedSongId ? songs.find((s) => s.id === attachedSongId) ?? null : null),
+    [attachedSongId, songs]
+  );
+
+  const liveOutputMode: MediaLiveOutputMode | 'none' = useMemo(() => {
+    if (isCurrentOnLive) {
+      return liveState.isClearScreen ? 'video_only' : 'video_with_lyrics';
+    }
+    if (
+      attachedSong &&
+      !liveState.activeMediaType &&
+      !liveState.isBlackScreen &&
+      !liveState.isClearScreen &&
+      liveState.item?.type === 'song' &&
+      liveState.item.sourceId === attachedSong.id
+    ) {
+      return 'lyrics_only';
+    }
+    return 'none';
+  }, [
+    attachedSong,
+    isCurrentOnLive,
+    liveState.activeMediaType,
+    liveState.isBlackScreen,
+    liveState.isClearScreen,
+    liveState.item?.sourceId,
+    liveState.item?.type,
+  ]);
+
+  const buildSongLiveBundle = useCallback(
+    (song: Song, themeOverrideId?: string): { item: PlaylistItem; typography: TypographyConfig } => {
+      const baseItem = buildSongPlaylistItem(song, { idPrefix: 'media-lyric-' });
+      let typography: TypographyConfig = baseItem.customTypography
+        ? { ...settings.typography, ...baseItem.customTypography }
+        : { ...settings.typography };
+
+      const targetThemeId = themeOverrideId ?? selectedLyricThemeId;
+      if (targetThemeId) {
+        const theme = getThemeById(themes, targetThemeId);
+        if (theme) {
+          const bgType = theme.backgroundType || 'motion';
+          const bgUrl = bgType === 'image' || bgType === 'video' ? theme.backgroundUrl : undefined;
+          const motion = bgType === 'motion' ? theme.motionPreset || 'fire_rays' : undefined;
+          const motionConfig = bgType === 'motion' ? theme.motionConfig : undefined;
+          const customPalette = bgType === 'motion' ? theme.customMotionPalette : undefined;
+          const bgColor = bgType === 'color' ? theme.backgroundColor || '#090D1F' : undefined;
+          typography = {
+            ...typography,
+            ...theme.typography,
+          };
+          const themedItem: PlaylistItem = {
+            ...baseItem,
+            themeId: theme.id,
+            backgroundType: bgType,
+            backgroundUrl: bgUrl,
+            motionPreset: motion,
+            motionConfig,
+            customMotionPalette: customPalette,
+            backgroundColor: bgColor,
+            customTypography: typography,
+            slides: baseItem.slides.map((sl) => ({
+              ...sl,
+              backgroundType: bgType,
+              backgroundUrl: bgUrl,
+              motionPreset: motion,
+              motionConfig,
+              customMotionPalette: customPalette,
+              backgroundColor: bgColor,
+            })),
+          };
+          return { item: themedItem, typography };
+        }
+      }
+      return { item: baseItem, typography };
+    },
+    [buildSongPlaylistItem, selectedLyricThemeId, settings.typography, themes]
+  );
+
+  const pushLyricsToLive = useCallback(
+    async (
+      targetMode: 'video_with_lyrics' | 'lyrics_only',
+      slideIdx: number,
+      openProjectorIfNeeded = true,
+      songOverride?: Song,
+      themeOverrideId?: string
+    ) => {
+      const songToUse = songOverride ?? attachedSong;
+      if (!songToUse) {
+        notify('Pilih atau pasang lagu dari database Songs di bawah media terlebih dahulu.');
+        return;
+      }
+
+      const { item, typography } = buildSongLiveBundle(songToUse, themeOverrideId);
+      const clampedIdx = Math.min(Math.max(0, item.slides.length - 1), Math.max(0, slideIdx));
+      setAttachedSlideIndex(clampedIdx);
+
+      if (targetMode === 'lyrics_only') {
+        // Live Projector switches cleanly to Song Lyrics + Theme while Preview Video & Audio stay active!
+        await updateLive({
+          item,
+          slideIndex: clampedIdx,
+          progressiveStep: 0,
+          typography,
+          bibleTypography: settings.bibleTypography ? { ...settings.bibleTypography } : undefined,
+          activeMediaUrl: null,
+          activeMediaType: null,
+          activeMediaTitle: null,
+          youtubeVideoId: null,
+          activeMediaSeekSec: 0,
+          activeMediaSeekNonce: Date.now(),
+          mediaIsPlaying: false,
+          isClearScreen: false,
+          isBlackScreen: false,
+          isLogoScreen: false,
+          isEmergencyScreen: false,
+        });
+        if (syncMediaKey) {
+          setMediaAudioHost(syncMediaKey, 'console', true, selectedSinkRef.current);
+          setAudioHostMode('console');
+        }
+        if (openProjectorIfNeeded && !projectorOpen) {
+          const res = await openOutputWindow('projector', {
+            monitorId: settings.display.projectorMonitorId || 'display-2',
+            fullscreen: settings.display.fullscreenOnLaunch,
+            outputPosition: settings.display.outputPosition,
+          });
+          setProjectorOpen(res.isOpen);
+        }
+        return;
+      }
+
+      // targetMode === 'video_with_lyrics'
+      if (isCurrentOnLive) {
+        await updateLive({
+          item,
+          slideIndex: clampedIdx,
+          progressiveStep: 0,
+          typography,
+          isClearScreen: false,
+          isBlackScreen: false,
+          isLogoScreen: false,
+          isEmergencyScreen: false,
+        });
+        return;
+      }
+
+      cancelFade();
+      awaitingLiveSnapRef.current = false;
+      lastLocalPlayEditRef.current = performance.now();
+      const startVol = volume > 0.05 ? volume : 0.9;
+      if (volume <= 0.05) setVolume(startVol);
+      const exactNow = getAuthoritativeTime();
+      const resumeSec = exactNow > 0.25 ? Number(exactNow.toFixed(2)) : 0;
+
+      setIsPlaying(true);
+      if (media.kind !== 'youtube' && localVideoRef.current) {
+        void localVideoRef.current.play().catch(() => {});
+      } else if (media.kind === 'youtube') {
+        if (ytDirectStreamUrl && ytStreamVideoRef.current) {
+          void ytStreamVideoRef.current.play().catch(() => {});
+        } else {
+          sendYouTubePlayerCommand(ytIframeRef.current, 'playVideo');
+        }
+      }
+
+      await updateLive({
+        item,
+        slideIndex: clampedIdx,
+        progressiveStep: 0,
+        typography,
+        activeMediaUrl: media.url,
+        activeMediaType:
+          media.kind === 'youtube' && resolvedYoutubeId
+            ? 'youtube'
+            : media.kind === 'audio'
+            ? 'audio'
+            : 'video',
+        activeMediaTitle: media.title,
+        youtubeVideoId: media.kind === 'youtube' && resolvedYoutubeId ? resolvedYoutubeId : null,
+        activeMediaSeekSec: resumeSec,
+        activeMediaSeekNonce: Date.now(),
+        activeMediaRate: playbackRate,
+        activeMediaLoop: loop,
+        mediaIsPlaying: true,
+        mediaVolume: startVol,
+        isBlackScreen: false,
+        isLogoScreen: false,
+        isEmergencyScreen: false,
+        isClearScreen: false,
+      });
+
+      if (openProjectorIfNeeded && !projectorOpen) {
+        const res = await openOutputWindow('projector', {
+          monitorId: settings.display.projectorMonitorId || 'display-2',
+          fullscreen: settings.display.fullscreenOnLaunch,
+          outputPosition: settings.display.outputPosition,
+        });
+        setProjectorOpen(res.isOpen);
+      }
+      broadcastSyncToLive({ currentTime: resumeSec, isPlaying: true, forceSeek: true }, true);
+    },
+    [
+      attachedSong,
+      broadcastSyncToLive,
+      buildSongLiveBundle,
+      cancelFade,
+      getAuthoritativeTime,
+      isCurrentOnLive,
+      loop,
+      media.kind,
+      media.title,
+      media.url,
+      notify,
+      playbackRate,
+      projectorOpen,
+      resolvedYoutubeId,
+      settings.bibleTypography,
+      settings.display.fullscreenOnLaunch,
+      settings.display.outputPosition,
+      settings.display.projectorMonitorId,
+      syncMediaKey,
+      updateLive,
+      volume,
+      ytDirectStreamUrl,
+    ]
+  );
+
+  const getCaptureVideoElement = useCallback(
+    () =>
+      media.kind === 'video'
+        ? localVideoRef.current
+        : ytDirectStreamUrl
+        ? ytStreamVideoRef.current
+        : null,
+    [media.kind, ytDirectStreamUrl]
+  );
+
+  const getDurationSnapshot = useCallback(() => durationRef.current, []);
+
   const handleCloseMedia = useCallback(async () => {
     cancelFade();
     awaitingLiveSnapRef.current = false;
@@ -1162,11 +1431,321 @@ export function PreviewMediaStageControls({
     recoveredBlobUrl ||
     (isPersistentMediaRef(media.url) ? resolvedPersistentUrl || '' : media.url);
 
+  // Floating Mini Monitor mirror loop (zero extra decoder; active ONLY when operator pins Mini Monitor)
+  useEffect(() => {
+    if (!floatingPinOpen) return;
+    let rafId = 0;
+    let lastDraw = 0;
+    const draw = (now: number) => {
+      if (now - lastDraw >= 40) {
+        lastDraw = now;
+        const src = getCaptureVideoElement();
+        const canvas = floatingCanvasRef.current;
+        if (src && canvas && src.readyState >= 2 && src.videoWidth > 0) {
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            try {
+              ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+            } catch {
+              // ignore cross-frame draw errors
+            }
+          }
+        }
+      }
+      rafId = requestAnimationFrame(draw);
+    };
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, [floatingPinOpen, getCaptureVideoElement]);
+
+  const handleToggleNativePip = useCallback(async () => {
+    const src = getCaptureVideoElement();
+    if (!src) return;
+    try {
+      if (document.pictureInPictureElement === src) {
+        await document.exitPictureInPicture();
+      } else if (typeof src.requestPictureInPicture === 'function') {
+        await src.requestPictureInPicture();
+      }
+    } catch {
+      notify('Gunakan Mini Monitor melayang di layar agar video selalu terlihat.');
+    }
+  }, [getCaptureVideoElement, notify]);
+
+  // AREA 3 PRIMARY CONTROLS (Portaled directly into Preview Top Header Toolbar)
+  const primaryHeaderButtons = (
+    <div className="flex flex-wrap items-center justify-center gap-0.5 min-w-0">
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => void handlePlayPause()}
+        className="h-6 px-1.5 text-[10px] font-semibold whitespace-nowrap shrink-0"
+      >
+        {isPlaying ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+        {isPlaying ? 'Pause' : 'Play'}
+      </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        onClick={handleStop}
+        title="Stop"
+        aria-label="Stop"
+        className="h-6 w-6 shrink-0"
+      >
+        <Square className="h-2.5 w-2.5" />
+      </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant={loop ? 'default' : 'outline'}
+        onClick={handleToggleLoop}
+        title="Ulangi (Loop)"
+        aria-label="Loop"
+        className="h-6 w-6 shrink-0"
+      >
+        <Repeat className="h-2.5 w-2.5" />
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={liveOutputMode === 'video_only' ? 'live' : 'outline'}
+        onClick={() => void handleSendToLiveVideoSaja()}
+        className="h-6 px-1.5 text-[10px] whitespace-nowrap shrink-0"
+        title="Tayangkan video ke Proyektor tanpa teks lirik"
+      >
+        <Tv2 className="h-2.5 w-2.5" /> {liveOutputMode === 'video_only' ? 'Live Aktif' : 'Live Video'}
+      </Button>
+      {(media.kind === 'video' || media.kind === 'youtube') && (
+        <Button
+          type="button"
+          size="sm"
+          variant={liveOutputMode === 'video_with_lyrics' ? 'live' : 'outline'}
+          onClick={() => void pushLyricsToLive('video_with_lyrics', attachedSlideIndex, true)}
+          className="h-6 px-1.5 text-[10px] whitespace-nowrap border-violet-400/35 shrink-0"
+          title="Tayangkan Video beserta Lirik Lagu di atasnya"
+        >
+          <Layers className="h-2.5 w-2.5" /> Video+Lirik
+        </Button>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant={liveOutputMode === 'lyrics_only' ? 'live' : 'outline'}
+        onClick={() => void pushLyricsToLive('lyrics_only', attachedSlideIndex, true)}
+        className="h-6 px-1.5 text-[10px] whitespace-nowrap border-emerald-400/45 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 shrink-0"
+        title="Tayangkan Lirik Lagu di Proyektor sementara Video & Audio Preview tetap berjalan"
+      >
+        <Type className="h-2.5 w-2.5" /> Live Lirik
+      </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        onClick={() => void handleCloseMedia()}
+        className="h-6 w-6 border-rose-400/45 bg-rose-500/15 text-rose-100 hover:bg-rose-500/30 hover:text-white shrink-0"
+        title="Tutup media di Preview & Live"
+        aria-label="Tutup"
+      >
+        <X className="h-3 w-3" />
+      </Button>
+    </div>
+  );
+
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto divide-y divide-violet-400/15">
-      {/* 16:9 VIDEO / YOUTUBE PREVIEW STAGE */}
-      <div className="p-2 shrink-0 bg-[#0B071C]/90">
-        <div className="relative w-full max-w-[260px] aspect-video mx-auto rounded-xl overflow-hidden border border-violet-400/25 bg-black flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden divide-y divide-violet-400/15">
+      {/* AREA 3: ALL BUTTONS MOVED ABOVE VIDEO (Header Portal + Compact Audio/Volume/Fade Strip) */}
+      {headerSlotEl ? (
+        createPortal(primaryHeaderButtons, headerSlotEl)
+      ) : (
+        <div className="px-2 py-1 bg-[#120C2B] shrink-0">{primaryHeaderButtons}</div>
+      )}
+
+      {/* AREA 3B: ULTRA-SLIM AUDIO / VOLUME / FADE BAR ABOVE BOX 1 VIDEO */}
+      <div className="px-2 py-1 bg-[#110B28]/95 shrink-0 flex flex-wrap items-center justify-between gap-1">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
+          {isCurrentOnLive && projectorOpen && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextHost: MediaAudioHost = audioHostMode === 'console' ? 'projector' : 'console';
+                setAudioHostMode(nextHost);
+                if (syncMediaKey) {
+                  setMediaAudioHost(syncMediaKey, nextHost, true, selectedAudioSinkId);
+                }
+                notify(
+                  nextHost === 'console'
+                    ? 'Audio tunggal aktif di Laptop/Bluetooth (Proyektor dibisukan agar bebas gema).'
+                    : 'Audio tunggal dialihkan ke jendela Proyektor (HDMI).'
+                );
+              }}
+              className={`h-5.5 px-1.5 rounded-md border text-[9.5px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                audioHostMode === 'console'
+                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                  : 'border-violet-400/35 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25'
+              }`}
+              title="Pilih 1 sumber audio utama (Laptop/Bluetooth atau Proyektor)"
+            >
+              {audioHostMode === 'console' ? (
+                <Bluetooth className="h-2.5 w-2.5 text-emerald-300" />
+              ) : (
+                <Headphones className="h-2.5 w-2.5" />
+              )}
+              {audioHostMode === 'console' ? 'Laptop/BT' : 'Proyektor'}
+            </button>
+          )}
+          {media.kind !== 'youtube' && isSetSinkIdSupported() && audioDevices.length > 1 && (
+            <select
+              value={selectedAudioSinkId}
+              onChange={(e) => void handleSelectAudioSink(e.target.value)}
+              className="h-5.5 max-w-[95px] rounded-md border border-sky-400/30 bg-[#141033] px-1 text-[9.5px] text-sky-100 truncate"
+              title="Pilih perangkat output audio (Speaker / Bluetooth / HDMI)"
+              aria-label="Pilih Output Audio / Bluetooth"
+            >
+              {audioDevices.map((dev) => (
+                <option key={dev.deviceId} value={dev.deviceId}>
+                  {dev.isBluetooth ? `BT: ${dev.label}` : dev.label}
+                </option>
+              ))}
+            </select>
+          )}
+          {media.kind !== 'youtube' && (
+            <button
+              type="button"
+              disabled={recoveringAudio}
+              onClick={() => void refreshAudioDevicesAndRecover({ forceResetSink: true, showToast: true })}
+              className="h-5.5 px-1.5 rounded-md border border-sky-400/30 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20 text-[9.5px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-50"
+              title="Segarkan jalur suara Bluetooth"
+              aria-label="Segarkan Audio Bluetooth"
+            >
+              <RefreshCw className={`h-2.5 w-2.5 ${recoveringAudio ? 'animate-spin' : ''}`} />
+              <span>BT</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void updateLive({ isClearScreen: !liveState.isClearScreen })}
+            className={`h-5.5 px-1.5 rounded-md border text-[9.5px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+              liveState.isClearScreen
+                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                : 'border-violet-400/20 text-violet-200 hover:bg-violet-500/15'
+            }`}
+            title="Tutup teks di atas video"
+          >
+            <EyeOff className="h-2.5 w-2.5" /> Teks
+          </button>
+          <select
+            value={playbackRate}
+            onChange={(e) => handleSpeedChange(Number(e.target.value))}
+            className="h-5.5 rounded-md border border-violet-400/20 bg-[#1B1340] px-1 text-[9.5px] font-mono tabular-nums text-violet-100"
+            aria-label="Kecepatan Putar"
+          >
+            <option value={0.5}>0.5x</option>
+            <option value={0.75}>0.75x</option>
+            <option value={1}>1x</option>
+            <option value={1.25}>1.25x</option>
+            <option value={1.5}>1.5x</option>
+          </select>
+          {media.kind === 'youtube' && !ytDirectStreamUrl && (
+            <button
+              type="button"
+              disabled={ytResolvingStream}
+              onClick={() => void triggerYtStreamFallback()}
+              className="h-5.5 px-1.5 rounded-md border border-violet-400/20 text-[9.5px] text-violet-200 hover:border-violet-400 transition-colors"
+              title="Putar lewat Direct Stream MP4"
+            >
+              {ytResolvingStream ? '...' : 'Stream'}
+            </button>
+          )}
+        </div>
+
+        {/* Compact Volume + Smart Fade Strip */}
+        <div className="flex flex-wrap items-center gap-1">
+          <div className="flex items-center gap-1 w-[86px]">
+            <button
+              type="button"
+              onClick={() => {
+                if (volume > 0.02) {
+                  setSavedVolume(volume);
+                  handleVolumeChange(0);
+                } else {
+                  handleVolumeChange(savedVolume > 0.1 ? savedVolume : 0.9);
+                }
+              }}
+              className="h-5.5 w-5.5 rounded-md border border-violet-400/20 bg-[#1B1340] inline-flex items-center justify-center text-violet-200 shrink-0 hover:bg-violet-500/20"
+              aria-label="Mute / Unmute"
+            >
+              {volume <= 0.02 ? <VolumeX className="h-2.5 w-2.5 text-rose-400" /> : <Volume2 className="h-2.5 w-2.5" />}
+            </button>
+            <div className="flex-1 min-w-0">
+              <Slider
+                value={[Math.round(volume * 100)]}
+                max={100}
+                step={2}
+                onValueChange={(v) => handleVolumeChange((v[0] ?? 90) / 100)}
+              />
+            </div>
+            <span className="text-[9px] font-mono tabular-nums text-violet-200 w-6 text-right shrink-0">
+              {Math.round(volume * 100)}%
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleFadeOut(true)}
+            disabled={fadeMode === 'out'}
+            className="h-5.5 px-1.5 rounded-md gw-pill-active disabled:opacity-45 text-white inline-flex items-center gap-1 font-semibold text-[9.5px] whitespace-nowrap"
+          >
+            <Layers className="h-2.5 w-2.5" />
+            {fadeMode === 'out' ? 'Fading' : 'Fade Out'}
+            <span className="font-mono text-[9px] opacity-90 tabular-nums">{fadeDurationSec}s</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleFadeIn()}
+            disabled={fadeMode === 'in'}
+            className="h-5.5 px-1.5 rounded-md border border-violet-400/35 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-45 text-violet-100 inline-flex items-center gap-1 font-semibold text-[9.5px] whitespace-nowrap"
+          >
+            {fadeMode === 'in' ? '...' : 'Fade In'}
+          </button>
+          <select
+            value={fadeDurationSec}
+            onChange={(e) => setFadeDurationSec(Number(e.target.value))}
+            className="h-5.5 rounded-md border border-violet-400/25 bg-[#1B1340] px-1 text-[9px] font-mono tabular-nums text-white shrink-0"
+            aria-label="Fade Out Time"
+            title="Durasi Fade Out"
+          >
+            <option value={2}>2s</option>
+            <option value={3}>3s</option>
+            <option value={5}>5s</option>
+            <option value={8}>8s</option>
+            <option value={10}>10s</option>
+          </select>
+          <select
+            value={autoFadeEndSec}
+            onChange={(e) => setAutoFadeEndSec(Number(e.target.value))}
+            className="h-5.5 rounded-md border border-violet-400/25 bg-[#1B1340] px-1 text-[9px] font-mono tabular-nums text-white shrink-0"
+            aria-label="Auto-Fade End"
+            title="Auto-Fade menjelang akhir"
+          >
+            <option value={0}>Off</option>
+            <option value={5}>-5s</option>
+            <option value={10}>-10s</option>
+            <option value={15}>-15s</option>
+          </select>
+        </div>
+      </div>
+
+      {/* BOX 1: FIXED NON-SCROLLING 16:9 VIDEO MONITOR + SCRUB + PIN/SIZE SOLUTIONS */}
+      <div
+        data-fixed-media-stage="true"
+        className="shrink-0 sticky top-0 z-10 px-2.5 py-1.5 bg-[#0B071C] flex items-center gap-2.5"
+      >
+        <div
+          className={`relative shrink-0 aspect-video rounded-lg overflow-hidden border border-violet-400/30 bg-black flex items-center justify-center shadow-[0_6px_20px_rgba(0,0,0,0.45)] transition-[width] duration-150 ${
+            videoExpanded ? 'w-[224px]' : 'w-[172px]'
+          }`}
+        >
           {media.kind === 'youtube' && resolvedYoutubeId ? (
             ytDirectStreamUrl ? (
               <video
@@ -1265,21 +1844,21 @@ export function PreviewMediaStageControls({
                   className="absolute inset-0 w-full h-full flex items-center justify-center bg-transparent hover:bg-black/20 transition-colors"
                 >
                   {!isPlaying && (
-                    <span className="h-11 w-11 rounded-full gw-pill-active text-white flex items-center justify-center shadow-lg">
-                      <Play className="h-5 w-5 ml-0.5" />
+                    <span className="h-9 w-9 rounded-full gw-pill-active text-white flex items-center justify-center shadow-lg">
+                      <Play className="h-4 w-4 ml-0.5" />
                     </span>
                   )}
                 </button>
                 {ytErrorNote && (
-                  <div className="absolute inset-x-2 bottom-2 rounded-lg bg-black/90 border border-amber-400/40 px-2.5 py-1 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+                  <div className="absolute inset-x-1 bottom-1 rounded bg-black/90 border border-amber-400/40 px-1.5 py-0.5 text-[9.5px] text-amber-200 flex items-center justify-between gap-1">
                     <span className="truncate">{ytErrorNote}</span>
                     <button
                       type="button"
                       disabled={ytResolvingStream}
                       onClick={() => void triggerYtStreamFallback()}
-                      className="px-2 py-0.5 rounded bg-violet-600 text-white text-[10px] shrink-0"
+                      className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px] shrink-0"
                     >
-                      Coba Stream
+                      Stream
                     </button>
                   </div>
                 )}
@@ -1288,8 +1867,8 @@ export function PreviewMediaStageControls({
           ) : (
             <>
               {isResolvingPersistent ? (
-                <div className="text-center px-4 py-3 text-[11px] text-violet-200/80">
-                  Memuat media lokal...
+                <div className="text-center px-2 py-2 text-[10px] text-violet-200/80">
+                  Memuat media...
                 </div>
               ) : effectiveOfflineUrl ? (
                 <>
@@ -1374,7 +1953,6 @@ export function PreviewMediaStageControls({
                     }}
                     onError={(e) => {
                       const el = e.currentTarget;
-                      // Recover automatically from transient Bluetooth audio sink/decode resets mid-playback
                       if (
                         el.error &&
                         (el.error.code === 3 || el.error.code === 4) &&
@@ -1417,12 +1995,12 @@ export function PreviewMediaStageControls({
                             }
                           }
                           setCodecError(
-                            'Media lokal sesi lama belum tersimpan permanen. Klik "Pilih Folder" atau "Impor Media" sekali lagi agar tersimpan otomatis.'
+                            'Media lokal sesi lama belum tersimpan permanen. Impor ulang sekali lagi.'
                           );
                         })();
                       } else if (isPersistentMediaRef(media.url)) {
                         setCodecError(
-                          'File media lokal tidak ditemukan di penyimpanan browser/aplikasi. Impor ulang atau pilih folder kembali.'
+                          'File media lokal tidak ditemukan. Impor ulang atau pilih folder kembali.'
                         );
                       } else {
                         setCodecError('Format codec file tidak didukung pemutar. Gunakan MP4/WEBM.');
@@ -1438,8 +2016,8 @@ export function PreviewMediaStageControls({
                       className="absolute inset-0 w-full h-full flex items-center justify-center bg-transparent hover:bg-black/20 transition-colors"
                     >
                       {!isPlaying && (
-                        <span className="h-11 w-11 rounded-full gw-pill-active text-white flex items-center justify-center shadow-lg">
-                          <Play className="h-5 w-5 ml-0.5" />
+                        <span className="h-9 w-9 rounded-full gw-pill-active text-white flex items-center justify-center shadow-lg">
+                          <Play className="h-4 w-4 ml-0.5" />
                         </span>
                       )}
                     </button>
@@ -1447,298 +2025,189 @@ export function PreviewMediaStageControls({
                 </>
               ) : null}
               {media.kind === 'audio' && (
-                <div className="text-center px-4 py-3 space-y-1">
-                  <FileAudio className="h-6 w-6 text-violet-400 mx-auto" />
-                  <p className="text-xs font-semibold text-white truncate max-w-[260px]">{media.title}</p>
+                <div className="text-center px-2 py-2 space-y-1">
+                  <FileAudio className="h-5 w-5 text-violet-400 mx-auto" />
+                  <p className="text-[10px] font-semibold text-white truncate max-w-[140px]">{media.title}</p>
                 </div>
               )}
               {codecError && (
-                <div className="absolute inset-x-2 bottom-2 rounded-lg bg-black/90 border border-amber-400/40 px-2 py-1 text-[11px] text-amber-200 leading-snug">
+                <div className="absolute inset-x-1 bottom-1 rounded bg-black/90 border border-amber-400/40 px-1.5 py-0.5 text-[9.5px] text-amber-200 leading-tight">
                   {codecError}
                 </div>
               )}
             </>
           )}
         </div>
-      </div>
 
-      {/* UNIFIED TRANSPORT, TIMELINE & VOLUME DECK */}
-      <div className="px-3 py-2.5 space-y-2.5 flex-1 flex flex-col justify-between bg-[#110B28]/85">
-        {/* Header Options Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {media.kind === 'youtube' && <Youtube className="h-3.5 w-3.5 text-rose-400 shrink-0" />}
-            <span className="text-xs font-semibold text-white truncate">
-              {media.title}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1 shrink-0">
-            {isCurrentOnLive && projectorOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  const nextHost: MediaAudioHost = audioHostMode === 'console' ? 'projector' : 'console';
-                  setAudioHostMode(nextHost);
-                  if (syncMediaKey) {
-                    setMediaAudioHost(syncMediaKey, nextHost, true, selectedAudioSinkId);
-                  }
-                  notify(
-                    nextHost === 'console'
-                      ? 'Audio tunggal aktif di Laptop/Bluetooth (Proyektor dibisukan agar bebas gema).'
-                      : 'Audio tunggal dialihkan ke jendela Proyektor (HDMI).'
-                  );
-                }}
-                className={`h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                  audioHostMode === 'console'
-                    ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
-                    : 'border-violet-400/35 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25'
-                }`}
-                title="Pilih 1 sumber audio utama (Laptop/Bluetooth atau Proyektor) agar tidak dobel suara dan bebas error"
-              >
-                {audioHostMode === 'console' ? (
-                  <Bluetooth className="h-3 w-3 text-emerald-300" />
-                ) : (
-                  <Headphones className="h-3 w-3" />
-                )}
-                {audioHostMode === 'console' ? 'Audio Laptop / BT' : 'Audio Proyektor'}
-              </button>
-            )}
-            {media.kind !== 'youtube' && isSetSinkIdSupported() && audioDevices.length > 1 && (
-              <select
-                value={selectedAudioSinkId}
-                onChange={(e) => void handleSelectAudioSink(e.target.value)}
-                className="h-7 max-w-[145px] rounded-lg border border-sky-400/30 bg-[#141033] px-1.5 text-[10.5px] text-sky-100 truncate"
-                title="Pilih perangkat output audio (Speaker / Bluetooth / HDMI)"
-                aria-label="Pilih Output Audio / Bluetooth"
-              >
-                {audioDevices.map((dev) => (
-                  <option key={dev.deviceId} value={dev.deviceId}>
-                    {dev.isBluetooth ? `BT: ${dev.label}` : dev.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            {media.kind !== 'youtube' && (
-              <button
-                type="button"
-                disabled={recoveringAudio}
-                onClick={() => void refreshAudioDevicesAndRecover({ forceResetSink: true, showToast: true })}
-                className="h-7 px-2 rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-50"
-                title="Segarkan jalur suara jika baru menyambungkan/memutus speaker Bluetooth"
-                aria-label="Segarkan Audio Bluetooth"
-              >
-                <RefreshCw className={`h-3 w-3 ${recoveringAudio ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Audio BT</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void updateLive({ isClearScreen: !liveState.isClearScreen })}
-              className={`h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                liveState.isClearScreen
-                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                  : 'border-violet-400/20 text-violet-200 hover:bg-violet-500/15'
-              }`}
-              title="Tutup teks di atas video"
-            >
-              <EyeOff className="h-3 w-3" /> Tutup Teks
-            </button>
-            <select
-              value={playbackRate}
-              onChange={(e) => handleSpeedChange(Number(e.target.value))}
-              className="h-7 rounded-lg border border-violet-400/20 bg-[#1B1340] px-1.5 text-[11px] font-mono tabular-nums text-violet-100"
-              aria-label="Kecepatan Putar"
-            >
-              <option value={0.5}>0.5x</option>
-              <option value={0.75}>0.75x</option>
-              <option value={1}>1x</option>
-              <option value={1.25}>1.25x</option>
-              <option value={1.5}>1.5x</option>
-            </select>
-            {media.kind === 'youtube' && !ytDirectStreamUrl && (
-              <button
-                type="button"
-                disabled={ytResolvingStream}
-                onClick={() => void triggerYtStreamFallback()}
-                className="h-7 px-2 rounded-lg border border-violet-400/20 text-[11px] text-violet-200 hover:border-violet-400 transition-colors"
-                title="Putar lewat Direct Stream MP4 jika embed bermasalah"
-              >
-                {ytResolvingStream ? '...' : 'Stream'}
-              </button>
+        {/* Right of Fixed Video: Title + Extra Monitor Solutions (Pin & Resize) + Scrub Bar */}
+        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 py-0.5">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-1 min-w-0">
+              {media.kind === 'youtube' && <Youtube className="h-3.5 w-3.5 text-rose-400 shrink-0" />}
+              <span className="text-[11.5px] font-semibold text-white truncate" title={media.title}>
+                {media.title}
+              </span>
+            </div>
+            {media.kind !== 'audio' && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFloatingPinOpen((v) => !v)}
+                  className={`h-6 px-1.5 rounded-md border text-[10px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                    floatingPinOpen
+                      ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                      : 'border-violet-400/25 bg-[#150E32] text-violet-200 hover:text-white'
+                  }`}
+                  title="Sematkan Mini Monitor melayang agar video tetap terlihat meski Anda menggulir halaman"
+                >
+                  <PictureInPicture2 className="h-3 w-3" />
+                  <span>Pin Layar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVideoExpanded((v) => !v)}
+                  className="h-6 w-6 rounded-md border border-violet-400/25 bg-[#150E32] text-violet-200 hover:text-white inline-flex items-center justify-center shrink-0"
+                  title={videoExpanded ? 'Perkecil tampilan video agar lirik lebih luas' : 'Perbesar tampilan video Preview'}
+                  aria-label="Ubah Ukuran Video"
+                >
+                  {videoExpanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                </button>
+              </div>
             )}
           </div>
-        </div>
 
-        {/* Scrub Bar */}
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono tabular-nums text-violet-200/75 w-10 shrink-0">
-            {formatDuration(currentTime)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleSeekTo(currentTime - 5)}
-            className="h-6 px-1.5 rounded-lg border border-violet-400/20 bg-[#1B1340] text-[10px] font-mono text-violet-100 hover:border-violet-400 shrink-0"
-          >
-            -5s
-          </button>
-          <div className="flex-1 min-w-0">
-            <Slider
-              value={[Math.min(currentTime, Math.max(1, duration || 100))]}
-              max={Math.max(1, duration || 100)}
-              step={0.5}
-              onValueChange={(v) => handleSeekTo(v[0] ?? 0)}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => handleSeekTo(currentTime + 5)}
-            className="h-6 px-1.5 rounded-lg border border-violet-400/20 bg-[#1B1340] text-[10px] font-mono text-violet-100 hover:border-violet-400 shrink-0"
-          >
-            +5s
-          </button>
-          <span className="text-[11px] font-mono tabular-nums text-violet-200/75 w-10 text-right shrink-0">
-            {duration > 0 ? formatDuration(duration) : '--:--'}
-          </span>
-        </div>
-
-        {/* Transport + Volume Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Scrub Bar */}
           <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void handlePlayPause()}
-              className="h-8 px-3.5 text-xs font-semibold"
-            >
-              {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {isPlaying ? 'Pause' : 'Play'}
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={handleStop} className="h-8 px-2.5 text-xs">
-              <Square className="h-3 w-3" /> Stop
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant={loop ? 'default' : 'outline'}
-              onClick={handleToggleLoop}
-              title="Ulangi (Loop)"
-              className="h-8 w-8"
-            >
-              <Repeat className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={isCurrentOnLive ? 'live' : 'default'}
-              onClick={() => void handleSendToLiveVideoSaja()}
-              className="h-8 px-3 text-xs whitespace-nowrap"
-            >
-              <Tv2 className="h-3.5 w-3.5" /> {isCurrentOnLive ? 'Live Aktif' : 'Live Video Saja'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void handleCloseMedia()}
-              className="h-8 px-2.5 text-xs border-rose-400/45 bg-rose-500/15 text-rose-100 hover:bg-rose-500/30 hover:text-white whitespace-nowrap"
-              title="Tutup media di Preview & Live — otomatis lanjut ke playlist berikutnya (atau Black Screen jika tidak ada)"
-            >
-              <X className="h-3.5 w-3.5" /> Tutup Media
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-2 min-w-[140px] flex-1 max-w-[195px]">
+            <span className="text-[10.5px] font-mono tabular-nums text-violet-200/80 w-9 shrink-0">
+              {formatDuration(currentTime)}
+            </span>
             <button
               type="button"
-              onClick={() => {
-                if (volume > 0.02) {
-                  setSavedVolume(volume);
-                  handleVolumeChange(0);
-                } else {
-                  handleVolumeChange(savedVolume > 0.1 ? savedVolume : 0.9);
-                }
-              }}
-              className="h-8 w-8 rounded-lg border border-violet-400/20 bg-[#1B1340] inline-flex items-center justify-center text-violet-200 shrink-0 hover:bg-violet-500/20"
-              aria-label="Mute / Unmute"
+              onClick={() => handleSeekTo(currentTime - 5)}
+              className="h-5.5 px-1.5 rounded border border-violet-400/20 bg-[#1B1340] text-[9.5px] font-mono text-violet-100 hover:border-violet-400 shrink-0"
             >
-              {volume <= 0.02 ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5" />}
+              -5s
             </button>
             <div className="flex-1 min-w-0">
               <Slider
-                value={[Math.round(volume * 100)]}
-                max={100}
-                step={2}
-                onValueChange={(v) => handleVolumeChange((v[0] ?? 90) / 100)}
+                value={[Math.min(currentTime, Math.max(1, duration || 100))]}
+                max={Math.max(1, duration || 100)}
+                step={0.5}
+                onValueChange={(v) => handleSeekTo(v[0] ?? 0)}
               />
             </div>
-            <span className="text-[11px] font-mono tabular-nums text-violet-200 w-8 text-right shrink-0">
-              {Math.round(volume * 100)}%
+            <button
+              type="button"
+              onClick={() => handleSeekTo(currentTime + 5)}
+              className="h-5.5 px-1.5 rounded border border-violet-400/20 bg-[#1B1340] text-[9.5px] font-mono text-violet-100 hover:border-violet-400 shrink-0"
+            >
+              +5s
+            </button>
+            <span className="text-[10.5px] font-mono tabular-nums text-violet-200/80 w-9 text-right shrink-0">
+              {duration > 0 ? formatDuration(duration) : '--:--'}
             </span>
+          </div>
+
+          {/* Clean unboxed operator guidance (zero pill clutter) */}
+          <div className="flex items-center gap-1.5 text-[10px] text-violet-200/70 truncate">
+            <span className="text-emerald-300 font-medium">Video Tetap Terkunci</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {liveOutputMode === 'lyrics_only'
+                ? 'Proyektor: Lirik Lagu'
+                : liveOutputMode === 'video_with_lyrics'
+                ? 'Proyektor: Video + Lirik'
+                : liveOutputMode === 'video_only'
+                ? 'Proyektor: Video Saja'
+                : 'Preview Lokal'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate">Panah ← → ganti bait di kotak bawah</span>
           </div>
         </div>
       </div>
 
-      {/* SMART FADE OUT / FADE IN CONSOLE STRIP */}
-      <div className="px-3 py-2.5 bg-[#0D0822]/90 space-y-1.5 shrink-0">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-semibold text-white">
-            Smart Fade Out / Fade In
-          </span>
-          <span className="text-violet-300/70">Transisi audio &amp; Live Output</span>
-        </div>
-        <div className="grid grid-cols-12 gap-1.5 items-stretch">
-          <button
-            type="button"
-            onClick={() => handleFadeOut(true)}
-            disabled={fadeMode === 'out'}
-            className="col-span-5 h-8 px-3 rounded-xl gw-pill-active disabled:opacity-45 text-white flex items-center justify-between gap-1 font-semibold text-xs transition-all"
-          >
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Layers className="h-3.5 w-3.5" />
-              {fadeMode === 'out' ? 'Fading...' : 'Fade Out'}
-            </span>
-            <span className="font-mono text-[11px] opacity-90 tabular-nums">{fadeDurationSec}s</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleFadeIn()}
-            disabled={fadeMode === 'in'}
-            className="col-span-3 h-8 px-2.5 rounded-xl border border-violet-400/35 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-45 text-violet-100 flex items-center justify-between gap-1 font-semibold text-xs transition-colors"
-          >
-            <span>{fadeMode === 'in' ? '...' : 'Fade In'}</span>
-            <span className="font-mono text-[11px] opacity-85 tabular-nums">3s</span>
-          </button>
-
-          <select
-            value={fadeDurationSec}
-            onChange={(e) => setFadeDurationSec(Number(e.target.value))}
-            className="col-span-2 h-8 rounded-xl border border-violet-400/25 bg-[#1B1340] px-1.5 text-[11px] font-mono tabular-nums text-white"
-            aria-label="Fade Out Time"
-            title="Durasi Fade Out"
-          >
-            <option value={2}>2s</option>
-            <option value={3}>3s</option>
-            <option value={5}>5s</option>
-            <option value={8}>8s</option>
-            <option value={10}>10s</option>
-          </select>
-
-          <select
-            value={autoFadeEndSec}
-            onChange={(e) => setAutoFadeEndSec(Number(e.target.value))}
-            className="col-span-2 h-8 rounded-xl border border-violet-400/25 bg-[#1B1340] px-1.5 text-[11px] font-mono tabular-nums text-white"
-            aria-label="Auto-Fade End"
-            title="Auto-Fade menjelang akhir"
-          >
-            <option value={0}>Off</option>
-            <option value={5}>-5s</option>
-            <option value={10}>-10s</option>
-            <option value={15}>-15s</option>
-          </select>
-        </div>
+      {/* BOX 2: DEDICATED SCROLLABLE LYRICS WORKSPACE (ALL LYRICS & CUES HERE, VIDEO NEVER SCROLLS) */}
+      <div
+        ref={lyricsScrollContainerRef}
+        data-lyrics-companion-box="true"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#0F0924]/95"
+      >
+        <MediaLyricsCompanionDeck
+          mediaTitle={media.title}
+          mediaKind={media.kind}
+          syncMediaKey={syncMediaKey}
+          songs={songs}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          getAuthoritativeTime={getAuthoritativeTime}
+          getDuration={getDurationSnapshot}
+          getCaptureVideoElement={getCaptureVideoElement}
+          liveOutputMode={liveOutputMode}
+          attachedSong={attachedSong}
+          attachedSlideIndex={attachedSlideIndex}
+          selectedLyricThemeId={selectedLyricThemeId}
+          scrollContainerRef={lyricsScrollContainerRef}
+          onAttachedSongChange={setAttachedSongId}
+          onAttachedSlideIndexChange={setAttachedSlideIndex}
+          onSelectedLyricThemeChange={setSelectedLyricThemeId}
+          onPushLyricsToLive={pushLyricsToLive}
+          onBuildSongLiveBundle={buildSongLiveBundle}
+        />
       </div>
+
+      {/* EXTRA SOLUTION: FLOATING CORNER MINI MONITOR (Zero-decode mirror stays visible when scrolling) */}
+      {floatingPinOpen &&
+        media.kind !== 'audio' &&
+        createPortal(
+          <div className="fixed bottom-16 right-4 z-50 w-60 rounded-xl border border-violet-400/55 bg-[#0B071C]/95 shadow-[0_14px_40px_rgba(0,0,0,0.75)] overflow-hidden">
+            <div className="px-2 py-1 bg-[#140E2E] border-b border-violet-400/20 flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-semibold text-white truncate">
+                Monitor: {media.title}
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                {getCaptureVideoElement() && typeof document.exitPictureInPicture === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleNativePip()}
+                    className="px-1.5 py-0.5 rounded bg-violet-600/60 hover:bg-violet-500 text-[9px] text-white"
+                    title="Buka jendela Picture-in-Picture OS"
+                  >
+                    PiP
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFloatingPinOpen(false)}
+                  className="h-4.5 w-4.5 rounded inline-flex items-center justify-center text-violet-200 hover:bg-rose-500/30 hover:text-white"
+                  title="Tutup Mini Monitor"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+            <div className="relative aspect-video bg-black">
+              <canvas
+                ref={floatingCanvasRef}
+                width={320}
+                height={180}
+                className="w-full h-full object-contain"
+              />
+              <div className="px-2 py-1 bg-black/75 flex items-center justify-between text-[9.5px] font-mono tabular-nums text-violet-100">
+                <span>{formatDuration(currentTime)} / {duration > 0 ? formatDuration(duration) : '--:--'}</span>
+                <button
+                  type="button"
+                  onClick={() => void handlePlayPause()}
+                  className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[9px]"
+                >
+                  {isPlaying ? 'Pause' : 'Play'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
+

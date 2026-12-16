@@ -4204,5 +4204,278 @@ Berikan ringkasan pastoral singkat (1-2 kalimat) dan daftar 3-5 referensi ayat A
     }
   });
 
+  // ==================== GOOGLE GEMINI INTERACTIONS API: LIVE MEDIA & LYRICS SYNC ====================
+  router.post('/media-lyrics-sync', async (req, res) => {
+    const {
+      mode = 'sync_frame',
+      mediaTitle = '',
+      currentTimeSec = 0,
+      durationSec = 0,
+      frameBase64 = '',
+      frameMimeType = 'image/jpeg',
+      slides = [],
+      candidateSongs = [],
+    } = req.body ?? {};
+
+    const cleanTitle = String(mediaTitle || '').trim();
+    if (!cleanTitle) {
+      res.status(400).json({ error: 'Judul media wajib diisi.' });
+      return;
+    }
+
+    const candidates = Array.isArray(candidateSongs)
+      ? candidateSongs.slice(0, 24).map((c: { id?: string; title?: string; snippet?: string }) => ({
+          id: String(c?.id || ''),
+          title: String(c?.title || ''),
+          snippet: String(c?.snippet || '').slice(0, 140),
+        }))
+      : [];
+
+    const normalizedSlides = Array.isArray(slides)
+      ? slides.slice(0, 60).map((s: { index?: number; label?: string; text?: string }, i: number) => ({
+          index: Number.isFinite(Number(s?.index)) ? Number(s.index) : i,
+          label: String(s?.label || `Slide ${i + 1}`),
+          text: String(s?.text || '').replace(/\s+/g, ' ').trim(),
+        }))
+      : [];
+
+    if (mode === 'match_song' && candidates.length === 0) {
+      res.status(400).json({ error: 'Daftar kandidat lagu dari Songs kosong.' });
+      return;
+    }
+
+    if (mode !== 'match_song' && normalizedSlides.length === 0) {
+      res.status(400).json({ error: 'Slide lirik lagu wajib disertakan terlebih dahulu.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'Google Gemini API belum dikonfigurasi. Aktifkan GEMINI_API_KEY di pengaturan server atau gemini-personal.key pada PC Anda.',
+      });
+      return;
+    }
+
+    const activeModel = getActiveGeminiModel(db);
+    const thinkingLevel = activeModel.toLowerCase() === 'gemini-3.5-flash-lite' ? 'minimal' : 'low';
+
+    let imageBlock: { type: 'image'; mime_type: string; data: string } | null = null;
+    const rawFrame = String(frameBase64 || '').trim();
+    if (rawFrame) {
+      const m = rawFrame.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      const mime = ((m?.[1] || String(frameMimeType || 'image/jpeg')).trim().toLowerCase()).replace('image/jpg', 'image/jpeg');
+      const b64 = (m?.[2] || rawFrame).replace(/\s+/g, '');
+      if (['image/jpeg', 'image/png', 'image/webp'].includes(mime) && b64.length > 0 && b64.length <= 4 * 1024 * 1024) {
+        imageBlock = { type: 'image', mime_type: mime, data: b64 };
+      }
+    }
+
+    try {
+      if (mode === 'match_song') {
+        const promptText =
+          `Judul media/video ibadah: "${cleanTitle}"\n` +
+          (imageBlock ? 'Gambar terlampir adalah cuplikan layar video saat ini.\n' : '') +
+          `Daftar lagu tersedia di database Songs:\n` +
+          candidates.map((c, idx) => `${idx + 1}. [id=${c.id}] "${c.title}" — ${c.snippet}`).join('\n') +
+          `\n\nPilih SATU lagu dari daftar di atas yang paling cocok dengan media/video ini (abaikan nomor urut file, kata karaoke, nada pria/wanita, resolusi 720p/1080p). Jika tidak ada yang cocok, kosongkan matchedSongId.`;
+
+        const interaction = await withTimeout(
+          ai.interactions.create({
+            model: activeModel,
+            input: imageBlock ? [imageBlock, { type: 'text', text: promptText }] : promptText,
+            system_instruction:
+              'Anda adalah asisten operator proyektor gereja GENDEV WORSHIPME. Jawab HANYA dalam format JSON valid sesuai schema.',
+            generation_config: { thinking_level: thinkingLevel },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  matchedSongId: { type: 'string' },
+                  matchedTitle: { type: 'string' },
+                  confidence: { type: 'number' },
+                  reason: { type: 'string' },
+                },
+                required: ['matchedSongId', 'matchedTitle', 'confidence', 'reason'],
+              },
+            },
+          }),
+          12000,
+          'Google Gemini match-song timeout'
+        );
+
+        const parsed = safeJsonParse<{
+          matchedSongId?: string;
+          matchedTitle?: string;
+          confidence?: number;
+          reason?: string;
+        }>(interaction.output_text, {});
+
+        res.json({
+          mode: 'match_song',
+          activeModel,
+          matchedSongId: String(parsed.matchedSongId || '').trim() || null,
+          matchedTitle: String(parsed.matchedTitle || '').trim() || '',
+          confidence: Number.isFinite(Number(parsed.confidence)) ? Number(parsed.confidence) : 0.7,
+          reason: String(parsed.reason || '').trim() || 'Dicocokkan oleh Google Gemini.',
+        });
+        return;
+      }
+
+      const slideListText = normalizedSlides
+        .map((s) => `Slide #${s.index} (${s.label}): ${s.text}`)
+        .join('\n');
+
+      if (mode === 'build_timeline') {
+        const safeDur = Math.max(30, Number(durationSec) || 210);
+        const promptText =
+          `Judul lagu/video: "${cleanTitle}"\n` +
+          `Total durasi video: ${Math.round(safeDur)} detik.\n` +
+          `Daftar slide lirik:\n${slideListText}\n\n` +
+          `Susun perkiraan timestamp mulai (startSec, dalam detik antara 0 sampai ${Math.round(safeDur - 4)}) yang natural untuk video pujian/karaoke gereja ini. Perhitungkan intro musik awal sekitar 8-18 detik sebelum Slide #0 masuk, jeda antar bait/reff, dan pastikan startSec terurut naik.`;
+
+        const interaction = await withTimeout(
+          ai.interactions.create({
+            model: activeModel,
+            input: promptText,
+            system_instruction:
+              'Anda adalah pengarah lirik ibadah gereja profesional. Kembalikan JSON valid berisi daftar cue timestamp untuk setiap slide secara urut.',
+            generation_config: { thinking_level: thinkingLevel },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  cues: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        slideIndex: { type: 'integer' },
+                        startSec: { type: 'number' },
+                        note: { type: 'string' },
+                      },
+                      required: ['slideIndex', 'startSec', 'note'],
+                    },
+                  },
+                  summary: { type: 'string' },
+                },
+                required: ['cues', 'summary'],
+              },
+            },
+          }),
+          14000,
+          'Google Gemini timeline timeout'
+        );
+
+        const parsed = safeJsonParse<{
+          cues?: Array<{ slideIndex?: number; startSec?: number; note?: string }>;
+          summary?: string;
+        }>(interaction.output_text, {});
+
+        const maxIdx = normalizedSlides.length - 1;
+        const rawCues = Array.isArray(parsed.cues) ? parsed.cues : [];
+        let lastSec = 0;
+        const cleanCues = rawCues
+          .map((c) => {
+            const idx = Math.min(maxIdx, Math.max(0, Math.round(Number(c?.slideIndex) || 0)));
+            const sec = Math.min(safeDur - 1, Math.max(lastSec, Number(c?.startSec) || 0));
+            lastSec = sec;
+            return {
+              slideIndex: idx,
+              startSec: Number(sec.toFixed(1)),
+              note: String(c?.note || '').trim(),
+            };
+          })
+          .filter((c, i, arr) => i === 0 || c.slideIndex !== arr[i - 1].slideIndex || c.startSec > arr[i - 1].startSec);
+
+        res.json({
+          mode: 'build_timeline',
+          activeModel,
+          cues: cleanCues,
+          summary:
+            String(parsed.summary || '').trim() ||
+            `Google Gemini menyusun ${cleanCues.length} penanda waktu lirik.`,
+        });
+        return;
+      }
+
+      const safeTime = Math.max(0, Number(currentTimeSec) || 0);
+      const safeDur = Math.max(0, Number(durationSec) || 0);
+      const promptText =
+        `Media sedang diputar: "${cleanTitle}"\n` +
+        `Posisi waktu saat ini: ${safeTime.toFixed(1)} detik` +
+        (safeDur > 0 ? ` dari total ${safeDur.toFixed(1)} detik.\n` : '.\n') +
+        (imageBlock
+          ? 'Lihat gambar frame video terlampir. Baca teks judul/lirik/karaoke yang tampil di layar video (jika ada) dan cocokkan dengan daftar slide lagu di bawah.\n'
+          : 'Tidak ada gambar frame; gunakan posisi waktu dan alur lagu untuk memperkirakan slide yang sedang dinyanyikan.\n') +
+        `\nDaftar Slide Lirik:\n${slideListText}\n\n` +
+        `Instruksi:\n` +
+        `- Jika gambar menampilkan teks lirik karaoke yang sedang dinyanyikan, pilih matchedSlideIndex (0..${normalizedSlides.length - 1}) yang paling sesuai dengan lirik di video.\n` +
+        `- Jika masih layar judul awal / intro musik tanpa lirik bait, isi matchedSlideIndex = 0 dan phase = "intro" agar operator siap di bait pertama.\n` +
+        `- Tulis detectedScreenText (teks yang terbaca pada layar video) dan reason singkat berbahasa Indonesia.`;
+
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: activeModel,
+          input: imageBlock ? [imageBlock, { type: 'text', text: promptText }] : promptText,
+          system_instruction:
+            'Anda adalah asisten sinkronisasi lirik live GENDEV WORSHIPME. Kembalikan JSON valid sesuai schema untuk mencocokkan frame video dan waktu putar ke slide lirik.',
+          generation_config: { thinking_level: thinkingLevel },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                matchedSlideIndex: { type: 'integer' },
+                phase: { type: 'string' },
+                detectedScreenText: { type: 'string' },
+                confidence: { type: 'number' },
+                reason: { type: 'string' },
+              },
+              required: ['matchedSlideIndex', 'phase', 'detectedScreenText', 'confidence', 'reason'],
+            },
+          },
+        }),
+        12000,
+        'Google Gemini sync-frame timeout'
+      );
+
+      const parsed = safeJsonParse<{
+        matchedSlideIndex?: number;
+        phase?: string;
+        detectedScreenText?: string;
+        confidence?: number;
+        reason?: string;
+      }>(interaction.output_text, {});
+
+      const clampedIndex = Math.min(
+        normalizedSlides.length - 1,
+        Math.max(0, Math.round(Number(parsed.matchedSlideIndex) || 0))
+      );
+
+      res.json({
+        mode: 'sync_frame',
+        activeModel,
+        matchedSlideIndex: clampedIndex,
+        phase: String(parsed.phase || 'lyric').trim(),
+        detectedScreenText: String(parsed.detectedScreenText || '').trim(),
+        confidence: Number.isFinite(Number(parsed.confidence)) ? Number(parsed.confidence) : 0.78,
+        reason: String(parsed.reason || '').trim() || `Slide #${clampedIndex + 1} disinkronkan oleh Google Gemini.`,
+      });
+    } catch (err) {
+      const { status, message, requiresPaidKey } = formatAiError(err);
+      res.status(status).json({ error: message, requiresPaidKey });
+    }
+  });
+
   return router;
 }
