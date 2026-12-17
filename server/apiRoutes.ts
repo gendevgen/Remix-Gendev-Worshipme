@@ -1562,6 +1562,11 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   });
 
   router.post('/remote/pair', (req, res) => {
+    const netCfg = loadServerSettings().network;
+    if (netCfg.remoteServerEnabled === false) {
+      res.status(403).json({ error: 'Remote Control Server sedang dinonaktifkan di Pengaturan Jaringan.' });
+      return;
+    }
     const { pairingCode, deviceName = 'Perangkat Remote' } = req.body ?? {};
     if (String(pairingCode || '').trim() !== hub.getPairingCode()) {
       res.status(401).json({ error: 'Kode pairing salah. Periksa kode 6 digit di layar operator.' });
@@ -1600,6 +1605,11 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   });
 
   router.post('/remote/command', (req, res) => {
+    const netCfg = loadServerSettings().network;
+    if (netCfg.remoteServerEnabled === false) {
+      res.status(403).json({ error: 'Remote Control Server sedang dinonaktifkan di Pengaturan Jaringan.' });
+      return;
+    }
     if (!hub.verifyRemoteToken(req.headers.authorization)) {
       res.status(401).json({ error: 'Perangkat belum terotorisasi atau token tidak valid.' });
       return;

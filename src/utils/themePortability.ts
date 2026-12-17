@@ -246,7 +246,6 @@ function sanitizeTypographyForImport(raw: unknown): TypographyConfig {
   const overlayOpacityRaw = Number(src.backgroundOverlayOpacity);
   const textBgOpacityRaw = Number(src.textBackgroundOpacity);
   const textOpacityRaw = Number(src.textOpacity);
-  const glowIntensityRaw = Number(src.textGlowIntensity);
   const speedRaw = Number(src.textAnimationSpeedMs);
   const delayRaw = Number(src.textAnimationDelayMs);
   const staggerRaw = Number(src.textAnimationStaggerMs);
@@ -298,9 +297,9 @@ function sanitizeTypographyForImport(raw: unknown): TypographyConfig {
     verticalAlign: src.verticalAlign === 'top' || src.verticalAlign === 'bottom' ? src.verticalAlign : 'middle',
     textShadow: src.textShadow === undefined ? true : Boolean(src.textShadow),
     textOutline: Boolean(src.textOutline),
-    textGlow: Boolean(src.textGlow),
+    textGlow: false,
     textGlowColor: sanitizeHexColor(src.textGlowColor, '#A78BFA'),
-    textGlowIntensity: Number.isFinite(glowIntensityRaw) ? Math.min(1, Math.max(0.05, glowIntensityRaw)) : 0.4,
+    textGlowIntensity: 0,
     textOpacity: Number.isFinite(textOpacityRaw) ? Math.min(1, Math.max(0.1, textOpacityRaw)) : 1,
     textTransform,
     textBackgroundOpacity: Number.isFinite(textBgOpacityRaw) ? Math.min(0.9, Math.max(0, textBgOpacityRaw)) : 0,

@@ -152,8 +152,8 @@
   100% { opacity: 1; transform: none; }
 }
 @keyframes ewGlowExpand {
-  0% { opacity: 0; transform: scale(0.9); filter: brightness(1.35); }
-  100% { opacity: 1; transform: none; filter: none; }
+  0% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: none; }
 }
 @keyframes ewTypewriterWipe {
   0% { opacity: 0.12; clip-path: inset(0 100% 0 0); transform: translate3d(-12px, 0, 0); }
@@ -278,9 +278,9 @@
   100% { opacity: 1; transform: none; filter: none; }
 }
 @keyframes ewHighlightSweep2 {
-  0% { opacity: 0.08; clip-path: inset(0 100% 0 0); filter: brightness(1.55); transform: translate3d(-14px, 0, 0); }
-  65% { opacity: 1; clip-path: inset(0 0% 0 0); filter: brightness(1.22); }
-  100% { opacity: 1; clip-path: inset(0 0% 0 0); filter: none; transform: none; }
+  0% { opacity: 0.08; clip-path: inset(0 100% 0 0); transform: translate3d(-14px, 0, 0); }
+  65% { opacity: 1; clip-path: inset(0 0% 0 0); }
+  100% { opacity: 1; clip-path: inset(0 0% 0 0); transform: none; }
 }
 @keyframes ewSmoothWipe2 {
   0% { opacity: 0.1; clip-path: inset(0 100% 0 0); }

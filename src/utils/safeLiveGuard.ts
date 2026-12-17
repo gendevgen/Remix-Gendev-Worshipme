@@ -7,6 +7,7 @@ import type {
   TypographyConfig,
 } from '@/src/types';
 import { generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
+import { isIndependentScheduleType } from '@/src/utils/scheduleSlides';
 
 function clampSafeFontSize(value: unknown, fallback = 84): number {
   const num = Number(value);
@@ -239,25 +240,35 @@ export function buildPushPreviewStylePatch(
   liveState: LiveState,
   settings: AppSettings
 ): Partial<LiveState> {
-  const nextTypography: TypographyConfig = normalizeTypographyForSafePush({
-    ...settings.typography,
-    ...previewState.typography,
-  });
+  const currentLiveItem = liveState.item;
+  const previewItem = previewState.item;
+  const isSameItem = Boolean(currentLiveItem && previewItem && previewItem.id === currentLiveItem.id);
+  const liveIsSchedule = Boolean(currentLiveItem && isIndependentScheduleType(currentLiveItem.type));
+  const previewIsSchedule = Boolean(previewItem && isIndependentScheduleType(previewItem.type));
+
+  const baseTypographyForLive: TypographyConfig = liveIsSchedule
+    ? isSameItem
+      ? previewState.typography
+      : liveState.typography
+    : previewIsSchedule && !isSameItem
+    ? settings.typography
+    : {
+        ...settings.typography,
+        ...previewState.typography,
+      };
+
+  const nextTypography: TypographyConfig = normalizeTypographyForSafePush(baseTypographyForLive);
 
   const nextBibleTypography: BibleTypographyConfig | undefined = settings.bibleTypography
     ? { ...settings.bibleTypography }
     : undefined;
 
-  const currentLiveItem = liveState.item;
   if (!currentLiveItem) {
     return {
       typography: nextTypography,
       ...(nextBibleTypography ? { bibleTypography: nextBibleTypography } : {}),
     };
   }
-
-  const previewItem = previewState.item;
-  const isSameItem = Boolean(previewItem && previewItem.id === currentLiveItem.id);
 
   // Pull theme/backdrop styling from Preview if available and compatible with current Live item
   const shouldCopyBackdrop = Boolean(
@@ -331,7 +342,7 @@ export function buildPushPreviewStylePatch(
     customMotionPalette: mergedBgType === 'motion' ? mergedCustomPalette : undefined,
     backgroundColor: mergedBgType === 'color' ? mergedBgColor : undefined,
     customTypography:
-      previewItem?.customTypography || currentLiveItem.customTypography
+      (shouldCopyBackdrop && previewItem?.customTypography) || currentLiveItem.customTypography
         ? { ...nextTypography }
         : undefined,
     rawLyrics:

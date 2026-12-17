@@ -291,8 +291,8 @@ describe('Motion & Typography Engine 2.0', () => {
     expect(restored.typography.maxFontSize).toBe(240);
     expect(restored.typography.autoFitMode).toBe('fixed');
     expect(restored.typography.progressiveStyle).toBe('mask');
-    expect(restored.typography.textGlow).toBe(true);
-    expect(restored.typography.textGlowColor).toBe('#38BDF8');
+    expect(restored.typography.textGlow).toBe(false);
+    expect(restored.typography.textGlowIntensity).toBe(0);
     expect(restored.typography.textTransform).toBe('capitalize');
     expect(restored.typography.lineSpacingPx).toBe(24);
     expect(restored.typography.offsetX).toBe(-5);

@@ -28,7 +28,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, Slider } from '@/src/
 import { Input, Textarea } from '@/src/components/ui/input';
 import { api } from '@/src/services/api';
 import { isTauriDesktop } from '@/src/services/platform';
-import { generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
 import { savePersistentMediaFromFile } from '@/src/utils/persistentMediaDb';
 import {
   MOTION_BACKDROP_PRESETS,
@@ -46,12 +45,13 @@ import {
   DEFAULT_ROSTER_TITLE,
   formatRosterToText,
   getDefaultBackgroundForScheduleKind,
+  loadDefaultScheduleTypography,
   parseRosterContent,
+  saveDefaultScheduleTypography,
   type CustomScheduleKind,
   type RosterRow,
 } from '@/src/utils/scheduleSlides';
 import type {
-  LyricsDisplayMode,
   MediaItem,
   MotionBackdropPreset,
   PlaylistItem,
@@ -111,10 +111,9 @@ interface ScheduleItemEditorModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingItem: PlaylistItem | null;
-  typography: TypographyConfig;
+  typography?: TypographyConfig;
   mediaItems?: MediaItem[];
   onMediaUploaded?: () => Promise<void> | void;
-  onUpdateTypography?: (patch: Partial<TypographyConfig>) => void;
   onSave: (item: PlaylistItem, options: { sendLive: boolean; isEdit: boolean }) => Promise<void> | void;
 }
 
@@ -122,13 +121,10 @@ export function ScheduleItemEditorModal({
   open,
   onOpenChange,
   editingItem,
-  typography,
   mediaItems = [],
   onMediaUploaded,
-  onUpdateTypography,
   onSave,
 }: ScheduleItemEditorModalProps) {
-  const isEditingSongOrBible = editingItem?.type === 'song' || editingItem?.type === 'bible';
 
   const [kind, setKind] = useState<CustomScheduleKind>('roster');
   const [title, setTitle] = useState(DEFAULT_ROSTER_TITLE);
@@ -150,7 +146,10 @@ export function ScheduleItemEditorModal({
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [hasItemOverride, setHasItemOverride] = useState(false);
-  const [draftTypography, setDraftTypography] = useState<TypographyConfig>(typography);
+  const [scheduleSavedMsg, setScheduleSavedMsg] = useState<string | null>(null);
+  const [draftTypography, setDraftTypography] = useState<TypographyConfig>(() =>
+    loadDefaultScheduleTypography()
+  );
 
   const availableVideos = useMemo(
     () => mediaItems.filter((m) => m.mediaType === 'video'),
@@ -165,7 +164,10 @@ export function ScheduleItemEditorModal({
     if (!open) return;
     setPreviewIdx(0);
     setUploadStatusMsg(null);
+    setScheduleSavedMsg(null);
     setColorTarget('body');
+
+    const baseScheduleTyp = loadDefaultScheduleTypography();
 
     if (editingItem) {
       const existingRaw =
@@ -210,8 +212,8 @@ export function ScheduleItemEditorModal({
       setHasItemOverride(hasExplicitOverride);
       setDraftTypography(
         hasExplicitOverride
-          ? { ...typography, ...editingItem.customTypography }
-          : { ...typography }
+          ? { ...baseScheduleTyp, ...editingItem.customTypography, textGlow: false, textGlowIntensity: 0 }
+          : baseScheduleTyp
       );
 
       if (resolvedKind === 'roster') {
@@ -234,8 +236,8 @@ export function ScheduleItemEditorModal({
     setBackgroundUrl(getDefaultBackgroundForScheduleKind('roster'));
     setOperatorNotes('');
     setHasItemOverride(false);
-    setDraftTypography({ ...typography });
-  }, [open, editingItem, typography]);
+    setDraftTypography(baseScheduleTyp);
+  }, [open, editingItem]);
 
   const applyPresetKind = (nextKind: CustomScheduleKind) => {
     setKind(nextKind);
@@ -392,37 +394,6 @@ export function ScheduleItemEditorModal({
       backgroundColor: backgroundType === 'color' ? backgroundColor : undefined,
     });
 
-    if (editingItem?.type === 'bible') {
-      const blocks = effectiveRaw
-        .replace(/\r\n/g, '\n')
-        .split(/\n{2,}/)
-        .map((b) => b.trim())
-        .filter(Boolean);
-      const baseSlides = editingItem.slides || [];
-      return blocks.map((block, idx) => {
-        const existingSlide = baseSlides[idx] || baseSlides[0];
-        return attachBackground({
-          id: existingSlide?.id || `${itemId}-v-${idx}`,
-          label: existingSlide?.label || safeTitle,
-          sectionType: 'scripture',
-          reference: existingSlide?.reference || safeTitle,
-          bibleVersion: existingSlide?.bibleVersion,
-          slideTitle: safeTitle,
-          slideSubtitle: slideSubtitle.trim() || undefined,
-          text: block,
-          lines: block.split('\n').map((l) => l.trim()).filter(Boolean),
-        });
-      });
-    }
-
-    if (editingItem?.type === 'song') {
-      return generateSlidesFromLyrics(
-        effectiveRaw,
-        draftTypography.displayMode,
-        draftTypography.longTextPolicy
-      ).map(attachBackground);
-    }
-
     return buildCustomScheduleSlides(kind, safeTitle, effectiveRaw, itemId, {
       subtitle: slideSubtitle.trim(),
     }).map(attachBackground);
@@ -431,13 +402,12 @@ export function ScheduleItemEditorModal({
   const generatedSlides = useMemo(() => {
     const safeTitle = title.trim() || (kind === 'roster' ? DEFAULT_ROSTER_TITLE : 'Item Schedule');
     const effectiveRaw =
-      !isEditingSongOrBible && kind === 'roster' && rosterInputMode === 'form'
+      kind === 'roster' && rosterInputMode === 'form'
         ? formatRosterToText(safeTitle, rosterRows)
         : rawContent;
     return buildPreviewAndSaveSlides(editingItem?.id || 'preview', safeTitle, effectiveRaw);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    isEditingSongOrBible,
     editingItem,
     kind,
     rosterInputMode,
@@ -445,8 +415,6 @@ export function ScheduleItemEditorModal({
     slideSubtitle,
     rosterRows,
     rawContent,
-    draftTypography.displayMode,
-    draftTypography.longTextPolicy,
     backgroundType,
     backgroundUrl,
     motionPreset,
@@ -459,7 +427,7 @@ export function ScheduleItemEditorModal({
   const handleSubmit = async (sendLive: boolean) => {
     const safeTitle = title.trim() || (kind === 'roster' ? DEFAULT_ROSTER_TITLE : 'Item Schedule');
     const effectiveRaw =
-      !isEditingSongOrBible && kind === 'roster' && rosterInputMode === 'form'
+      kind === 'roster' && rosterInputMode === 'form'
         ? formatRosterToText(safeTitle, rosterRows)
         : rawContent;
 
@@ -483,11 +451,18 @@ export function ScheduleItemEditorModal({
         ? editingItem.subtitle
         : defaultBadge);
 
+    const cleanDraftTyp: TypographyConfig = {
+      ...draftTypography,
+      textGlow: false,
+      textGlowIntensity: 0,
+    };
+
     const payload: PlaylistItem = {
       id: itemId,
-      type: isEditingSongOrBible && editingItem ? editingItem.type : kind,
+      type: kind,
       sourceId: editingItem?.sourceId,
-      themeId: editingItem?.themeId,
+      themeId: editingItem?.playlistThemeOverride ? editingItem.themeId : undefined,
+      playlistThemeOverride: editingItem?.playlistThemeOverride,
       title: safeTitle,
       subtitle: resolvedSubtitle,
       rawLyrics: effectiveRaw,
@@ -496,7 +471,7 @@ export function ScheduleItemEditorModal({
       backgroundUrl: backgroundType === 'image' || backgroundType === 'video' ? backgroundUrl : undefined,
       motionPreset: backgroundType === 'motion' ? motionPreset : undefined,
       backgroundColor: backgroundType === 'color' ? backgroundColor : undefined,
-      customTypography: hasItemOverride ? draftTypography : undefined,
+      customTypography: cleanDraftTyp,
       operatorNotes: operatorNotes.trim() || undefined,
     };
 
@@ -553,7 +528,6 @@ export function ScheduleItemEditorModal({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* LEFT: FORM / TEXT EDITOR */}
             <div className={`${isExpanded ? 'lg:col-span-6' : 'lg:col-span-7'} space-y-2.5`}>
-            {!isEditingSongOrBible && (
               <div className="flex flex-wrap gap-1.5">
                 {KIND_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
@@ -575,7 +549,6 @@ export function ScheduleItemEditorModal({
                   );
                 })}
               </div>
-            )}
 
             {/* JUDUL & SUB JUDUL RAPI */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
@@ -614,7 +587,7 @@ export function ScheduleItemEditorModal({
                 <Input
                   value={title}
                   onChange={(e) => {
-                    if (!isEditingSongOrBible && kind === 'roster' && rosterInputMode === 'form') {
+                    if (kind === 'roster' && rosterInputMode === 'form') {
                       updateRosterFromRows(e.target.value, rosterRows);
                     } else {
                       setTitle(e.target.value);
@@ -636,7 +609,7 @@ export function ScheduleItemEditorModal({
               </div>
             </div>
 
-            {!isEditingSongOrBible && kind === 'roster' ? (
+            {kind === 'roster' ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="inline-flex rounded-xl border border-violet-400/20 p-0.5 bg-[#0C0820]/90">
@@ -763,7 +736,7 @@ export function ScheduleItemEditorModal({
               </div>
             ) : (
               <div className="space-y-1.5">
-                {!isEditingSongOrBible && kind === 'prayer' && (
+                {kind === 'prayer' && (
                   <div className="flex flex-wrap gap-1.5">
                     {[
                       {
@@ -818,64 +791,43 @@ export function ScheduleItemEditorModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-200">
                   <Palette className="h-3.5 w-3.5 text-violet-400" />
-                  Gaya Teks &amp; Ukuran ({hasItemOverride ? 'Khusus Item Ini' : 'Mengikuti Default'})
+                  {`Gaya Teks & Ukuran Schedule (${hasItemOverride ? 'Gaya Item Ini' : 'Default Schedule'})`}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {scheduleSavedMsg && (
+                    <span className="text-[10px] text-emerald-300 font-medium">
+                      {scheduleSavedMsg}
+                    </span>
+                  )}
                   {hasItemOverride && (
                     <button
                       type="button"
                       onClick={() => {
                         setHasItemOverride(false);
-                        setDraftTypography({ ...typography });
+                        setScheduleSavedMsg(null);
+                        setDraftTypography(loadDefaultScheduleTypography());
                       }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-violet-400/30 bg-[#181136] text-[10px] text-violet-200 hover:text-white"
-                      title="Kembalikan gaya item ini agar mengikuti Tema Default"
+                      title="Kembalikan ke setelan Default Schedule (terpisah dari lagu)"
                     >
-                      <RotateCcw className="h-2.5 w-2.5" /> Ikuti Default
+                      <RotateCcw className="h-2.5 w-2.5" /> Reset Gaya
                     </button>
                   )}
-                  {onUpdateTypography && (
-                    <button
-                      type="button"
-                      onClick={() => onUpdateTypography(draftTypography)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-emerald-400/35 bg-emerald-600/20 text-[10px] text-emerald-200 hover:bg-emerald-600/35"
-                      title="Simpan gaya teks ini ke Default semua lagu"
-                    >
-                      Jadikan Default
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const saved = saveDefaultScheduleTypography(draftTypography);
+                      setDraftTypography(saved);
+                      setHasItemOverride(false);
+                      setScheduleSavedMsg('Tersimpan ke Default Schedule');
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-emerald-400/35 bg-emerald-600/20 text-[10px] text-emerald-200 hover:bg-emerald-600/35"
+                    title="Simpan gaya ini sebagai Default khusus item Schedule (tidak mengubah Tema Default Lagu)"
+                  >
+                    Simpan Default Schedule
+                  </button>
                 </div>
               </div>
-
-              {editingItem?.type === 'song' && (
-                <div className="inline-flex flex-wrap items-center rounded-lg border border-violet-400/25 bg-[#181136] overflow-hidden text-[11px] w-full">
-                  {(
-                    [
-                      ['single_line', '1 Baris'],
-                      ['double_line', '2 Baris'],
-                      ['two_words_progressive', '2 Kata Progresif'],
-                      ['progressive', 'Progresif'],
-                      ['paragraph', 'Paragraf'],
-                    ] as Array<[LyricsDisplayMode, string]>
-                  ).map(([modeId, label]) => {
-                    const active = draftTypography.displayMode === modeId;
-                    return (
-                      <button
-                        key={modeId}
-                        type="button"
-                        onClick={() => patchDraftTyp({ displayMode: modeId })}
-                        className={`flex-1 min-w-fit h-7 px-2 whitespace-nowrap transition-colors ${
-                          active
-                            ? 'bg-violet-600 text-white font-semibold'
-                            : 'text-violet-200/75 hover:text-white'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
 
               {/* Font, Effect, Bold, Alignment, Shadows */}
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1447,7 +1399,7 @@ export function ScheduleItemEditorModal({
               )}
 
               <p className="text-[11px] text-violet-200/70 leading-relaxed">
-                Judul, sub judul, ukuran, dan latar video/gambar hanya diterapkan ke item ini kecuali Anda klik &quot;Jadikan Default&quot;.
+                Editor Schedule terpisah penuh dari Tema Default Lagu — perubahan judul, sub judul, ukuran, warna, atau latar tidak memengaruhi lagu.
               </p>
             </div>
           </div>

@@ -426,6 +426,15 @@ export interface PlaylistItem {
   customTypography?: Partial<TypographyConfig>;
   operatorNotes?: string;
   cues?: SongCueMarkers | null;
+  companionSongId?: string | null;
+  companionSongTitle?: string;
+  companionRawLyrics?: string;
+  companionSlides?: SlideContent[];
+  companionThemeId?: string;
+  mediaLoop?: boolean;
+  mediaVolume?: number;
+  mediaRate?: number;
+  mediaFit?: 'contain' | 'cover';
 }
 
 export interface SongCueMarkers {
@@ -626,6 +635,17 @@ export type MediaCategory =
   | 'Presentations'
   | 'Imported Media'
   | 'Generated AI Media';
+
+export const MEDIA_CATEGORIES: MediaCategory[] = [
+  'Images',
+  'Videos',
+  'Audio',
+  'Worship Backgrounds',
+  'Announcements',
+  'Presentations',
+  'Imported Media',
+  'Generated AI Media',
+];
 
 export interface MediaItem {
   id: string;

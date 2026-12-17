@@ -28,7 +28,7 @@ export const DEFAULT_TYPOGRAPHY: TypographyConfig = {
   outlineColor: '#000000',
   textGlow: false,
   textGlowColor: '#A78BFA',
-  textGlowIntensity: 0.4,
+  textGlowIntensity: 0,
   textOpacity: 1,
   textTransform: 'uppercase',
   textBackgroundOpacity: 0,

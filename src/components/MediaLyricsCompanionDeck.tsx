@@ -59,6 +59,16 @@ export interface MediaLyricsCompanionDeckProps {
     song: Song,
     themeOverrideId?: string
   ) => { item: PlaylistItem; typography: TypographyConfig };
+  initialCompanionSongId?: string | null;
+  initialCompanionThemeId?: string;
+  virtualCompanionSong?: Song | null;
+  onCompanionBindingChange?: (patch: {
+    companionSongId: string | null;
+    companionSongTitle?: string;
+    companionRawLyrics?: string;
+    companionSlides?: SlideContent[];
+    companionThemeId?: string;
+  }) => void;
 }
 
 export function MediaLyricsCompanionDeck({
@@ -81,6 +91,10 @@ export function MediaLyricsCompanionDeck({
   scrollContainerRef,
   onPushLyricsToLive,
   onBuildSongLiveBundle,
+  initialCompanionSongId = null,
+  initialCompanionThemeId = '',
+  virtualCompanionSong = null,
+  onCompanionBindingChange,
 }: MediaLyricsCompanionDeckProps) {
   const { settings, themes, playlist, liveState, updateLive, notify } = useWorshipStore();
 
@@ -95,7 +109,7 @@ export function MediaLyricsCompanionDeck({
   const lastAiVisionCheckAtRef = useRef(0);
   const lastAutoFollowedCueKeyRef = useRef('');
 
-  // Restore saved media->song binding cleanly when media switches (never falsely attach unrelated Live song)
+  // Restore saved or Playlist-attached media->song binding cleanly when media or companion metadata switches
   useEffect(() => {
     setSongSearchQuery('');
     setAiStatusNote(null);
@@ -110,6 +124,30 @@ export function MediaLyricsCompanionDeck({
     }
 
     const saved = getMediaSongBinding(syncMediaKey);
+
+    if (initialCompanionSongId || virtualCompanionSong) {
+      const explicitSongId = initialCompanionSongId || virtualCompanionSong?.id || null;
+      const explicitExists =
+        Boolean(virtualCompanionSong && virtualCompanionSong.id === explicitSongId) ||
+        Boolean(explicitSongId && songs.some((s) => s.id === explicitSongId));
+      if (explicitSongId && explicitExists) {
+        onAttachedSongChange(explicitSongId);
+        onSelectedLyricThemeChange(initialCompanionThemeId || saved?.themeId || '');
+        setAiCues(
+          saved && saved.songId === explicitSongId && Array.isArray(saved.cues)
+            ? saved.cues
+            : []
+        );
+        const liveMatchesExplicit =
+          liveState.item?.type === 'song' &&
+          liveState.item.id?.startsWith('media-lyric-') &&
+          liveState.item.sourceId === explicitSongId;
+        onAttachedSlideIndexChange(liveMatchesExplicit ? Math.max(0, liveState.slideIndex) : 0);
+        setShowSongPicker(false);
+        return;
+      }
+    }
+
     if (saved && songs.some((s) => s.id === saved.songId)) {
       onAttachedSongChange(saved.songId);
       onSelectedLyricThemeChange(saved.themeId || '');
@@ -143,18 +181,31 @@ export function MediaLyricsCompanionDeck({
     setAiCues([]);
     setShowSongPicker(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncMediaKey]);
+  }, [syncMediaKey, initialCompanionSongId, initialCompanionThemeId, virtualCompanionSong?.id]);
 
   // Restore saved binding if songs catalog finishes loading after media mount
   useEffect(() => {
     if (!syncMediaKey || attachedSong || songs.length === 0) return;
+    if (initialCompanionSongId && songs.some((s) => s.id === initialCompanionSongId)) {
+      onAttachedSongChange(initialCompanionSongId);
+      onSelectedLyricThemeChange(initialCompanionThemeId || '');
+      return;
+    }
     const saved = getMediaSongBinding(syncMediaKey);
     if (saved && songs.some((s) => s.id === saved.songId)) {
       onAttachedSongChange(saved.songId);
       onSelectedLyricThemeChange(saved.themeId || '');
       setAiCues(Array.isArray(saved.cues) ? saved.cues : []);
     }
-  }, [attachedSong, onAttachedSongChange, onSelectedLyricThemeChange, songs, syncMediaKey]);
+  }, [
+    attachedSong,
+    initialCompanionSongId,
+    initialCompanionThemeId,
+    onAttachedSongChange,
+    onSelectedLyricThemeChange,
+    songs,
+    syncMediaKey,
+  ]);
 
   const suggestedSongMatches = useMemo(
     () => findBestMatchingSongs(mediaTitle, songs, 5),
@@ -220,6 +271,13 @@ export function MediaLyricsCompanionDeck({
           updatedAt: Date.now(),
         });
       }
+      onCompanionBindingChange?.({
+        companionSongId: song.id,
+        companionSongTitle: song.title,
+        companionRawLyrics: song.rawLyrics,
+        companionSlides: song.slides,
+        companionThemeId: selectedLyricThemeId || undefined,
+      });
       // If Live Lirik or Video+Lirik is already active, seamlessly swap lyrics on Live without stopping Preview video!
       if (liveOutputMode === 'lyrics_only' || liveOutputMode === 'video_with_lyrics') {
         void onPushLyricsToLive(liveOutputMode, 0, false, song, selectedLyricThemeId);
@@ -231,6 +289,7 @@ export function MediaLyricsCompanionDeck({
       notify,
       onAttachedSlideIndexChange,
       onAttachedSongChange,
+      onCompanionBindingChange,
       onPushLyricsToLive,
       selectedLyricThemeId,
       syncMediaKey,
@@ -254,7 +313,14 @@ export function MediaLyricsCompanionDeck({
     if (syncMediaKey) {
       saveMediaSongBinding(syncMediaKey, null);
     }
-  }, [onAttachedSlideIndexChange, onAttachedSongChange, syncMediaKey]);
+    onCompanionBindingChange?.({
+      companionSongId: null,
+      companionSongTitle: undefined,
+      companionRawLyrics: undefined,
+      companionSlides: undefined,
+      companionThemeId: undefined,
+    });
+  }, [onAttachedSlideIndexChange, onAttachedSongChange, onCompanionBindingChange, syncMediaKey]);
 
   const handleSelectSlide = useCallback(
     async (nextIdx: number, forceGoLiveLyrics = false) => {
@@ -356,6 +422,15 @@ export function MediaLyricsCompanionDeck({
           updatedAt: Date.now(),
         });
       }
+      if (attachedSong) {
+        onCompanionBindingChange?.({
+          companionSongId: attachedSong.id,
+          companionSongTitle: attachedSong.title,
+          companionRawLyrics: attachedSong.rawLyrics,
+          companionSlides: attachedSong.slides,
+          companionThemeId: nextThemeId || undefined,
+        });
+      }
       if (liveOutputMode === 'lyrics_only' && attachedSong) {
         const { item, typography } = onBuildSongLiveBundle(attachedSong, nextThemeId);
         void updateLive({
@@ -370,6 +445,7 @@ export function MediaLyricsCompanionDeck({
       attachedSong,
       liveOutputMode,
       onBuildSongLiveBundle,
+      onCompanionBindingChange,
       onSelectedLyricThemeChange,
       safeSlideIdx,
       syncMediaKey,

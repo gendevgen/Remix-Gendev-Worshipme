@@ -598,6 +598,8 @@ export function ThemeEditorModal({
       backgroundColor: backgroundType === 'color' ? backgroundColor : undefined,
       typography: {
         ...typography,
+        textGlow: false,
+        textGlowIntensity: 0,
         uppercaseLyrics: typography.textTransform === 'uppercase',
       },
       createdAt: !asNewCopy && initialTheme?.createdAt ? initialTheme.createdAt : now,
@@ -745,7 +747,7 @@ export function ThemeEditorModal({
         {/* Top Studio Header */}
         <header className="flex items-center justify-between gap-3 border-b border-violet-400/20 bg-[#120b2c] px-4 py-2.5 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-lg">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 text-white">
               <Palette className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -1000,7 +1002,7 @@ export function ThemeEditorModal({
                     onClick={() => setActiveTab(tab.id)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md'
+                        ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white'
                         : 'text-violet-200/75 hover:bg-white/5 hover:text-white'
                     }`}
                   >
@@ -1917,9 +1919,9 @@ export function ThemeEditorModal({
                     </div>
                   </div>
 
-                  {/* Colors, Shadow, Outline, Glow, Opacity, Text Background */}
+                  {/* Colors, Shadow, Outline, Opacity, Text Background */}
                   <div className="rounded-xl border border-violet-400/20 bg-[#140d30] p-3.5 space-y-3">
-                    <h4 className="text-xs font-bold text-white">Warna & Efek Teks</h4>
+                    <h4 className="text-xs font-bold text-white">Warna &amp; Tepi Teks</h4>
 
                     <div className="grid grid-cols-3 gap-2">
                       <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 cursor-pointer">
@@ -1962,10 +1964,10 @@ export function ThemeEditorModal({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => updateTyp({ textShadow: !typography.textShadow })}
+                        onClick={() => updateTyp({ textShadow: !typography.textShadow, textGlow: false })}
                         className={`rounded-lg border py-1.5 text-xs font-semibold transition-colors ${
                           typography.textShadow
                             ? 'border-violet-400 bg-violet-600/30 text-white'
@@ -1976,7 +1978,7 @@ export function ThemeEditorModal({
                       </button>
                       <button
                         type="button"
-                        onClick={() => updateTyp({ textOutline: !typography.textOutline })}
+                        onClick={() => updateTyp({ textOutline: !typography.textOutline, textGlow: false })}
                         className={`rounded-lg border py-1.5 text-xs font-semibold transition-colors ${
                           typography.textOutline
                             ? 'border-violet-400 bg-violet-600/30 text-white'
@@ -1985,47 +1987,7 @@ export function ThemeEditorModal({
                       >
                         Outline {typography.textOutline ? 'ON' : 'OFF'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => updateTyp({ textGlow: !typography.textGlow })}
-                        className={`rounded-lg border py-1.5 text-xs font-semibold transition-colors ${
-                          typography.textGlow
-                            ? 'border-violet-400 bg-violet-600/30 text-white'
-                            : 'border-white/10 bg-white/5 text-violet-200/70'
-                        }`}
-                      >
-                        Glow {typography.textGlow ? 'ON' : 'OFF'}
-                      </button>
                     </div>
-
-                    {typography.textGlow && (
-                      <div className="grid grid-cols-2 gap-3 rounded-lg border border-violet-400/20 bg-black/25 p-2.5">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="color"
-                            value={typography.textGlowColor || typography.accentColor || '#A78BFA'}
-                            onChange={(e) => updateTyp({ textGlowColor: e.target.value })}
-                            className="h-6 w-6 bg-transparent border-0 cursor-pointer"
-                          />
-                          <span className="text-[11px] text-violet-200">Warna Glow</span>
-                        </label>
-                        <label className="space-y-1">
-                          <div className="flex justify-between text-[10px]">
-                            <span className="text-violet-200/75">Intensitas Glow</span>
-                            <span className="font-mono text-white">{Math.round((typography.textGlowIntensity ?? 0.45) * 100)}%</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0.1}
-                            max={1}
-                            step={0.05}
-                            value={typography.textGlowIntensity ?? 0.45}
-                            onChange={(e) => updateTyp({ textGlowIntensity: Number(e.target.value) })}
-                            className="w-full accent-violet-500"
-                          />
-                        </label>
-                      </div>
-                    )}
 
                     <div className="grid grid-cols-2 gap-3">
                       <label className="space-y-1">
@@ -2349,7 +2311,7 @@ export function ThemeEditorModal({
                             }}
                             className={`rounded-xl border px-2.5 py-2 text-left transition-all ${
                               active
-                                ? 'border-violet-400 bg-violet-600/25 shadow-sm'
+                                ? 'border-violet-400 bg-violet-600/25'
                                 : 'border-white/10 bg-[#150e33]/75 hover:border-violet-400/40'
                             }`}
                           >
@@ -2559,7 +2521,7 @@ export function ThemeEditorModal({
                             onClick={() => handleAutoFitModeChange(m.id)}
                             className={`rounded-xl border p-2.5 text-left transition-all ${
                               active
-                                ? 'border-violet-400 bg-violet-600/25 shadow-sm'
+                                ? 'border-violet-400 bg-violet-600/25'
                                 : 'border-white/10 bg-[#150e33]/75 hover:border-violet-400/40'
                             }`}
                           >
@@ -2794,7 +2756,7 @@ export function ThemeEditorModal({
               type="button"
               disabled={saving}
               onClick={() => void handleSaveAction(true, false)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-lg hover:brightness-110 disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 px-4 py-1.5 text-xs font-bold text-white hover:brightness-105 disabled:opacity-50 whitespace-nowrap"
             >
               <Check className="h-3.5 w-3.5" /> Simpan & Default Semua
             </button>

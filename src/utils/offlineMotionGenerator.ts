@@ -791,6 +791,8 @@ export function generateOfflineMotionThemes(
         verticalAlign: 'middle',
         textShadow: false,
         textOutline: needsCrispOutline,
+        textGlow: false,
+        textGlowIntensity: 0,
         textBackgroundOpacity: 0,
         backgroundOverlayOpacity: isLightBackdrop ? 0 : isScenicPreset ? 0.1 : 0.06,
         safeAreaPaddingPct: align === 'left' ? 8 : 7,

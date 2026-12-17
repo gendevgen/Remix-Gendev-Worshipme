@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/src/services/api';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
-import type { PlaylistItem, Song, TypographyConfig } from '@/src/types';
+import type { PlaylistItem, SlideContent, Song, TypographyConfig } from '@/src/types';
+import { generateSlidesFromLyrics } from '@/src/utils/dynamicLyrics';
 import {
   isOutputWindowOpen,
   openOutputWindow,
@@ -76,6 +77,15 @@ export interface PreviewMediaDescriptor {
   title: string;
   url: string;
   youtubeVideoId?: string | null;
+  playlistItemId?: string;
+  companionSongId?: string | null;
+  companionSongTitle?: string;
+  companionRawLyrics?: string;
+  companionSlides?: SlideContent[];
+  companionThemeId?: string;
+  initialLoop?: boolean;
+  initialVolume?: number;
+  initialRate?: number;
 }
 
 interface PreviewMediaStageControlsProps {
@@ -84,6 +94,16 @@ interface PreviewMediaStageControlsProps {
   songs?: Song[];
   headerSlotEl?: HTMLElement | null;
   onExitMediaPreview?: () => void | Promise<void>;
+  onSyncPlaylistCompanion?: (
+    playlistItemId: string,
+    patch: {
+      companionSongId: string | null;
+      companionSongTitle?: string;
+      companionRawLyrics?: string;
+      companionSlides?: SlideContent[];
+      companionThemeId?: string;
+    }
+  ) => void;
 }
 
 export function PreviewMediaStageControls({
@@ -92,6 +112,7 @@ export function PreviewMediaStageControls({
   songs = [],
   headerSlotEl = null,
   onExitMediaPreview,
+  onSyncPlaylistCompanion,
 }: PreviewMediaStageControlsProps) {
   const {
     settings,
@@ -124,11 +145,23 @@ export function PreviewMediaStageControls({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState<number>(
-    isCurrentOnLive ? (liveState.mediaVolume ?? 0.9) : 0.9
+    isCurrentOnLive
+      ? (liveState.mediaVolume ?? 0.9)
+      : typeof media.initialVolume === 'number'
+      ? media.initialVolume
+      : 0.9
   );
   const [savedVolume, setSavedVolume] = useState(0.9);
-  const [playbackRate, setPlaybackRate] = useState<number>(liveState.activeMediaRate || 1);
-  const [loop, setLoop] = useState<boolean>(Boolean(liveState.activeMediaLoop));
+  const [playbackRate, setPlaybackRate] = useState<number>(
+    isCurrentOnLive
+      ? (liveState.activeMediaRate || 1)
+      : typeof media.initialRate === 'number'
+      ? media.initialRate
+      : 1
+  );
+  const [loop, setLoop] = useState<boolean>(
+    isCurrentOnLive ? Boolean(liveState.activeMediaLoop) : Boolean(media.initialLoop)
+  );
   // Single-source audio ownership: default 'console' (Laptop/Bluetooth/Mixer) eliminates
   // secondary-window autoplay failures, double audio echo, and Bluetooth dropouts.
   const [audioHostMode, setAudioHostMode] = useState<MediaAudioHost>('console');
@@ -298,6 +331,9 @@ export function PreviewMediaStageControls({
     } else {
       awaitingLiveSnapRef.current = false;
       setIsPlaying(Boolean(autoPlayOnLoad));
+      if (typeof media.initialVolume === 'number') setVolume(media.initialVolume);
+      if (typeof media.initialRate === 'number') setPlaybackRate(media.initialRate);
+      if (typeof media.initialLoop === 'boolean') setLoop(media.initialLoop);
       if (localVideoRef.current) {
         localVideoRef.current.pause();
         try {
@@ -308,7 +344,7 @@ export function PreviewMediaStageControls({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [media.url, media.kind, resolvedYoutubeId, autoPlayOnLoad]);
+  }, [media.url, media.kind, resolvedYoutubeId, autoPlayOnLoad, media.playlistItemId]);
 
   // Keep in-memory Preview snapshot fresh without re-running on every 250ms tick
   useEffect(() => {
@@ -1120,10 +1156,57 @@ export function PreviewMediaStageControls({
     ytDirectStreamUrl,
   ]);
 
-  const attachedSong = useMemo(
-    () => (attachedSongId ? songs.find((s) => s.id === attachedSongId) ?? null : null),
-    [attachedSongId, songs]
-  );
+  const virtualCompanionSong = useMemo<Song | null>(() => {
+    if (!media.companionSongId && !media.companionRawLyrics?.trim()) return null;
+    if (media.companionSongId) {
+      const dbMatch = songs.find((s) => s.id === media.companionSongId);
+      if (dbMatch) return dbMatch;
+    }
+    const raw = media.companionRawLyrics?.trim() || '';
+    if (!raw) return null;
+    const slides = media.companionSlides?.length
+      ? media.companionSlides
+      : generateSlidesFromLyrics(
+          raw,
+          settings.typography.displayMode,
+          settings.typography.longTextPolicy
+        );
+    return {
+      id: media.companionSongId || `custom-video-lyric-${media.playlistItemId || 'preview'}`,
+      title: media.companionSongTitle || media.title,
+      artist: 'Lirik Video Playlist',
+      author: 'Operator',
+      year: null,
+      category: 'Video Lirik',
+      theme: '',
+      notes: '',
+      language: 'Indonesia',
+      rawLyrics: raw,
+      slides,
+      createdAt: '',
+      updatedAt: '',
+    };
+  }, [
+    media.companionRawLyrics,
+    media.companionSlides,
+    media.companionSongId,
+    media.companionSongTitle,
+    media.playlistItemId,
+    media.title,
+    settings.typography.displayMode,
+    settings.typography.longTextPolicy,
+    songs,
+  ]);
+
+  const attachedSong = useMemo(() => {
+    if (!attachedSongId) return null;
+    const dbMatch = songs.find((s) => s.id === attachedSongId);
+    if (dbMatch) return dbMatch;
+    if (virtualCompanionSong && virtualCompanionSong.id === attachedSongId) {
+      return virtualCompanionSong;
+    }
+    return null;
+  }, [attachedSongId, songs, virtualCompanionSong]);
 
   const liveOutputMode: MediaLiveOutputMode | 'none' = useMemo(() => {
     if (isCurrentOnLive) {
@@ -2153,6 +2236,14 @@ export function PreviewMediaStageControls({
           onSelectedLyricThemeChange={setSelectedLyricThemeId}
           onPushLyricsToLive={pushLyricsToLive}
           onBuildSongLiveBundle={buildSongLiveBundle}
+          initialCompanionSongId={media.companionSongId ?? null}
+          initialCompanionThemeId={media.companionThemeId || ''}
+          virtualCompanionSong={virtualCompanionSong}
+          onCompanionBindingChange={
+            media.playlistItemId && onSyncPlaylistCompanion
+              ? (patch) => onSyncPlaylistCompanion(media.playlistItemId!, patch)
+              : undefined
+          }
         />
       </div>
 

@@ -1,6 +1,94 @@
-import type { PlaylistItem, SlideContent } from '@/src/types';
+import type { PlaylistItem, SlideContent, TypographyConfig } from '@/src/types';
+import { DEFAULT_TYPOGRAPHY } from '@/src/utils/dynamicLyrics';
 
 export type CustomScheduleKind = 'roster' | 'prayer' | 'announcement' | 'sermon' | 'countdown';
+
+export const SCHEDULE_DEFAULT_TYPOGRAPHY_KEY = 'gendev_schedule_default_typography_v1';
+
+export const DEFAULT_SCHEDULE_TYPOGRAPHY: TypographyConfig = {
+  ...DEFAULT_TYPOGRAPHY,
+  fontFamily: 'Plus Jakarta Sans',
+  fontWeight: 700,
+  maxFontSize: 84,
+  minFontSize: 40,
+  manualFontSize: 84,
+  lockFontSize: true,
+  autoFitFullScreen: false,
+  textScalingMode: 'fixed',
+  autoFitMode: 'fixed',
+  autoFitScope: 'stanza',
+  textColor: '#FFFFFF',
+  titleColor: '#FEF08A',
+  subtitleColor: '#F1F5F9',
+  textEffect: 'none',
+  textGlow: false,
+  textGlowIntensity: 0,
+  textShadow: true,
+  textOutline: true,
+  backgroundOverlayOpacity: 0.38,
+};
+
+export function isIndependentScheduleType(
+  type?: PlaylistItem['type'] | null
+): type is CustomScheduleKind {
+  return (
+    type === 'roster' ||
+    type === 'prayer' ||
+    type === 'announcement' ||
+    type === 'sermon' ||
+    type === 'countdown'
+  );
+}
+
+export function loadDefaultScheduleTypography(): TypographyConfig {
+  try {
+    if (typeof window !== 'undefined') {
+      const raw = window.localStorage.getItem(SCHEDULE_DEFAULT_TYPOGRAPHY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<TypographyConfig>;
+        if (parsed && typeof parsed === 'object') {
+          return {
+            ...DEFAULT_SCHEDULE_TYPOGRAPHY,
+            ...parsed,
+            textGlow: false,
+            textGlowIntensity: 0,
+          };
+        }
+      }
+    }
+  } catch {
+    // Ignore invalid stored schedule typography JSON
+  }
+  return { ...DEFAULT_SCHEDULE_TYPOGRAPHY };
+}
+
+export function saveDefaultScheduleTypography(patch: Partial<TypographyConfig>): TypographyConfig {
+  const next: TypographyConfig = {
+    ...DEFAULT_SCHEDULE_TYPOGRAPHY,
+    ...patch,
+    textGlow: false,
+    textGlowIntensity: 0,
+  };
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SCHEDULE_DEFAULT_TYPOGRAPHY_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function resetDefaultScheduleTypography(): TypographyConfig {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(SCHEDULE_DEFAULT_TYPOGRAPHY_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return { ...DEFAULT_SCHEDULE_TYPOGRAPHY };
+}
 
 export interface RosterRow {
   role: string;

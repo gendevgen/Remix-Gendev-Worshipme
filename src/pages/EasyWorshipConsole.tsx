@@ -90,6 +90,10 @@ import {
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
 import { SlideCanvas } from '@/src/components/SlideCanvas';
 import { ScheduleItemEditorModal } from '@/src/components/ScheduleItemEditorModal';
+import {
+  MediaItemEditorModal,
+  type MediaEditorTarget,
+} from '@/src/components/MediaItemEditorModal';
 import { ThemeEditorModal } from '@/src/components/ThemeEditorModal';
 import { AiThemeStudioModal } from '@/src/components/AiThemeStudioModal';
 import { LogoConfigModal } from '@/src/components/LogoConfigModal';
@@ -104,7 +108,10 @@ import {
   publishConsoleToolbarFlags,
   subscribeConsoleHeaderActions,
 } from '@/src/utils/consoleCommandBridge';
-import { dispatchAttachSongToPreviewMedia } from '@/src/utils/mediaLyricsSync';
+import {
+  dispatchAttachSongToPreviewMedia,
+  saveMediaSongBinding,
+} from '@/src/utils/mediaLyricsSync';
 import { deduplicateSongLyrics, generateSlidesFromLyrics, resolveFontStack } from '@/src/utils/dynamicLyrics';
 import {
   analyzeSongCuesHeuristic,
@@ -157,7 +164,21 @@ import {
   buildCustomScheduleSlides,
   getDefaultBackgroundForScheduleKind,
   getScheduleKindBadge,
+  isIndependentScheduleType,
+  loadDefaultScheduleTypography,
+  resetDefaultScheduleTypography,
+  saveDefaultScheduleTypography,
 } from '@/src/utils/scheduleSlides';
+import {
+  applyCompanionLyricPatchToItem,
+  filterPlaylistItemsByCategory,
+  getPlaylistCategoryCounts,
+  isPlayableMediaPlaylistItem,
+  PLAYLIST_CATEGORY_OPTIONS,
+  resolvePlaylistItemEditorKind,
+  type CompanionLyricPatch,
+  type PlaylistCategoryFilter,
+} from '@/src/utils/playlistCategoryHelpers';
 import {
   playlistToServiceOrderItems,
   serviceToPlaylistItems,
@@ -777,11 +798,14 @@ export function EasyWorshipConsole() {
   const [alertBarOpen, setAlertBarOpen] = useState(false);
   const [alertDraft, setAlertDraft] = useState(liveState.alertMessage || '');
 
-  // Schedule & Planner State
+  // Schedule, Song, Media Editors & Planner State
   const [services, setServices] = useState<WorshipService[]>([]);
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [quickItemModalOpen, setQuickItemModalOpen] = useState(false);
   const [editingScheduleItem, setEditingScheduleItem] = useState<PlaylistItem | null>(null);
+  const [mediaEditorOpen, setMediaEditorOpen] = useState(false);
+  const [mediaEditorTarget, setMediaEditorTarget] = useState<MediaEditorTarget | null>(null);
+  const [editingPlaylistSongItemId, setEditingPlaylistSongItemId] = useState<string | null>(null);
   const [aiLiturgyOpen, setAiLiturgyOpen] = useState(false);
   const [aiLiturgyTopic, setAiLiturgyTopic] = useState('Pengharapan di Tengah Badai');
   const [aiLiturgyTitle, setAiLiturgyTitle] = useState('Ibadah Raya Minggu');
@@ -1039,12 +1063,15 @@ export function EasyWorshipConsole() {
   const [themePlaylistPickerTheme, setThemePlaylistPickerTheme] = useState<WorshipTheme | null>(null);
   const [themePickerSelectedIds, setThemePickerSelectedIds] = useState<string[]>([]);
   const [themePickerQuery, setThemePickerQuery] = useState('');
+  const [themePickerCategory, setThemePickerCategory] = useState<PlaylistCategoryFilter>('all');
   const [playlistThemeStudioOpen, setPlaylistThemeStudioOpen] = useState(false);
   const [playlistThemeStudioSelectedIds, setPlaylistThemeStudioSelectedIds] = useState<string[]>([]);
+  const [playlistThemeStudioCategory, setPlaylistThemeStudioCategory] = useState<PlaylistCategoryFilter>('all');
   const [playlistThemeStudioFilter, setPlaylistThemeStudioFilter] = useState<
     'all' | 'natal' | 'motion' | 'image' | 'video'
   >('all');
   const [playlistThemeStudioQuery, setPlaylistThemeStudioQuery] = useState('');
+  const [playlistCategoryFilter, setPlaylistCategoryFilter] = useState<PlaylistCategoryFilter>('all');
 
   useEffect(() => {
     try {
@@ -2178,6 +2205,7 @@ export function EasyWorshipConsole() {
     (t: WorshipTheme) => {
       setThemePlaylistPickerTheme(t);
       setThemePickerQuery('');
+      setThemePickerCategory('all');
       const alreadyAssigned = playlist
         .filter((it) => it.playlistThemeOverride && it.themeId === t.id)
         .map((it) => it.id);
@@ -2233,13 +2261,13 @@ export function EasyWorshipConsole() {
         notify('Susunan Playlist masih kosong. Tambahkan lagu atau slide terlebih dahulu.');
         return;
       }
-      const targetId =
-        initialItemId && playlist.some((it) => it.id === initialItemId)
-          ? initialItemId
-          : previewState.item && playlist.some((it) => it.id === previewState.item?.id)
-          ? previewState.item.id
-          : (playlist.find((it) => it.type === 'song') || playlist[0])?.id;
-      setPlaylistThemeStudioSelectedIds(targetId ? [targetId] : []);
+      const targetItem =
+        (initialItemId && playlist.find((it) => it.id === initialItemId)) ||
+        (previewState.item && playlist.find((it) => it.id === previewState.item?.id)) ||
+        playlist.find((it) => it.type === 'song') ||
+        playlist[0];
+      setPlaylistThemeStudioSelectedIds(targetItem?.id ? [targetItem.id] : []);
+      setPlaylistThemeStudioCategory('all');
       setPlaylistThemeStudioQuery('');
       setPlaylistThemeStudioOpen(true);
     },
@@ -2455,6 +2483,146 @@ export function EasyWorshipConsole() {
     }
   };
 
+  const handleSyncPlaylistCompanion = useCallback(
+    (playlistItemId: string, patch: CompanionLyricPatch) => {
+      const nextList = playlist.map((pl) =>
+        pl.id === playlistItemId ? applyCompanionLyricPatchToItem(pl, patch) : pl
+      );
+      if (nextList.some((pl, i) => pl !== playlist[i])) {
+        void setPlaylistAndSync(nextList);
+      }
+      setPreviewState((prev) => {
+        if (!prev.item || prev.item.id !== playlistItemId) return prev;
+        return {
+          ...prev,
+          item: applyCompanionLyricPatchToItem(prev.item, patch),
+        };
+      });
+    },
+    [playlist, setPlaylistAndSync, setPreviewState]
+  );
+
+  const handleSavePlaylistMedia = useCallback(
+    async (
+      updatedItem: PlaylistItem,
+      options: { sendToPreview?: boolean; sendToLive?: boolean; addIfMissing?: boolean }
+    ) => {
+      if (options.addIfMissing) {
+        await addToPlaylist(updatedItem);
+      } else if (playlist.some((pl) => pl.id === updatedItem.id)) {
+        await setPlaylistAndSync(
+          playlist.map((pl) => (pl.id === updatedItem.id ? updatedItem : pl))
+        );
+      }
+      if (options.sendToPreview || previewState.item?.id === updatedItem.id) {
+        setPreviewState((prev) => ({
+          ...prev,
+          item: updatedItem,
+          slideIndex: 0,
+          progressiveStep: 0,
+        }));
+      }
+      if (options.sendToLive) {
+        await sendItemDirectlyToLive(updatedItem, 0);
+      } else if (
+        !liveState.isLiveLocked &&
+        !safeLiveGuardActive &&
+        liveState.item?.id === updatedItem.id
+      ) {
+        await updateLive({
+          item: updatedItem,
+          activeMediaRate: typeof updatedItem.mediaRate === 'number' ? updatedItem.mediaRate : liveState.activeMediaRate,
+          activeMediaLoop: typeof updatedItem.mediaLoop === 'boolean' ? updatedItem.mediaLoop : liveState.activeMediaLoop,
+          mediaVolume: typeof updatedItem.mediaVolume === 'number' ? updatedItem.mediaVolume : liveState.mediaVolume,
+        });
+      }
+      notify(
+        updatedItem.companionSongId
+          ? `Media "${updatedItem.title}" & lirik "${updatedItem.companionSongTitle || 'Lagu'}" disimpan.`
+          : `Media "${updatedItem.title}" diperbarui.`
+      );
+    },
+    [
+      addToPlaylist,
+      liveState.activeMediaLoop,
+      liveState.activeMediaRate,
+      liveState.isLiveLocked,
+      liveState.item?.id,
+      liveState.mediaVolume,
+      notify,
+      playlist,
+      previewState.item?.id,
+      safeLiveGuardActive,
+      sendItemDirectlyToLive,
+      setPlaylistAndSync,
+      setPreviewState,
+      updateLive,
+    ]
+  );
+
+  const handleSaveLibraryMedia = useCallback(
+    async (
+      mediaId: string,
+      patch: { title: string; folder: string; category: MediaCategory }
+    ) => {
+      await api.updateMedia(mediaId, patch);
+      await loadMedia();
+      if (playlist.some((pl) => pl.type === 'media' && pl.sourceId === mediaId)) {
+        await setPlaylistAndSync(
+          playlist.map((pl) =>
+            pl.type === 'media' && pl.sourceId === mediaId
+              ? { ...pl, title: patch.title, subtitle: patch.folder || pl.subtitle }
+              : pl
+          )
+        );
+      }
+      notify(`Media "${patch.title}" diperbarui di pustaka.`);
+    },
+    [loadMedia, notify, playlist, setPlaylistAndSync]
+  );
+
+  const handleEditPlaylistItem = useCallback(
+    (item: PlaylistItem, options?: { mediaFocus?: 'general' | 'lyrics' }) => {
+      const editorKind = resolvePlaylistItemEditorKind(item);
+      if (editorKind === 'song_editor') {
+        const dbSong = item.sourceId ? songs.find((s) => s.id === item.sourceId) : undefined;
+        const fallbackRaw =
+          item.rawLyrics || item.slides.map((s) => s.text).filter(Boolean).join('\n\n') || '';
+        setEditingPlaylistSongItemId(item.id);
+        setSongForm({
+          id: dbSong?.id || item.sourceId || '',
+          title: dbSong?.title || item.title,
+          artist: dbSong?.artist || item.subtitle || '',
+          category: dbSong?.category || 'Pujian & Penyembahan',
+          theme: dbSong?.theme || '',
+          notes: dbSong?.notes || item.operatorNotes || '',
+          rawLyrics: dbSong?.rawLyrics || fallbackRaw,
+          cues: dbSong?.cues ?? item.cues ?? null,
+        });
+        setSongModalOpen(true);
+        return;
+      }
+      if (editorKind === 'media_editor') {
+        setMediaEditorTarget({
+          playlistItem: item,
+          initialFocus: options?.mediaFocus || 'general',
+        });
+        setMediaEditorOpen(true);
+        return;
+      }
+      if (editorKind === 'bible_panel') {
+        scrollToResourceDock('bible');
+        sendPlaylistItemToPreview(item, 0);
+        setTypoToolbarOpen(true);
+        notify(`Pengaturan ayat "${item.title}" dibuka pada panel Alkitab & gaya teks Alkitab.`);
+        return;
+      }
+      setEditingScheduleItem(item);
+      setQuickItemModalOpen(true);
+    },
+    [notify, sendPlaylistItemToPreview, songs]
+  );
+
   const movePlaylistItem = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= playlist.length) return;
@@ -2598,19 +2766,24 @@ export function EasyWorshipConsole() {
     }
   };
 
-  // --- Inline Preview Edit + AI Format / Bilingual ---
+  // --- Inline Preview Edit + Strict Editor Routing ---
   const handleOpenInlineEdit = () => {
     if (!previewState.item) return;
     const itemType = previewState.item.type;
-    const isCustomScheduleType =
-      itemType === 'roster' ||
-      itemType === 'prayer' ||
-      itemType === 'announcement' ||
-      itemType === 'sermon' ||
-      itemType === 'countdown';
-    if (isCustomScheduleType) {
+    if (isIndependentScheduleType(itemType)) {
       setEditingScheduleItem(previewState.item);
       setQuickItemModalOpen(true);
+      return;
+    }
+    if (itemType === 'media') {
+      setMediaEditorTarget({ playlistItem: previewState.item, initialFocus: 'general' });
+      setMediaEditorOpen(true);
+      return;
+    }
+    if (itemType === 'bible') {
+      scrollToResourceDock('bible');
+      setTypoToolbarOpen(true);
+      notify(`Panel & pengaturan Alkitab dibuka untuk "${previewState.item.title}".`);
       return;
     }
     const raw =
@@ -3095,6 +3268,42 @@ export function EasyWorshipConsole() {
   // Temporary Preview & Live typography updater ONLY for the Gaya Teks bar (never alters default theme/settings/playlist)
   const updateTypography = (patch: Partial<TypographyConfig>) => {
     updateTemporaryTypography(patch, { syncLive: syncFontToLive });
+  };
+
+  // Strictly isolated Schedule quick settings updater — never mutates Song settings.typography
+  const updateSchedulePreviewTypography = (patch: Partial<TypographyConfig>) => {
+    const currentItem = previewState.item;
+    if (!currentItem || !isIndependentScheduleType(currentItem.type)) return;
+    const baseSched: TypographyConfig = {
+      ...loadDefaultScheduleTypography(),
+      ...(currentItem.customTypography || {}),
+      ...patch,
+      textGlow: false,
+      textGlowIntensity: 0,
+    };
+    const nextItem: PlaylistItem = {
+      ...currentItem,
+      customTypography: baseSched,
+    };
+    setPreviewState((prev) => ({
+      ...prev,
+      item: nextItem,
+      typography: baseSched,
+    }));
+    if (playlist.some((pl) => pl.id === nextItem.id)) {
+      void setPlaylistAndSync(playlist.map((pl) => (pl.id === nextItem.id ? nextItem : pl)));
+    }
+    if (
+      syncFontToLive &&
+      !liveState.isLiveLocked &&
+      !safeLiveGuardActive &&
+      liveState.item?.id === nextItem.id
+    ) {
+      void updateLive({
+        item: nextItem,
+        typography: baseSched,
+      });
+    }
   };
 
   const adjustFontSize = (delta: number) => {
@@ -3612,6 +3821,15 @@ export function EasyWorshipConsole() {
         title: it.title,
         url: url || buildYouTubeWatchUrl(ytId),
         youtubeVideoId: ytId,
+        playlistItemId: it.id,
+        companionSongId: it.companionSongId ?? null,
+        companionSongTitle: it.companionSongTitle,
+        companionRawLyrics: it.companionRawLyrics,
+        companionSlides: it.companionSlides,
+        companionThemeId: it.companionThemeId,
+        initialLoop: it.mediaLoop,
+        initialVolume: it.mediaVolume,
+        initialRate: it.mediaRate,
       };
     }
     if (!url) return null;
@@ -3631,6 +3849,15 @@ export function EasyWorshipConsole() {
       kind: isAudio ? 'audio' : 'video',
       title: it.title,
       url,
+      playlistItemId: it.id,
+      companionSongId: it.companionSongId ?? null,
+      companionSongTitle: it.companionSongTitle,
+      companionRawLyrics: it.companionRawLyrics,
+      companionSlides: it.companionSlides,
+      companionThemeId: it.companionThemeId,
+      initialLoop: it.mediaLoop,
+      initialVolume: it.mediaVolume,
+      initialRate: it.mediaRate,
     };
   }, [previewState.item]);
   const activeLiveMediaKey = useMemo(() => {
@@ -3688,19 +3915,25 @@ export function EasyWorshipConsole() {
     0,
     playlist.findIndex((p) => p.id === previewState.item?.id || p.id === liveState.item?.id)
   );
+  const playlistCategoryCounts = useMemo(() => getPlaylistCategoryCounts(playlist), [playlist]);
+
   const filteredPlaylistEntries = useMemo(() => {
     const q = playlistQuery.trim().toLowerCase();
     return playlist
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => {
+        if (playlistCategoryFilter !== 'all' && item.type !== playlistCategoryFilter) {
+          return false;
+        }
         if (!q) return true;
         return (
           item.title.toLowerCase().includes(q) ||
           (item.subtitle || '').toLowerCase().includes(q) ||
-          (item.rawLyrics || '').toLowerCase().includes(q)
+          (item.rawLyrics || '').toLowerCase().includes(q) ||
+          (item.companionSongTitle || '').toLowerCase().includes(q)
         );
       });
-  }, [playlist, playlistQuery]);
+  }, [playlist, playlistCategoryFilter, playlistQuery]);
 
   const activeMonitorLabel = useMemo(() => {
     if (projectorMonitorId === 'custom') {
@@ -3957,6 +4190,31 @@ export function EasyWorshipConsole() {
                 <span className="hidden sm:inline xl:hidden">Import</span>
               </button>
             </div>
+
+            {playlist.length > 0 && (
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+                {PLAYLIST_CATEGORY_OPTIONS.filter(
+                  (opt) => opt.id === 'all' || playlistCategoryCounts[opt.id] > 0 || playlistCategoryFilter === opt.id
+                ).map((opt) => {
+                  const active = playlistCategoryFilter === opt.id;
+                  const count = playlistCategoryCounts[opt.id];
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPlaylistCategoryFilter(opt.id)}
+                      className={`px-2 py-1 rounded-md text-[10.5px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        active
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-[#171033] text-violet-200/75 hover:text-white border border-violet-400/20'
+                      }`}
+                    >
+                      {opt.shortLabel} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Playlist Numbered Glass Cards */}
@@ -4068,9 +4326,62 @@ export function EasyWorshipConsole() {
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-white truncate">{item.title}</p>
                     <p className="text-[11px] text-violet-200/70 truncate tabular-nums mt-0.5">
-                      {getScheduleKindBadge(item.type)} • {item.slides.length} slide
-                      {isLive ? ' • Live' : isPreview ? ' • Preview' : ''}
+                      {getScheduleKindBadge(item.type)} · {item.slides.length} slide
+                      {isLive ? ' · Live' : isPreview ? ' · Preview' : ''}
                     </p>
+                    {isPlayableMediaPlaylistItem(item) && (
+                      <div className="mt-1 flex items-center gap-1 min-w-0">
+                        {item.companionSongId ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEditPlaylistItem(item, { mediaFocus: 'lyrics' });
+                              }}
+                              title="Ubah lirik pendamping opsional video ini"
+                              className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 truncate max-w-[155px]"
+                            >
+                              <Music2 className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">{item.companionSongTitle || 'Lirik Terpasang'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const url = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+                                const ytId = extractYouTubeVideoId(url || item.sourceId || '');
+                                const key = ytId
+                                  ? buildMediaSyncKey('youtube', ytId)
+                                  : url
+                                  ? buildMediaSyncKey(item.operatorNotes === 'audio' ? 'audio' : 'video', url)
+                                  : '';
+                                if (key) saveMediaSongBinding(key, null);
+                                handleSyncPlaylistCompanion(item.id, { companionSongId: null });
+                                notify(`Lirik pada video "${item.title}" dilepas (kembali putar video saja).`);
+                              }}
+                              title="Lepas lirik dari video ini (kembali video biasa)"
+                              aria-label={`Lepas lirik ${item.title}`}
+                              className="p-0.5 rounded text-emerald-200/75 hover:text-white hover:bg-rose-500/30 shrink-0"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleEditPlaylistItem(item, { mediaFocus: 'lyrics' });
+                            }}
+                            title="Opsional: pasang lirik lagu langsung di item video ini sebelum atau saat diputar"
+                            className="inline-flex items-center gap-1 rounded-md border border-violet-400/25 bg-[#1B133B] px-1.5 py-0.5 text-[10px] font-medium text-violet-200/85 hover:text-white hover:border-violet-400/55 whitespace-nowrap"
+                          >
+                            <Music2 className="h-2.5 w-2.5 shrink-0" /> + Lirik Video
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {isThemeDropTarget ? (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-500/30 border border-amber-300/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100">
                         <Palette className="h-2.5 w-2.5" /> Lepas untuk terapkan tema di sini
@@ -4141,11 +4452,18 @@ export function EasyWorshipConsole() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setEditingScheduleItem(item);
-                          setQuickItemModalOpen(true);
+                          handleEditPlaylistItem(item);
                         }}
                         className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
-                        title="Edit item"
+                        title={
+                          item.type === 'song'
+                            ? 'Buka Editor Lagu'
+                            : item.type === 'media'
+                            ? 'Buka Editor Media'
+                            : item.type === 'bible'
+                            ? 'Buka Pengaturan Alkitab'
+                            : 'Buka Editor Item Schedule'
+                        }
                       >
                         <Edit3 className="h-3 w-3" />
                       </button>
@@ -4622,6 +4940,7 @@ export function EasyWorshipConsole() {
               songs={songs}
               headerSlotEl={previewMediaHeaderSlot}
               onExitMediaPreview={handleCloseMediaAndSyncLive}
+              onSyncPlaylistCompanion={handleSyncPlaylistCompanion}
             />
           ) : (
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
@@ -5532,9 +5851,586 @@ export function EasyWorshipConsole() {
           </div>
         )}
 
-        {/* Secondary Hairline Bar: Instant Slide Typography & AI Auto-Polish */}
-        {typoToolbarOpen && (
+        {/* Secondary Hairline Bar: Category-Aware Quick Settings (Lagu / Alkitab / Schedule / Media) */}
+        {typoToolbarOpen && (() => {
+          const activeTypItem = previewState.item;
+          const activeBarCategory: 'song' | 'bible' | 'schedule' | 'media' = !activeTypItem
+            ? 'song'
+            : activeTypItem.type === 'bible'
+            ? 'bible'
+            : activeTypItem.type === 'media'
+            ? 'media'
+            : isIndependentScheduleType(activeTypItem.type)
+            ? 'schedule'
+            : 'song';
+
+          if (activeBarCategory === 'bible') {
+            const bTyp = settings.bibleTypography;
+            const isBibleAutoFit =
+              bTyp?.sizingMode === 'autofit' || Boolean(bTyp?.autoFitFullScreen);
+            const curBiblePx = bTyp?.fontSize || 96;
+            return (
+              <div className="px-3 py-2 bg-[#0E0922]/85 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[11px] font-semibold text-sky-200 whitespace-nowrap pr-1">
+                  Pengaturan Alkitab
+                </span>
+
+                <select
+                  aria-label="Pilih Tema Alkitab Cepat"
+                  value={bTyp?.themeId || bibleThemes[0]?.id || ''}
+                  onChange={(e) => {
+                    const chosen = bibleThemes.find((t) => t.id === e.target.value);
+                    if (!chosen) return;
+                    void updateBibleTypography({ ...chosen.config });
+                    notify(`Tema Alkitab "${chosen.name}" diterapkan.`);
+                  }}
+                  className="h-7 rounded-lg border border-violet-400/25 bg-[#161034] text-violet-50 px-2 text-xs font-medium max-w-[165px] shrink-0"
+                >
+                  {bibleThemes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Tema: {t.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Pilih Font Alkitab"
+                  value={bTyp?.fontFamily || 'Plus Jakarta Sans'}
+                  onChange={(e) => void updateBibleTypography({ fontFamily: e.target.value })}
+                  className="h-7 rounded-lg border border-violet-400/25 bg-[#161034] text-violet-50 px-2 text-xs font-medium max-w-[145px] shrink-0"
+                >
+                  {WORSHIP_FONTS.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#161034] overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.max(44, curBiblePx - 6);
+                      void updateBibleTypography({
+                        sizingMode: 'uniform',
+                        autoFitFullScreen: false,
+                        lockFontSize: true,
+                        fontSize: next,
+                        manualFontSize: next,
+                      });
+                    }}
+                    className="h-7 px-2 text-violet-100 hover:bg-violet-500/25 font-bold"
+                    title="Perkecil Ukuran Huruf Alkitab"
+                  >
+                    A-
+                  </button>
+                  <span className="px-1.5 text-[11px] font-mono tabular-nums text-white min-w-[44px] text-center">
+                    {isBibleAutoFit ? 'Penuh' : `${curBiblePx}px`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.min(180, curBiblePx + 6);
+                      void updateBibleTypography({
+                        sizingMode: 'uniform',
+                        autoFitFullScreen: false,
+                        lockFontSize: true,
+                        fontSize: next,
+                        manualFontSize: next,
+                      });
+                    }}
+                    className="h-7 px-2 text-violet-100 hover:bg-violet-500/25 font-bold"
+                    title="Perbesar Ukuran Huruf Alkitab"
+                  >
+                    A+
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isBibleAutoFit) {
+                        void updateBibleTypography({
+                          sizingMode: 'uniform',
+                          autoFitFullScreen: false,
+                          lockFontSize: true,
+                          fontSize: curBiblePx,
+                          manualFontSize: curBiblePx,
+                        });
+                      } else {
+                        void updateBibleTypography({
+                          sizingMode: 'autofit',
+                          autoFitFullScreen: true,
+                          lockFontSize: bTyp?.lockFontSize !== false,
+                          manualFontSize: null,
+                          safeAreaPaddingPct: Math.min(bTyp?.safeAreaPaddingPct ?? 5, 5),
+                        });
+                      }
+                    }}
+                    className={`h-7 px-2 text-[10px] border-l border-violet-400/25 whitespace-nowrap transition-colors ${
+                      isBibleAutoFit
+                        ? 'bg-emerald-600/35 text-emerald-100 font-semibold'
+                        : 'text-violet-300 hover:bg-violet-500/25'
+                    }`}
+                  >
+                    Paskan Layar
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1 px-1.5 h-7 rounded-lg border border-violet-400/25 bg-[#161034] shrink-0">
+                  {TEXT_COLOR_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      onClick={() => void updateBibleTypography({ textColor: sw.hex })}
+                      title={`Warna Ayat: ${sw.label}`}
+                      className={`h-4 w-4 rounded-sm border transition-transform ${
+                        (bTyp?.textColor || '#FFFFFF').toUpperCase() === sw.hex
+                          ? 'border-violet-400 scale-110 ring-1 ring-violet-400'
+                          : 'border-violet-300/40'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={bTyp?.textColor || '#FFFFFF'}
+                    onChange={(e) => void updateBibleTypography({ textColor: e.target.value })}
+                    aria-label="Warna Teks Ayat Kustom"
+                    title="Warna Teks Ayat Kustom"
+                    className="h-4 w-5 cursor-pointer bg-transparent border-0 p-0"
+                  />
+                </div>
+
+                <div className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#161034] overflow-hidden shrink-0">
+                  {(
+                    [
+                      ['left', AlignLeft, 'Rata Kiri'],
+                      ['center', AlignCenter, 'Rata Tengah'],
+                      ['right', AlignRight, 'Rata Kanan'],
+                    ] as const
+                  ).map(([al, Icon, label]) => (
+                    <button
+                      key={al}
+                      type="button"
+                      onClick={() => void updateBibleTypography({ textAlign: al })}
+                      title={label}
+                      className={`h-7 w-7 flex items-center justify-center transition-colors ${
+                        (bTyp?.textAlign || 'center') === al
+                          ? 'bg-violet-600 text-white'
+                          : 'text-violet-200/75 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#161034] overflow-hidden text-[11px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateSettings({
+                        ...settings,
+                        bible: {
+                          ...settings.bible,
+                          showVerseNumbers: !settings.bible.showVerseNumbers,
+                        },
+                      })
+                    }
+                    className={`h-7 px-2 whitespace-nowrap ${
+                      settings.bible.showVerseNumbers
+                        ? 'bg-violet-500/30 text-white font-medium'
+                        : 'text-violet-300/65'
+                    }`}
+                  >
+                    No. Ayat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void updateBibleTypography({ textShadow: !bTyp?.textShadow })}
+                    className={`h-7 px-2 border-l border-violet-400/20 whitespace-nowrap ${
+                      bTyp?.textShadow ? 'bg-violet-500/30 text-white font-medium' : 'text-violet-300/65'
+                    }`}
+                  >
+                    Shadow
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void updateBibleTypography({ textOutline: !bTyp?.textOutline })}
+                    className={`h-7 px-2 border-l border-violet-400/20 whitespace-nowrap ${
+                      bTyp?.textOutline ? 'bg-violet-500/30 text-white font-medium' : 'text-violet-300/65'
+                    }`}
+                  >
+                    Outline
+                  </button>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px] whitespace-nowrap shrink-0"
+                  onClick={() => openSettingsSection('bible_style')}
+                >
+                  <Pencil className="h-3 w-3" /> Edit Tema Alkitab
+                </Button>
+              </div>
+            );
+          }
+
+          if (activeBarCategory === 'schedule' && activeTypItem) {
+            const schedTyp: TypographyConfig = {
+              ...loadDefaultScheduleTypography(),
+              ...(activeTypItem.customTypography || {}),
+            };
+            const schedPx = schedTyp.manualFontSize || schedTyp.maxFontSize || 84;
+            return (
+              <div className="px-3 py-2 bg-[#0E0922]/85 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[11px] font-semibold text-amber-200 whitespace-nowrap pr-1">
+                  Pengaturan {getScheduleKindBadge(activeTypItem.type)}
+                </span>
+
+                <select
+                  value={schedTyp.fontFamily}
+                  onChange={(e) => updateSchedulePreviewTypography({ fontFamily: e.target.value })}
+                  aria-label="Font Item Schedule"
+                  className="h-7 rounded-lg border border-violet-400/25 bg-[#161034] text-violet-50 px-2 text-xs font-medium max-w-[145px] shrink-0"
+                >
+                  {WORSHIP_FONTS.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#161034] overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.max(36, schedPx - 6);
+                      updateSchedulePreviewTypography({
+                        textScalingMode: 'fixed',
+                        autoFitMode: 'fixed',
+                        autoFitFullScreen: false,
+                        manualFontSize: next,
+                        maxFontSize: next,
+                        lockFontSize: true,
+                      });
+                    }}
+                    className="h-7 px-2 text-violet-100 hover:bg-violet-500/25 font-bold"
+                  >
+                    A-
+                  </button>
+                  <span className="px-1.5 text-[11px] font-mono tabular-nums text-white min-w-[44px] text-center">
+                    {schedTyp.autoFitFullScreen ? 'Penuh' : `${schedPx}px`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.min(220, schedPx + 6);
+                      updateSchedulePreviewTypography({
+                        textScalingMode: 'fixed',
+                        autoFitMode: 'fixed',
+                        autoFitFullScreen: false,
+                        manualFontSize: next,
+                        maxFontSize: next,
+                        lockFontSize: true,
+                      });
+                    }}
+                    className="h-7 px-2 text-violet-100 hover:bg-violet-500/25 font-bold"
+                  >
+                    A+
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextFull = !schedTyp.autoFitFullScreen;
+                      updateSchedulePreviewTypography({
+                        textScalingMode: nextFull ? 'fill' : 'fixed',
+                        autoFitMode: nextFull ? 'fit_screen' : 'fixed',
+                        autoFitFullScreen: nextFull,
+                        lockFontSize: !nextFull,
+                        manualFontSize: nextFull ? null : schedPx,
+                        maxFontSize: schedPx,
+                      });
+                    }}
+                    className={`h-7 px-2 text-[10px] border-l border-violet-400/25 whitespace-nowrap transition-colors ${
+                      schedTyp.autoFitFullScreen
+                        ? 'bg-emerald-600/35 text-emerald-100 font-semibold'
+                        : 'text-violet-300 hover:bg-violet-500/25'
+                    }`}
+                  >
+                    Penuh
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1 px-1.5 h-7 rounded-lg border border-violet-400/25 bg-[#161034] shrink-0">
+                  {TEXT_COLOR_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      onClick={() => updateSchedulePreviewTypography({ textColor: sw.hex })}
+                      title={`Warna Isi Schedule: ${sw.label}`}
+                      className={`h-4 w-4 rounded-sm border transition-transform ${
+                        schedTyp.textColor.toUpperCase() === sw.hex
+                          ? 'border-violet-400 scale-110 ring-1 ring-violet-400'
+                          : 'border-violet-300/40'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={schedTyp.textColor}
+                    onChange={(e) => updateSchedulePreviewTypography({ textColor: e.target.value })}
+                    aria-label="Warna Teks Schedule Kustom"
+                    className="h-4 w-5 cursor-pointer bg-transparent border-0 p-0"
+                  />
+                </div>
+
+                <div className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#161034] overflow-hidden shrink-0">
+                  {(
+                    [
+                      ['left', AlignLeft, 'Rata Kiri'],
+                      ['center', AlignCenter, 'Rata Tengah'],
+                      ['right', AlignRight, 'Rata Kanan'],
+                    ] as const
+                  ).map(([al, Icon, label]) => (
+                    <button
+                      key={al}
+                      type="button"
+                      onClick={() => updateSchedulePreviewTypography({ textAlign: al })}
+                      title={label}
+                      className={`h-7 w-7 flex items-center justify-center transition-colors ${
+                        schedTyp.textAlign === al
+                          ? 'bg-violet-600 text-white'
+                          : 'text-violet-200/75 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex items-center rounded-lg border border-violet-400/25 bg-[#161034] overflow-hidden text-[11px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => updateSchedulePreviewTypography({ textShadow: !schedTyp.textShadow })}
+                    className={`h-7 px-2 whitespace-nowrap ${
+                      schedTyp.textShadow ? 'bg-violet-500/30 text-white font-medium' : 'text-violet-300/65'
+                    }`}
+                  >
+                    Shadow
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateSchedulePreviewTypography({ textOutline: !schedTyp.textOutline })}
+                    className={`h-7 px-2 border-l border-violet-400/20 whitespace-nowrap ${
+                      schedTyp.textOutline ? 'bg-violet-500/30 text-white font-medium' : 'text-violet-300/65'
+                    }`}
+                  >
+                    Outline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSchedulePreviewTypography({
+                        textBackgroundOpacity: schedTyp.textBackgroundOpacity > 0 ? 0 : 0.48,
+                      })
+                    }
+                    className={`h-7 px-2 border-l border-violet-400/20 whitespace-nowrap ${
+                      schedTyp.textBackgroundOpacity > 0
+                        ? 'bg-violet-500/30 text-white font-medium'
+                        : 'text-violet-300/65'
+                    }`}
+                  >
+                    Kotak
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleEditPlaylistItem(activeTypItem)}
+                  className="h-7 px-2.5 rounded-lg border border-violet-400/35 bg-[#161034] hover:bg-violet-600/30 text-violet-100 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <Edit3 className="h-3 w-3" /> Editor Schedule
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveDefaultScheduleTypography(schedTyp);
+                    notify('Gaya ini disimpan sebagai Default Schedule (Tema Default Lagu tidak berubah).');
+                  }}
+                  className="h-7 px-2.5 rounded-lg border border-emerald-400/35 bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-100 text-[11px] font-medium whitespace-nowrap shrink-0"
+                >
+                  Simpan Default Schedule
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const reset = resetDefaultScheduleTypography();
+                    updateSchedulePreviewTypography(reset);
+                    notify('Gaya Schedule dikembalikan ke bawaan Schedule.');
+                  }}
+                  className="h-7 px-2 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset Schedule
+                </button>
+              </div>
+            );
+          }
+
+          if (activeBarCategory === 'media' && activeTypItem) {
+            const isPlayable = isPlayableMediaPlaylistItem(activeTypItem);
+            const curFit = activeTypItem.mediaFit || activeTypItem.slides?.[0]?.imageFit || 'contain';
+            const curLoop = Boolean(activeTypItem.mediaLoop);
+            const curRate = typeof activeTypItem.mediaRate === 'number' ? activeTypItem.mediaRate : 1;
+            return (
+              <div className="px-3 py-2 bg-[#0E0922]/85 flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[11px] font-semibold text-emerald-200 whitespace-nowrap pr-1">
+                  Pengaturan Media
+                </span>
+
+                {isPlayable ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleSavePlaylistMedia(
+                          { ...activeTypItem, mediaLoop: !curLoop },
+                          { sendToPreview: false }
+                        )
+                      }
+                      className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                        curLoop
+                          ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                          : 'border-violet-400/25 bg-[#161034] text-violet-200 hover:text-white'
+                      }`}
+                    >
+                      <Repeat className="h-3 w-3" /> Loop: {curLoop ? 'Aktif' : 'Mati'}
+                    </button>
+
+                    <div className="inline-flex items-center gap-1.5 h-7 px-2 rounded-lg border border-violet-400/25 bg-[#161034]">
+                      <span className="text-[11px] text-violet-200/75">Kecepatan</span>
+                      <select
+                        aria-label="Kecepatan Putar Media Toolbar"
+                        value={String(curRate)}
+                        onChange={(e) =>
+                          void handleSavePlaylistMedia(
+                            { ...activeTypItem, mediaRate: Number(e.target.value) || 1 },
+                            { sendToPreview: false }
+                          )
+                        }
+                        className="bg-transparent text-xs text-white font-mono tabular-nums outline-none"
+                      >
+                        {[0.5, 0.75, 1, 1.25, 1.5].map((r) => (
+                          <option key={r} value={r} className="bg-[#161034]">
+                            {r}x
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleEditPlaylistItem(activeTypItem, { mediaFocus: 'lyrics' })}
+                      className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                        activeTypItem.companionSongId
+                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                          : 'border-violet-400/35 bg-violet-600/25 text-violet-100 hover:bg-violet-600/40'
+                      }`}
+                    >
+                      <Music2 className="h-3 w-3" />
+                      {activeTypItem.companionSongId
+                        ? `Lirik Video: ${activeTypItem.companionSongTitle || 'Terpasang'}`
+                        : 'Pasang Lirik Video (Opsional)'}
+                    </button>
+
+                    {activeTypItem.companionSongId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url =
+                            activeTypItem.backgroundUrl ||
+                            activeTypItem.slides?.[0]?.backgroundUrl ||
+                            '';
+                          const ytId = extractYouTubeVideoId(url || activeTypItem.sourceId || '');
+                          const key = ytId
+                            ? buildMediaSyncKey('youtube', ytId)
+                            : url
+                            ? buildMediaSyncKey(
+                                activeTypItem.operatorNotes === 'audio' ? 'audio' : 'video',
+                                url
+                              )
+                            : '';
+                          if (key) saveMediaSongBinding(key, null);
+                          handleSyncPlaylistCompanion(activeTypItem.id, { companionSongId: null });
+                          notify('Lirik pendamping dilepas — video kembali ke mode bawaan.');
+                        }}
+                        className="h-7 px-2 rounded-lg border border-rose-400/35 bg-rose-500/15 hover:bg-rose-500/30 text-rose-100 text-[11px] font-medium whitespace-nowrap"
+                      >
+                        Putar Video Saja
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="inline-flex rounded-lg border border-violet-400/25 bg-[#161034] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleSavePlaylistMedia(
+                          {
+                            ...activeTypItem,
+                            mediaFit: 'contain',
+                            slides: activeTypItem.slides.map((sl) => ({ ...sl, imageFit: 'contain' })),
+                          },
+                          { sendToPreview: false }
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap ${
+                        curFit === 'contain' ? 'bg-violet-600 text-white' : 'text-violet-200/80'
+                      }`}
+                    >
+                      Utuh (Contain)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleSavePlaylistMedia(
+                          {
+                            ...activeTypItem,
+                            mediaFit: 'cover',
+                            slides: activeTypItem.slides.map((sl) => ({ ...sl, imageFit: 'cover' })),
+                          },
+                          { sendToPreview: false }
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap ${
+                        curFit === 'cover' ? 'bg-violet-600 text-white' : 'text-violet-200/80'
+                      }`}
+                    >
+                      Penuh Layar (Cover)
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleEditPlaylistItem(activeTypItem, { mediaFocus: 'general' })}
+                  className="ml-auto h-7 px-2.5 rounded-lg border border-violet-400/35 bg-[#161034] hover:bg-violet-600/30 text-violet-100 text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <Edit3 className="h-3 w-3" /> Editor Media
+                </button>
+              </div>
+            );
+          }
+
+          return (
           <div className="px-3 py-2 bg-[#0E0922]/85 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[11px] font-semibold text-violet-200 whitespace-nowrap pr-1">
+              Pengaturan Lagu
+            </span>
             <select
               value={previewState.typography.fontFamily}
               onChange={(e) => updateTypography({ fontFamily: e.target.value })}
@@ -5938,7 +6834,8 @@ export function EasyWorshipConsole() {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Inline Lower-Third Live Alert Bar */}
         {alertBarOpen && (
@@ -7895,6 +8792,19 @@ export function EasyWorshipConsole() {
                           <div className="w-full aspect-video shrink-0 bg-black relative overflow-hidden">
                             <ResolvedMediaThumb item={m} />
                             <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                              {!m.id.startsWith('media-bg-') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMediaEditorTarget({ mediaItem: m, initialFocus: 'general' });
+                                    setMediaEditorOpen(true);
+                                  }}
+                                  className="p-1 rounded-full bg-black/65 text-violet-100 hover:text-white hover:bg-black/85"
+                                  title="Buka Editor Media"
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                </button>
+                              )}
                               {!isFolderEntry && (
                                 <button
                                   type="button"
@@ -8161,11 +9071,23 @@ export function EasyWorshipConsole() {
           if (!open) setEditingScheduleItem(null);
         }}
         editingItem={editingScheduleItem}
-        typography={settings.typography}
         mediaItems={mediaItems}
         onMediaUploaded={loadMedia}
-        onUpdateTypography={(patch) => void updateGlobalTypography(patch, { syncLive: syncFontToLive })}
         onSave={handleSaveScheduleItemModal}
+      />
+
+      <MediaItemEditorModal
+        open={mediaEditorOpen}
+        onOpenChange={(open) => {
+          setMediaEditorOpen(open);
+          if (!open) setMediaEditorTarget(null);
+        }}
+        target={mediaEditorTarget}
+        songs={songs}
+        themes={themes}
+        typography={settings.typography}
+        onSavePlaylistMedia={handleSavePlaylistMedia}
+        onSaveLibraryMedia={handleSaveLibraryMedia}
       />
 
       <DocumentImportModal
@@ -8209,10 +9131,16 @@ export function EasyWorshipConsole() {
       </Dialog>
 
       {/* Song Create/Edit Modal */}
-      <Dialog open={songModalOpen} onOpenChange={setSongModalOpen}>
+      <Dialog
+        open={songModalOpen}
+        onOpenChange={(open) => {
+          setSongModalOpen(open);
+          if (!open) setEditingPlaylistSongItemId(null);
+        }}
+      >
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{songForm.id ? 'Edit Lagu Ibadah' : 'Tambah Lagu Baru'}</DialogTitle>
+            <DialogTitle>{songForm.id || editingPlaylistSongItemId ? 'Edit Lagu Ibadah' : 'Tambah Lagu Baru'}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={async (e) => {
@@ -8226,14 +9154,74 @@ export function EasyWorshipConsole() {
                 previewState.typography.longTextPolicy
               );
               const cues = mergeSongCuesOnSave(rawInput, slides, songForm.cues);
-              if (songForm.id) {
-                await api.updateSong(songForm.id, { ...songForm, rawLyrics: cleanRaw, slides, cues });
-                syncSongCuesAcrossWorkspace(songForm.id, cues);
-                notify('Lagu diperbarui (penanda A/R/E terintegrasi ke Preview & tidak tampil di Live).');
-              } else {
+              const targetSongId = songForm.id;
+              if (targetSongId) {
+                await api.updateSong(targetSongId, { ...songForm, rawLyrics: cleanRaw, slides, cues });
+                syncSongCuesAcrossWorkspace(targetSongId, cues);
+              } else if (!editingPlaylistSongItemId) {
                 await api.createSong({ ...songForm, rawLyrics: cleanRaw, slides, cues });
-                notify('Lagu ditambahkan (penanda A/R/E siap dikontrol di kolom Preview).');
               }
+
+              // Sync updated title, artist, lyrics & slides back into matching Playlist / Preview / Live song items
+              const isAffectedSongItem = (it: PlaylistItem) =>
+                it.type === 'song' &&
+                ((editingPlaylistSongItemId && it.id === editingPlaylistSongItemId) ||
+                  (targetSongId && it.sourceId === targetSongId));
+
+              if (playlist.some(isAffectedSongItem)) {
+                const updatedPlaylist = playlist.map((it) => {
+                  if (!isAffectedSongItem(it)) return it;
+                  const itemSlides = slides.map((sl) => ({
+                    ...sl,
+                    backgroundType: it.backgroundType,
+                    backgroundUrl: it.backgroundUrl,
+                    motionPreset: it.motionPreset,
+                    motionConfig: it.motionConfig,
+                    customMotionPalette: it.customMotionPalette,
+                    backgroundColor: it.backgroundColor,
+                  }));
+                  return {
+                    ...it,
+                    title: songForm.title,
+                    subtitle: songForm.artist || it.subtitle,
+                    rawLyrics: cleanRaw,
+                    slides: itemSlides,
+                    cues,
+                  };
+                });
+                await setPlaylistAndSync(updatedPlaylist);
+                if (previewState.item && isAffectedSongItem(previewState.item)) {
+                  const syncedPreview = updatedPlaylist.find((it) => it.id === previewState.item?.id);
+                  if (syncedPreview) {
+                    setPreviewState((prev) => ({
+                      ...prev,
+                      item: syncedPreview,
+                      slideIndex: Math.min(prev.slideIndex, Math.max(0, syncedPreview.slides.length - 1)),
+                    }));
+                  }
+                }
+                if (
+                  liveState.item &&
+                  !liveState.isLiveLocked &&
+                  !safeLiveGuardActive &&
+                  isAffectedSongItem(liveState.item)
+                ) {
+                  const syncedLive = updatedPlaylist.find((it) => it.id === liveState.item?.id);
+                  if (syncedLive) {
+                    await updateLive({
+                      item: syncedLive,
+                      slideIndex: Math.min(liveState.slideIndex, Math.max(0, syncedLive.slides.length - 1)),
+                    });
+                  }
+                }
+              }
+
+              notify(
+                targetSongId || editingPlaylistSongItemId
+                  ? 'Lagu diperbarui (Playlist, Preview & penanda A/R/E disinkronkan).'
+                  : 'Lagu ditambahkan (penanda A/R/E siap dikontrol di kolom Preview).'
+              );
+              setEditingPlaylistSongItemId(null);
               setSongModalOpen(false);
               await loadSongs();
             }}
@@ -9084,42 +10072,62 @@ export function EasyWorshipConsole() {
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="relative flex-1 min-w-[180px]">
-                      <Search className="h-3.5 w-3.5 text-violet-300/65 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <Input
-                        value={themePickerQuery}
-                        onChange={(e) => setThemePickerQuery(e.target.value)}
-                        placeholder="Cari lagu / item di Playlist..."
-                        className="h-8 pl-8 text-xs"
-                      />
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="relative flex-1 min-w-[180px]">
+                        <Search className="h-3.5 w-3.5 text-violet-300/65 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          value={themePickerQuery}
+                          onChange={(e) => setThemePickerQuery(e.target.value)}
+                          placeholder="Cari lagu / item di Playlist..."
+                          className="h-8 pl-8 text-xs"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matching = filterPlaylistItemsByCategory(playlist, themePickerCategory);
+                            setThemePickerSelectedIds(matching.map((it) => it.id));
+                          }}
+                          className="px-2 py-1 rounded-lg border border-violet-400/30 bg-[#171134] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35 whitespace-nowrap"
+                        >
+                          {themePickerCategory === 'all'
+                            ? `Semua (${playlist.length})`
+                            : `Semua ${
+                                PLAYLIST_CATEGORY_OPTIONS.find((c) => c.id === themePickerCategory)?.shortLabel || ''
+                              } (${playlistCategoryCounts[themePickerCategory]})`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setThemePickerSelectedIds([])}
+                          className="px-2 py-1 rounded-lg border border-violet-400/20 bg-[#140E2C] text-[10.5px] font-medium text-violet-300 hover:text-white whitespace-nowrap"
+                        >
+                          Bersihkan
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setThemePickerSelectedIds(
-                            playlist.filter((it) => it.type === 'song').map((it) => it.id)
-                          )
-                        }
-                        className="px-2 py-1 rounded-lg border border-violet-400/30 bg-[#171134] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35"
-                      >
-                        Semua Lagu
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setThemePickerSelectedIds(playlist.map((it) => it.id))}
-                        className="px-2 py-1 rounded-lg border border-violet-400/30 bg-[#171134] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35"
-                      >
-                        Semua ({playlist.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setThemePickerSelectedIds([])}
-                        className="px-2 py-1 rounded-lg border border-violet-400/20 bg-[#140E2C] text-[10.5px] font-medium text-violet-300 hover:text-white"
-                      >
-                        Bersihkan
-                      </button>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {PLAYLIST_CATEGORY_OPTIONS.map((cat) => {
+                        const cnt = playlistCategoryCounts[cat.id];
+                        if (cat.id !== 'all' && cnt === 0 && themePickerCategory !== cat.id) return null;
+                        const active = themePickerCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setThemePickerCategory(cat.id)}
+                            className={`px-2 py-1 rounded-md text-[10.5px] font-medium border whitespace-nowrap transition-colors ${
+                              active
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                                : 'bg-[#171134] border-violet-400/20 text-violet-200/80 hover:text-white'
+                            }`}
+                          >
+                            {cat.shortLabel} ({cnt})
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -9127,6 +10135,9 @@ export function EasyWorshipConsole() {
                     {playlist
                       .map((it, i) => ({ it, i }))
                       .filter(({ it }) => {
+                        if (themePickerCategory !== 'all' && it.type !== themePickerCategory) {
+                          return false;
+                        }
                         const q = themePickerQuery.trim().toLowerCase();
                         if (!q) return true;
                         return (
@@ -9276,13 +10287,31 @@ export function EasyWorshipConsole() {
 
             return (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 mt-1">
-                {/* Left Pane: Playlist Items */}
+                {/* Left Pane: Playlist Items with Category Filtering */}
                 <div className="md:col-span-5 rounded-xl border border-violet-400/20 bg-[#140E2C]/85 p-3 flex flex-col gap-2.5 min-h-[340px] max-h-[65vh]">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="text-xs font-semibold text-white tabular-nums">
                       Susunan Playlist ({playlistThemeStudioSelectedIds.length}/{playlist.length} dipilih)
                     </span>
                     <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPlaylistThemeStudioSelectedIds(
+                            filterPlaylistItemsByCategory(playlist, playlistThemeStudioCategory).map(
+                              (it) => it.id
+                            )
+                          )
+                        }
+                        className="px-2 py-1 rounded-md border border-violet-400/30 bg-[#1B133D] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35 whitespace-nowrap"
+                      >
+                        {playlistThemeStudioCategory === 'all'
+                          ? 'Pilih Semua'
+                          : `Pilih Semua ${
+                              PLAYLIST_CATEGORY_OPTIONS.find((c) => c.id === playlistThemeStudioCategory)
+                                ?.shortLabel || ''
+                            }`}
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -9294,19 +10323,12 @@ export function EasyWorshipConsole() {
                       >
                         Lagu Saja
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setPlaylistThemeStudioSelectedIds(playlist.map((it) => it.id))}
-                        className="px-2 py-1 rounded-md border border-violet-400/30 bg-[#1B133D] text-[10.5px] font-medium text-violet-100 hover:bg-violet-600/35 whitespace-nowrap"
-                      >
-                        Semua
-                      </button>
                       {selectedHasOverride && (
                         <button
                           type="button"
                           onClick={() => void resetPlaylistItemsThemeToDefault(playlistThemeStudioSelectedIds)}
                           className="px-2 py-1 rounded-md border border-amber-400/45 bg-amber-500/15 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-500/30 inline-flex items-center gap-1 whitespace-nowrap"
-                          title="Kembalikan item terpilih ke Tema Default"
+                          title="Kembalikan item terpilih ke pengaturan default kategorinya"
                         >
                           <RotateCcw className="h-3 w-3" /> Default
                         </button>
@@ -9314,8 +10336,45 @@ export function EasyWorshipConsole() {
                     </div>
                   </div>
 
+                  {/* Category Filter Tabs for Playlist Theme Studio */}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {PLAYLIST_CATEGORY_OPTIONS.map((cat) => {
+                      const cnt = playlistCategoryCounts[cat.id];
+                      if (cat.id !== 'all' && cnt === 0 && playlistThemeStudioCategory !== cat.id) return null;
+                      const active = playlistThemeStudioCategory === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            setPlaylistThemeStudioCategory(cat.id);
+                            if (cat.id !== 'all') {
+                              const matching = filterPlaylistItemsByCategory(playlist, cat.id).map((it) => it.id);
+                              if (matching.length > 0) {
+                                setPlaylistThemeStudioSelectedIds(matching);
+                              }
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-md text-[10.5px] font-medium border whitespace-nowrap transition-colors ${
+                            active
+                              ? 'bg-violet-600 border-violet-400 text-white'
+                              : 'bg-[#191237] border-violet-400/20 text-violet-200/80 hover:text-white'
+                          }`}
+                        >
+                          {cat.shortLabel} ({cnt})
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
-                    {playlist.map((it, idx) => {
+                    {playlist
+                      .map((it, idx) => ({ it, idx }))
+                      .filter(
+                        ({ it }) =>
+                          playlistThemeStudioCategory === 'all' || it.type === playlistThemeStudioCategory
+                      )
+                      .map(({ it, idx }) => {
                       const isSelected = selectedIdSet.has(it.id);
                       const customTh =
                         it.playlistThemeOverride && it.themeId

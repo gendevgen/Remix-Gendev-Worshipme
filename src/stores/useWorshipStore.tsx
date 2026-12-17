@@ -25,6 +25,11 @@ import {
   mergeWithBuiltInBibleThemes,
   mergeWithBuiltInThemes,
 } from '@/src/utils/worshipThemes';
+import {
+  getDefaultBackgroundForScheduleKind,
+  isIndependentScheduleType,
+  loadDefaultScheduleTypography,
+} from '@/src/utils/scheduleSlides';
 import { extractYouTubeVideoId } from '@/src/utils/youtube';
 import {
   buildMediaSyncKey,
@@ -1397,7 +1402,12 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       if (matchedIdx >= 0) {
         lastKnownPlaylistIndexRef.current = matchedIdx;
       }
-      const effectiveTyp: TypographyConfig = item.customTypography
+      const effectiveTyp: TypographyConfig = isIndependentScheduleType(item.type)
+        ? normalizeStableTypography({
+            ...loadDefaultScheduleTypography(),
+            ...(item.customTypography || {}),
+          })
+        : item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
         : normalizeStableTypography({ ...settings.typography });
       const maxSlideIdx = Math.max(0, (item.slides?.length ?? 1) - 1);
@@ -1679,10 +1689,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           youtubeVideoId: ytId,
           activeMediaSeekSec: resumeSec,
           activeMediaSeekNonce: Date.now(),
-          activeMediaRate: snap?.playbackRate ?? 1,
-          activeMediaLoop: snap?.loop ?? false,
+          activeMediaRate: snap?.playbackRate ?? item.mediaRate ?? 1,
+          activeMediaLoop: snap?.loop ?? item.mediaLoop ?? false,
           mediaIsPlaying: true,
-          mediaVolume: snap && snap.volume > 0.05 ? snap.volume : 0.9,
+          mediaVolume:
+            snap && snap.volume > 0.05
+              ? snap.volume
+              : typeof item.mediaVolume === 'number'
+              ? item.mediaVolume
+              : 0.9,
           isBlackScreen: false,
           isClearScreen: true,
           isLogoScreen: false,
@@ -1706,10 +1721,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             youtubeVideoId: null,
             activeMediaSeekSec: resumeSec,
             activeMediaSeekNonce: Date.now(),
-            activeMediaRate: snap?.playbackRate ?? 1,
-            activeMediaLoop: snap?.loop ?? false,
+            activeMediaRate: snap?.playbackRate ?? item.mediaRate ?? 1,
+            activeMediaLoop: snap?.loop ?? item.mediaLoop ?? false,
             mediaIsPlaying: true,
-            mediaVolume: snap && snap.volume > 0.05 ? snap.volume : 0.9,
+            mediaVolume:
+              snap && snap.volume > 0.05
+                ? snap.volume
+                : typeof item.mediaVolume === 'number'
+                ? item.mediaVolume
+                : 0.9,
             isBlackScreen: false,
             isClearScreen: !isAudioTrack,
             isLogoScreen: false,
@@ -1749,8 +1769,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     if (matchedIdx >= 0) {
       lastKnownPlaylistIndexRef.current = matchedIdx;
     }
+    const isScheduleItem = isIndependentScheduleType(previewState.item.type);
     const effectiveTyp: TypographyConfig = normalizeStableTypography(
-      previewState.item.customTypography
+      isScheduleItem
+        ? {
+            ...loadDefaultScheduleTypography(),
+            ...(previewState.item.customTypography || {}),
+            ...previewState.typography,
+          }
+        : previewState.item.customTypography
         ? {
             ...settings.typography,
             ...previewState.item.customTypography,
@@ -1761,7 +1788,13 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             ...previewState.typography,
           }
     );
-    const syncedItem: PlaylistItem = previewState.item.customTypography
+    const syncedItem: PlaylistItem = isScheduleItem
+      ? {
+          ...previewState.item,
+          themeId: undefined,
+          customTypography: effectiveTyp,
+        }
+      : previewState.item.customTypography
       ? {
           ...previewState.item,
           customTypography: effectiveTyp,
@@ -1816,6 +1849,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       }
       const effectiveTyp: TypographyConfig = keepTemporaryTyp
         ? normalizeStableTypography({ ...previewStateRef.current.typography })
+        : isIndependentScheduleType(item.type)
+        ? normalizeStableTypography({
+            ...loadDefaultScheduleTypography(),
+            ...(item.customTypography || {}),
+          })
         : item.customTypography
         ? normalizeStableTypography({ ...settings.typography, ...item.customTypography })
         : normalizeStableTypography({ ...settings.typography });
@@ -2005,13 +2043,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         };
       };
 
-      setPreviewState((prev) => ({
-        ...prev,
-        typography: prev.item?.customTypography
-          ? normalizeStableTypography({ ...nextTyp, ...prev.item.customTypography })
-          : nextTyp,
-        item: prev.item ? reflowSongItem(prev.item) : null,
-      }));
+      setPreviewState((prev) => {
+        if (prev.item && isIndependentScheduleType(prev.item.type)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          typography: prev.item?.customTypography
+            ? normalizeStableTypography({ ...nextTyp, ...prev.item.customTypography })
+            : nextTyp,
+          item: prev.item ? reflowSongItem(prev.item) : null,
+        };
+      });
 
       if (playlist.length > 0) {
         const nextPlaylist = playlist.map(reflowSongItem);
@@ -2022,14 +2065,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         if (safeLiveGuardActiveRef.current) {
           markSafeLivePendingChange('Pengaturan & Gaya Teks');
         } else {
+          const liveItem = liveStateRef.current.item;
+          const liveIsSchedule = Boolean(liveItem && isIndependentScheduleType(liveItem.type));
           await updateLive({
-            typography: liveStateRef.current.item?.customTypography
-              ? normalizeStableTypography({ ...nextTyp, ...liveStateRef.current.item.customTypography })
+            typography: liveIsSchedule
+              ? liveStateRef.current.typography
+              : liveItem?.customTypography
+              ? normalizeStableTypography({ ...nextTyp, ...liveItem.customTypography })
               : nextTyp,
             bibleTypography: normalized.bibleTypography
               ? { ...normalized.bibleTypography }
               : undefined,
-            item: liveStateRef.current.item ? reflowSongItem(liveStateRef.current.item) : liveStateRef.current.item,
+            item: liveItem ? reflowSongItem(liveItem) : liveItem,
           });
         }
       }
@@ -2089,7 +2136,10 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       const nextBgColor =
         theme.backgroundType === 'color' ? theme.backgroundColor || '#090D1F' : undefined;
 
-      const baseGlobalTyp = normalizeStableTypography(settingsRef.current.typography);
+      const baseTypSource = isIndependentScheduleType(it.type)
+        ? loadDefaultScheduleTypography()
+        : settingsRef.current.typography;
+      const baseGlobalTyp = normalizeStableTypography(baseTypSource);
       const themeScalingMode =
         theme.typography.textScalingMode ??
         (theme.typography.autoFitFullScreen ? 'fill' : 'consistent');
@@ -2098,8 +2148,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         : normalizeStableTypography({
             ...baseGlobalTyp,
             ...theme.typography,
+            ...(isIndependentScheduleType(it.type)
+              ? {
+                  titleColor: it.customTypography?.titleColor || theme.typography.textColor || baseGlobalTyp.titleColor,
+                  subtitleColor: it.customTypography?.subtitleColor || baseGlobalTyp.subtitleColor,
+                  titleUppercase: it.customTypography?.titleUppercase ?? baseGlobalTyp.titleUppercase,
+                  showTitleDivider: it.customTypography?.showTitleDivider ?? baseGlobalTyp.showTitleDivider,
+                }
+              : {}),
             textScalingMode: themeScalingMode,
             autoFitFullScreen: themeScalingMode === 'fill',
+            textGlow: false,
+            textGlowIntensity: 0,
           });
 
       const finalTyp = normalizeStableTypography({
@@ -2109,6 +2169,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           ? { longTextPolicy: options.overrideLongTextPolicy }
           : {}),
       });
+
+      // Media items must retain their actual video/image/audio source URL rather than replacing it with theme backdrop
+      if (it.type === 'media') {
+        return {
+          ...it,
+          themeId: theme.id,
+          companionThemeId: it.companionSongId ? theme.id : it.companionThemeId,
+          customTypography: options?.inheritGlobalTypography ? undefined : finalTyp,
+        };
+      }
 
       const sourceLyrics =
         it.type === 'song'
@@ -2376,7 +2446,12 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         it: PlaylistItem | null,
         currentTyp: TypographyConfig
       ): { item: PlaylistItem | null; typography: TypographyConfig } => {
-        const restoredTyp = it?.customTypography
+        const restoredTyp = isIndependentScheduleType(it?.type)
+          ? normalizeStableTypography({
+              ...loadDefaultScheduleTypography(),
+              ...(it?.customTypography || {}),
+            })
+          : it?.customTypography
           ? normalizeStableTypography({ ...baseGlobalTyp, ...it.customTypography })
           : baseGlobalTyp;
         if (
@@ -2497,14 +2572,22 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       };
 
       const activePreviewId = previewState.item?.id;
+      const previewIsSchedule = Boolean(
+        previewState.item && isIndependentScheduleType(previewState.item.type)
+      );
       const nextPreviewItem = previewState.item
-        ? reflowWithPatch(previewState.item, true)
+        ? reflowWithPatch(previewState.item, !previewIsSchedule)
         : null;
-      const nextPreviewTyp: TypographyConfig = nextPreviewItem?.customTypography
+      const nextPreviewTyp: TypographyConfig = previewIsSchedule
+        ? previewState.typography
+        : nextPreviewItem?.customTypography
         ? normalizeStableTypography({ ...nextTyp, ...nextPreviewItem.customTypography })
         : nextTyp;
 
       setPreviewState((prev) => {
+        if (prev.item && isIndependentScheduleType(prev.item.type)) {
+          return prev;
+        }
         const updatedItem = prev.item ? reflowWithPatch(prev.item, true) : null;
         return {
           ...prev,
@@ -2561,17 +2644,22 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         } else {
           const prevLiveSnapshot = liveStateRef.current;
           const currentLiveItem = prevLiveSnapshot.item;
+          const liveIsSchedule = Boolean(
+            currentLiveItem && isIndependentScheduleType(currentLiveItem.type)
+          );
           const nextLiveItem = currentLiveItem
             ? reflowWithPatch(
                 currentLiveItem,
-                Boolean(
-                  activePreviewId && currentLiveItem.id === activePreviewId
-                ) || !currentLiveItem.customTypography
+                !liveIsSchedule &&
+                  (Boolean(activePreviewId && currentLiveItem.id === activePreviewId) ||
+                    !currentLiveItem.customTypography)
               )
             : null;
-          const nextLiveTyp: TypographyConfig = nextLiveItem?.customTypography
+          const nextLiveTyp: TypographyConfig = liveIsSchedule
+            ? prevLiveSnapshot.typography
+            : nextLiveItem?.customTypography
             ? normalizeStableTypography({ ...nextTyp, ...nextLiveItem.customTypography })
-            : currentLiveItem?.id === activePreviewId
+            : currentLiveItem?.id === activePreviewId && !previewIsSchedule
             ? nextPreviewTyp
             : nextTyp;
           const livePatch: Partial<LiveState> = {
@@ -2750,7 +2838,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
 
       setPreviewState((prev) => {
         if (!shouldRefreshItem(prev.item)) {
-          return shouldBeDefault ? { ...prev, typography: nextTyp } : prev;
+          return shouldBeDefault && !prev.item ? { ...prev, typography: nextTyp } : prev;
         }
         const updatedItem = applyThemeToPlaylistItem(prev.item!, updatedTheme, {
           inheritGlobalTypography: isBoundToGlobal(prev.item!),
@@ -2790,7 +2878,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             ),
             typography: isBoundToGlobal(currentLive) ? nextTyp : updatedTheme.typography,
           });
-        } else if (shouldBeDefault) {
+        } else if (shouldBeDefault && !liveStateRef.current.item) {
           await updateLive({ typography: nextTyp });
         }
       }
@@ -2879,8 +2967,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         applyThemeToPlaylistItem(it, theme, { inheritGlobalTypography: true });
 
       setPreviewState((prev) => {
-        if (!prev.item || prev.item.type !== 'song') {
+        if (!prev.item) {
           return { ...prev, typography: nextTyp };
+        }
+        if (prev.item.type !== 'song') {
+          return prev;
         }
         // Keep Playlist-only custom themed items intact when changing the global Default Theme
         if (prev.item.playlistThemeOverride) {
@@ -2965,7 +3056,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             ),
             typography: nextTyp,
           });
-        } else if (!liveStateRef.current.item?.playlistThemeOverride) {
+        } else if (!liveStateRef.current.item) {
           await updateLive({ typography: nextTyp });
         }
       }
@@ -3108,11 +3199,16 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       setPreviewState((prev) => {
         if (!prev.item || !updatedMap.has(prev.item.id)) return prev;
         const updated = updatedMap.get(prev.item.id)!;
+        const resolvedTyp = updated.customTypography
+          ? normalizeStableTypography({ ...prev.typography, ...updated.customTypography })
+          : isIndependentScheduleType(updated.type)
+          ? prev.typography
+          : effectiveTyp;
         return {
           ...prev,
           item: updated,
           slideIndex: Math.min(prev.slideIndex, Math.max(0, updated.slides.length - 1)),
-          typography: effectiveTyp,
+          typography: resolvedTyp,
         };
       });
 
@@ -3123,13 +3219,21 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           markSafeLivePendingChange(`Tema Khusus Playlist "${targetTheme.name}"`);
         } else {
           const updatedLive = updatedMap.get(currentLiveItem.id)!;
+          const resolvedLiveTyp = updatedLive.customTypography
+            ? normalizeStableTypography({
+                ...liveStateRef.current.typography,
+                ...updatedLive.customTypography,
+              })
+            : isIndependentScheduleType(updatedLive.type)
+            ? liveStateRef.current.typography
+            : effectiveTyp;
           await updateLive({
             item: updatedLive,
             slideIndex: Math.min(
               liveStateRef.current.slideIndex,
               Math.max(0, updatedLive.slides.length - 1)
             ),
-            typography: effectiveTyp,
+            typography: resolvedLiveTyp,
           });
         }
       }
@@ -3151,7 +3255,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  // Reset specific Playlist item(s)' custom themes back to the global Default Theme in one batch
+  // Reset specific Playlist item(s)' custom themes back to their category default without cross-contaminating Song defaults
   const resetPlaylistItemsThemeToDefault = useCallback(
     async (itemIds: string[]) => {
       const idSet = new Set(itemIds.filter(Boolean));
@@ -3167,6 +3271,44 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         if (!idSet.has(it.id)) return it;
         resetCount += 1;
         singleTitle = it.title;
+        if (isIndependentScheduleType(it.type)) {
+          const schedTyp = normalizeStableTypography(loadDefaultScheduleTypography());
+          const defaultSchedBg = getDefaultBackgroundForScheduleKind(it.type);
+          const restoredSched: PlaylistItem = {
+            ...it,
+            themeId: undefined,
+            playlistThemeOverride: false,
+            backgroundType: 'image',
+            backgroundUrl: defaultSchedBg,
+            motionPreset: undefined,
+            motionConfig: undefined,
+            customMotionPalette: undefined,
+            backgroundColor: undefined,
+            customTypography: schedTyp,
+            slides: (it.slides || []).map((sl) => ({
+              ...sl,
+              backgroundType: 'image',
+              backgroundUrl: defaultSchedBg,
+              motionPreset: undefined,
+              motionConfig: undefined,
+              customMotionPalette: undefined,
+              backgroundColor: undefined,
+            })),
+          };
+          restoredMap.set(it.id, restoredSched);
+          return restoredSched;
+        }
+        if (it.type === 'media') {
+          const restoredMedia: PlaylistItem = {
+            ...it,
+            themeId: undefined,
+            playlistThemeOverride: false,
+            customTypography: undefined,
+            companionThemeId: undefined,
+          };
+          restoredMap.set(it.id, restoredMedia);
+          return restoredMedia;
+        }
         const restored: PlaylistItem = {
           ...applyThemeToPlaylistItem(it, defaultT, { inheritGlobalTypography: true }),
           playlistThemeOverride: false,
@@ -3180,17 +3322,23 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       setPreviewState((prev) => {
         if (!prev.item || !restoredMap.has(prev.item.id)) return prev;
         const restored = restoredMap.get(prev.item.id)!;
+        const nextTyp = restored.customTypography
+          ? normalizeStableTypography({ ...defaultTyp, ...restored.customTypography })
+          : defaultTyp;
         return {
           ...prev,
           item: restored,
           slideIndex: Math.min(prev.slideIndex, Math.max(0, restored.slides.length - 1)),
-          typography: defaultTyp,
+          typography: nextTyp,
         };
       });
 
       const currentLive = liveStateRef.current.item;
       if (!liveStateRef.current.isLiveLocked && currentLive && restoredMap.has(currentLive.id)) {
         const restored = restoredMap.get(currentLive.id)!;
+        const nextLiveTyp = restored.customTypography
+          ? normalizeStableTypography({ ...defaultTyp, ...restored.customTypography })
+          : defaultTyp;
         if (safeLiveGuardActiveRef.current) {
           markSafeLivePendingChange(`Reset Tema Default "${restored.title}"`);
         } else {
@@ -3200,15 +3348,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
               liveStateRef.current.slideIndex,
               Math.max(0, restored.slides.length - 1)
             ),
-            typography: defaultTyp,
+            typography: nextLiveTyp,
           });
         }
       }
 
       notify(
         resetCount === 1
-          ? `"${singleTitle}" dikembalikan ke Tema Default (${defaultT.name}).`
-          : `${resetCount} item Playlist dikembalikan ke Tema Default (${defaultT.name}).`
+          ? `"${singleTitle}" dikembalikan ke pengaturan default kategorinya.`
+          : `${resetCount} item Playlist dikembalikan ke pengaturan default kategorinya.`
       );
     },
     [

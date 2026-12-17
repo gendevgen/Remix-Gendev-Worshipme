@@ -12,6 +12,8 @@ import {
   parseImportedThemesJson,
 } from '../src/utils/themePortability';
 import { DEFAULT_TYPOGRAPHY } from '../src/utils/dynamicLyrics';
+import { TYPOGRAPHY_STYLE_LIBRARY } from '../src/utils/typographyLibrary';
+import { generateOfflineMotionThemes } from '../src/utils/offlineMotionGenerator';
 import type { TextEntranceAnimation, WorshipTheme } from '../src/types';
 
 describe('Theme Portability & New Lyric Animations', () => {
@@ -186,5 +188,19 @@ describe('Theme Portability & New Lyric Animations', () => {
     expect(() => parseImportedThemesJson('{"hello":"world"}')).toThrow();
     expect(() => parseImportedThemesJson('[]')).toThrow();
     expect(() => parseImportedThemesJson('not-json')).toThrow();
+  });
+
+  it('enforces zero glow across all built-in themes, typography library presets, and offline generated themes', () => {
+    for (const theme of BUILT_IN_WORSHIP_THEMES) {
+      expect(Boolean(theme.typography.textGlow)).toBe(false);
+    }
+    for (const preset of TYPOGRAPHY_STYLE_LIBRARY) {
+      expect(Boolean(preset.patch.textGlow)).toBe(false);
+    }
+    const generated = generateOfflineMotionThemes({ count: 6, seed: 42 });
+    for (const theme of generated) {
+      expect(Boolean(theme.typography.textGlow)).toBe(false);
+      expect(theme.typography.textGlowIntensity).toBe(0);
+    }
   });
 });

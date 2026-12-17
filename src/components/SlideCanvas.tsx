@@ -857,17 +857,17 @@ function renderTemaProceduralArt(preset: MotionBackdropPreset, uid: string) {
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={`${uid}-neon-glow-core`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.85" />
-            <stop offset="50%" stopColor="#1d4ed8" stopOpacity="0.5" />
+          <radialGradient id={`${uid}-neon-midnight-core`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#1e3a8a" stopOpacity="0.62" />
+            <stop offset="60%" stopColor="#0f286e" stopOpacity="0.34" />
             <stop offset="100%" stopColor="#091b4c" stopOpacity="0" />
           </radialGradient>
         </defs>
-        <ellipse cx="960" cy="540" rx="720" ry="420" fill={`url(#${uid}-neon-glow-core)`} />
-        <circle cx="960" cy="540" r="540" fill="none" stroke="#60a5fa" strokeWidth="3" opacity="0.45" />
-        <circle cx="960" cy="540" r="380" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.55" />
-        <path d="M0,540 L1920,540" stroke="#38bdf8" strokeWidth="2" opacity="0.35" />
-        <path d="M960,0 L960,1080" stroke="#38bdf8" strokeWidth="2" opacity="0.35" />
+        <ellipse cx="960" cy="540" rx="720" ry="420" fill={`url(#${uid}-neon-midnight-core)`} />
+        <circle cx="960" cy="540" r="540" fill="none" stroke="#60a5fa" strokeWidth="2.5" opacity="0.38" />
+        <circle cx="960" cy="540" r="380" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.45" />
+        <path d="M0,540 L1920,540" stroke="#38bdf8" strokeWidth="1.5" opacity="0.28" />
+        <path d="M960,0 L960,1080" stroke="#38bdf8" strokeWidth="1.5" opacity="0.28" />
       </svg>
     );
   }
@@ -2274,15 +2274,10 @@ export const SlideCanvas = React.memo(function SlideCanvas({
     );
   }
 
-  const glowIntensity = typography.textGlow ? Math.max(0.1, Math.min(1, typography.textGlowIntensity ?? 0.45)) : 0;
-  const glowColorHex = typography.textGlowColor || typography.accentColor || '#A78BFA';
-  const textGlowLayer = typography.textGlow
-    ? `0 0 ${Math.max(6, Math.round(28 * glowIntensity * textScale))}px ${glowColorHex}, 0 0 ${Math.max(12, Math.round(56 * glowIntensity * textScale))}px ${glowColorHex}`
-    : '';
   const baseDropShadow = typography.textShadow
     ? `0 ${Math.max(1, Math.round(5 * textScale))}px ${Math.max(4, Math.round(24 * textScale))}px rgba(0,0,0,0.95), 0 ${Math.max(1, Math.round(2 * textScale))}px ${Math.max(2, Math.round(8 * textScale))}px rgba(0,0,0,0.88)`
     : '';
-  const textShadowStyle = [textGlowLayer, baseDropShadow].filter(Boolean).join(', ') || 'none';
+  const textShadowStyle = baseDropShadow || 'none';
   const previewShadowStyle = typography.textShadow
     ? `0 ${Math.max(1, Math.round(3 * textScale))}px ${Math.max(3, Math.round(16 * textScale))}px rgba(0,0,0,0.88)`
     : 'none';
@@ -3038,7 +3033,6 @@ export const SlideCanvas = React.memo(function SlideCanvas({
               effect === 'blockbuster_clean_stack' ||
               effect === 'script_celestial_ink' ||
               effect === 'brush_swoosh_underline';
-            const neonGlowShadow = `0 0 ${Math.max(2, Math.round(10 * textScale))}px rgba(255,255,255,0.9), 0 0 ${Math.max(4, Math.round(24 * textScale))}px ${typography.accentColor || '#2563EB'}, 0 0 ${Math.max(8, Math.round(48 * textScale))}px #1D4ED8`;
             const neonStrokeWidth = Math.max(1.1, Number((3.4 * textScale).toFixed(2)));
             const ruleWidth = textAlign === 'center' ? '76%' : '88%';
             const ruleHeight = Math.max(1, Math.round(3.5 * textScale));
@@ -3141,7 +3135,7 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   effect === 'split_highlight'
                     ? {
                         color: accentHex,
-                        textShadow: `0 0 ${Math.max(4, Math.round(18 * textScale))}px ${accentHex}, ${textShadowStyle}`,
+                        textShadow: textShadowStyle,
                       }
                     : effect === 'duotone_clean' && lineIdx % 2 === 1
                     ? { color: typography.textColor }
@@ -3306,15 +3300,13 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                   effect === 'serif_sans_contrast'
                 ? 'none'
                 : effect === 'neon_blue_outline'
-                ? neonGlowShadow
+                ? textShadowStyle
                 : effect === 'gold_leaf_glow'
-                ? `0 0 ${Math.max(4, Math.round(22 * textScale))}px rgba(250, 204, 21, ${
-                    isGoldHero ? '0.62' : '0.32'
-                  }), ${textShadowStyle}`
+                ? textShadowStyle
                 : isRoyalGoldSilver
                 ? 'none'
                 : motionStyle === 'cinematic_glow'
-                ? `0 0 ${Math.max(6, Math.round(28 * textScale))}px rgba(255,255,255,0.34), ${textShadowStyle}`
+                ? textShadowStyle
                 : textShadowStyle;
 
               const color =
@@ -3391,8 +3383,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
                     WebkitTextFillColor: 'transparent',
                     color: 'transparent',
                     filter: isRoyalSilverLine
-                      ? `drop-shadow(0 ${Math.max(2, Math.round(5 * textScale))}px ${Math.max(4, Math.round(12 * textScale))}px rgba(2,6,23,0.94)) drop-shadow(0 0 ${Math.max(3, Math.round(10 * textScale))}px rgba(226,232,240,0.32))`
-                      : `drop-shadow(0 ${Math.max(2, Math.round(5 * textScale))}px ${Math.max(4, Math.round(14 * textScale))}px rgba(10,6,2,0.95)) drop-shadow(0 0 ${Math.max(4, Math.round(16 * textScale))}px rgba(250,204,21,0.45))`,
+                      ? `drop-shadow(0 ${Math.max(2, Math.round(5 * textScale))}px ${Math.max(4, Math.round(12 * textScale))}px rgba(2,6,23,0.94))`
+                      : `drop-shadow(0 ${Math.max(2, Math.round(5 * textScale))}px ${Math.max(4, Math.round(14 * textScale))}px rgba(10,6,2,0.95))`,
                   }
                 : isGradientText
                 ? {
