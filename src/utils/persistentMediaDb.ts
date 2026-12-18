@@ -214,6 +214,68 @@ export async function resolvePersistentMediaDataUrl(url?: string | null): Promis
   });
 }
 
+export interface PersistentMediaRecordExport {
+  id: string;
+  ref: string;
+  blob: Blob;
+  mimeType: string;
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
+export async function listAllPersistentMediaRecords(): Promise<PersistentMediaRecordExport[]> {
+  try {
+    const db = await openMediaDb();
+    return await new Promise<PersistentMediaRecordExport[]>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = Array.isArray(req.result) ? (req.result as StoredBlobRecord[]) : [];
+        resolve(
+          rows
+            .filter((r) => r && typeof r.id === 'string' && r.blob instanceof Blob)
+            .map((r) => ({
+              id: r.id,
+              ref: makePersistentMediaRef(r.id),
+              blob: r.blob,
+              mimeType: r.mimeType || r.blob.type || 'application/octet-stream',
+              name: r.name || r.id,
+              size: r.size || r.blob.size,
+              createdAt: r.createdAt || new Date().toISOString(),
+            }))
+        );
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function clearAllPersistentMediaBlobs(): Promise<void> {
+  for (const [, objUrl] of resolvedObjectUrlCache.entries()) {
+    try {
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+  resolvedObjectUrlCache.clear();
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore clear errors
+  }
+}
+
 export async function deletePersistentMediaBlob(refOrId: string): Promise<void> {
   const id = isPersistentMediaRef(refOrId) ? extractPersistentMediaId(refOrId) : refOrId;
   const ref = makePersistentMediaRef(id);

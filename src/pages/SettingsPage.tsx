@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Archive,
   BookOpen,
+  CheckCircle2,
   Clock,
   Download,
   ExternalLink,
@@ -12,6 +15,7 @@ import {
   FolderSearch,
   HardDrive,
   Image as ImageIcon,
+  Laptop,
   Maximize2,
   MessageSquare,
   Monitor,
@@ -56,7 +60,19 @@ import {
   TEXT_EFFECT_OPTIONS,
   WORSHIP_FONT_OPTIONS,
 } from '@/src/utils/worshipThemes';
-import { savePersistentMediaFromFile } from '@/src/utils/persistentMediaDb';
+import {
+  listAllPersistentMediaRecords,
+  savePersistentMediaFromFile,
+} from '@/src/utils/persistentMediaDb';
+import {
+  createPortableBackupArchive,
+  formatBackupBytes,
+  inspectPortableBackupFile,
+  restorePortableBackupFile,
+  type BackupProgressInfo,
+  type BackupRestoreMode,
+  type PortableBackupSummary,
+} from '@/src/utils/portableBackup';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Slider, Switch } from '@/src/components/ui/controls';
@@ -159,6 +175,26 @@ export function SettingsPage() {
     platform: 'windows-public-docs' | 'local-server';
   } | null>(null);
   const [storageBusy, setStorageBusy] = useState(false);
+  const [includeMediaInBackup, setIncludeMediaInBackup] = useState(true);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<BackupProgressInfo | null>(null);
+  const [currentLaptopStats, setCurrentLaptopStats] = useState<{
+    songs: number;
+    media: number;
+    services: number;
+    playlist: number;
+    customThemes: number;
+    idbCount: number;
+    idbBytes: number;
+  } | null>(null);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+  const [pendingRestoreSummary, setPendingRestoreSummary] = useState<PortableBackupSummary | null>(null);
+  const [restoreMode, setRestoreMode] = useState<BackupRestoreMode>('replace');
+  const [restoreCompleteInfo, setRestoreCompleteInfo] = useState<{
+    summary: PortableBackupSummary;
+    restoredAssets: number;
+    mode: BackupRestoreMode;
+  } | null>(null);
   const desktopMode = isTauriDesktop();
   const [activeSection, setActiveSection] = useState<
     | 'general'
@@ -273,37 +309,126 @@ export function SettingsPage() {
     }
   };
 
+  useEffect(() => {
+    if (activeSection !== 'backup') return;
+    let active = true;
+    void (async () => {
+      try {
+        const [songs, media, services, pres, idbRecords] = await Promise.all([
+          api.getSongs().catch(() => []),
+          api.getMedia().catch(() => []),
+          api.getServices().catch(() => []),
+          api.getPresentationState().catch(() => null),
+          listAllPersistentMediaRecords().catch(() => []),
+        ]);
+        if (!active) return;
+        setCurrentLaptopStats({
+          songs: Array.isArray(songs) ? songs.length : 0,
+          media: Array.isArray(media) ? media.length : 0,
+          services: Array.isArray(services) ? services.length : 0,
+          playlist: Array.isArray(pres?.playlist) ? pres.playlist.length : 0,
+          customThemes: Array.isArray(settings.customThemes) ? settings.customThemes.length : 0,
+          idbCount: idbRecords.length,
+          idbBytes: idbRecords.reduce((acc, r) => acc + (Number(r.size) || 0), 0),
+        });
+      } catch {
+        // Ignore transient stats lookup error
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeSection, settings.customThemes]);
+
   const handleSave = async () => {
     await updateSettings(draft);
     notify('Semua pengaturan berhasil disimpan permanen.');
   };
 
-  const handleExportBackup = async () => {
-    const data = await api.exportBackup();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `gendev-worshipme-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    notify('Backup database SQLite berhasil diunduh.');
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleExportPortableArchive = async () => {
+    setBackupBusy(true);
+    setBackupProgress({ phase: 'collecting', percent: 5, detail: 'Menyiapkan paket migrasi...' });
+    try {
+      const { blob, filename, manifest } = await createPortableBackupArchive({
+        includeMediaAssets: includeMediaInBackup,
+        onProgress: (info) => setBackupProgress(info),
+      });
+      triggerBlobDownload(blob, filename);
+      notify(
+        `Paket migrasi (${manifest.summary.songCount} lagu, ${manifest.summary.customThemeCount} tema kustom, ${manifest.summary.assetFileCount} file media) berhasil diunduh.`
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat paket backup migrasi.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleExportBackupJson = async () => {
+    setBackupBusy(true);
+    try {
+      const data = await api.exportBackup({ compact: true });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      triggerBlobDownload(blob, `gendev-worshipme-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      notify('Backup ringkas (.json) berhasil diunduh.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengekspor backup JSON.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleSelectRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.currentTarget.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}'));
-        await api.restoreBackup(parsed);
-        notify('Database berhasil di-restore dari file backup.');
-      } catch (err) {
-        notify(err instanceof Error ? err.message : 'File backup tidak valid');
-      }
-    };
-    reader.readAsText(file);
+    setRestoreCompleteInfo(null);
+    setBackupBusy(true);
+    try {
+      const summary = await inspectPortableBackupFile(file);
+      setPendingRestoreFile(file);
+      setPendingRestoreSummary(summary);
+    } catch (err) {
+      setPendingRestoreFile(null);
+      setPendingRestoreSummary(null);
+      notify(err instanceof Error ? err.message : 'File backup tidak valid atau rusak.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestoreFile) return;
+    setBackupBusy(true);
+    setBackupProgress({ phase: 'unpacking', percent: 5, detail: 'Memulai pemulihan data...' });
+    try {
+      const result = await restorePortableBackupFile(pendingRestoreFile, {
+        mode: restoreMode,
+        onProgress: (info) => setBackupProgress(info),
+      });
+      setRestoreCompleteInfo(result);
+      setPendingRestoreFile(null);
+      setPendingRestoreSummary(null);
+      await refreshAllState();
+      notify(
+        `Restore selesai (${result.summary.songCount} lagu, ${result.summary.customThemeCount} tema, ${result.restoredAssets} file media dipulihkan).`
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memulihkan data backup.');
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   return (
@@ -2679,37 +2804,324 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* Section 6: Backup, Restore & Updates */}
+      {/* Section 6: Backup, Pindah Laptop & Restore */}
       {activeSection === 'backup' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Backup, Restore &amp; Pembaruan Aplikasi</CardTitle>
-            <CardDescription>
-              Versi Saat Ini: <span className="font-mono text-violet-200">{draft.updates.currentVersion}</span> · Channel:{' '}
-              {draft.updates.channel}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
-            <Button onClick={() => void handleExportBackup()}>
-              <Download className="h-4 w-4" /> Unduh Backup Lengkap (.json)
-            </Button>
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Panel 1: Export Paket Migrasi (.gendev) */}
+            <Card className="lg:col-span-6">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Archive className="h-4 w-4 text-violet-300" />
+                  Backup Penuh &amp; Pindah Laptop (.gendev)
+                </CardTitle>
+                <CardDescription>
+                  Kemas seluruh lagu, tema, pengaturan, playlist, jadwal ibadah, dan file media asli ke dalam 1 file portabel untuk dipindahkan ke laptop lain.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                {currentLaptopStats && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 rounded-xl border border-violet-400/20 bg-[#0D0822]/75 p-3">
+                    <div>
+                      <div className="text-violet-200/60">Lagu &amp; Cue</div>
+                      <div className="text-base font-semibold text-white tabular-nums mt-0.5">
+                        {currentLaptopStats.songs}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-violet-200/60">Tema Kustom</div>
+                      <div className="text-base font-semibold text-white tabular-nums mt-0.5">
+                        {currentLaptopStats.customThemes}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-violet-200/60">Item Media</div>
+                      <div className="text-base font-semibold text-white tabular-nums mt-0.5">
+                        {currentLaptopStats.media}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-violet-200/60">Jadwal Ibadah</div>
+                      <div className="text-base font-semibold text-white tabular-nums mt-0.5">
+                        {currentLaptopStats.services}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-violet-200/60">Playlist Aktif</div>
+                      <div className="text-base font-semibold text-white tabular-nums mt-0.5">
+                        {currentLaptopStats.playlist}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-violet-200/60">Aset Media Lokal</div>
+                      <div className="text-base font-semibold text-white tabular-nums mt-0.5">
+                        {currentLaptopStats.idbCount} ({formatBackupBytes(currentLaptopStats.idbBytes)})
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                const snap = await api.createServerSnapshot();
-                notify(`Snapshot tersimpan di server: ${snap.filename}`);
-              }}
-            >
-              Simpan Snapshot Lokal
-            </Button>
+                <div className="space-y-1.5 text-violet-100/85 rounded-xl border border-violet-400/15 bg-[#120B2B]/55 p-3">
+                  <div className="font-semibold text-white">Yang ikut tersimpan di dalam paket migrasi:</div>
+                  <ul className="space-y-1 text-[11px] text-violet-200/80 list-disc pl-4">
+                    <li>Semua pengaturan aplikasi, monitor, pintasan keyboard, dan Layar Logo (G)</li>
+                    <li>Semua tema kustom, gaya teks default Lagu, Alkitab, dan Jadwal Pelayanan</li>
+                    <li>Semua daftar lagu, lirik, slide kustom, cue marker, dan pemetaan tema lagu</li>
+                    <li>Playlist aktif (termasuk lirik pendamping video) &amp; semua jadwal ibadah tersimpan</li>
+                    <li>Bookmark, riwayat Alkitab, versi Alkitab impor, serta file gambar/video/audio</li>
+                  </ul>
+                </div>
 
-            <label className="inline-flex items-center gap-2 h-9 px-4 rounded-xl border border-violet-400/25 bg-[#0D0822]/85 text-sm font-medium text-violet-100 cursor-pointer hover:border-violet-400/60 hover:bg-violet-500/15 transition-colors">
-              <Upload className="h-4 w-4 text-violet-300" /> Restore dari File Backup
-              <input type="file" accept=".json" onChange={handleRestoreFile} className="hidden" />
-            </label>
-          </CardContent>
-        </Card>
+                <label className="flex items-start gap-2.5 rounded-xl border border-violet-400/20 bg-[#0D0822]/70 p-3 cursor-pointer hover:border-violet-400/45 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={includeMediaInBackup}
+                    onChange={(e) => setIncludeMediaInBackup(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-violet-500 cursor-pointer"
+                  />
+                  <div>
+                    <div className="font-medium text-white">
+                      Sertakan file media asli (Gambar, Video, Audio &amp; Logo)
+                    </div>
+                    <div className="text-[11px] text-violet-200/70 mt-0.5">
+                      Wajib dicentang saat pindah ke laptop baru agar video, gambar background, dan logo tetap tampil tanpa perlu unggah ulang.
+                    </div>
+                  </div>
+                </label>
+
+                <div className="flex flex-wrap gap-2.5 pt-1">
+                  <Button
+                    type="button"
+                    variant="live"
+                    disabled={backupBusy}
+                    onClick={() => void handleExportPortableArchive()}
+                  >
+                    <Download className="h-4 w-4" />
+                    {backupBusy ? 'Memproses...' : 'Unduh Paket Migrasi (.gendev)'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={backupBusy}
+                    onClick={() => void handleExportBackupJson()}
+                  >
+                    <Download className="h-4 w-4" /> Backup Ringkas (.json)
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={backupBusy}
+                    onClick={async () => {
+                      const snap = await api.createServerSnapshot();
+                      notify(`Snapshot tersimpan di server: ${snap.filename}`);
+                    }}
+                  >
+                    Simpan Snapshot Lokal
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Panel 2: Pulihkan Backup di Laptop Ini */}
+            <Card className="lg:col-span-6">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Laptop className="h-4 w-4 text-violet-300" />
+                  Pulihkan Data di Laptop Ini (Restore)
+                </CardTitle>
+                <CardDescription>
+                  Buka file <span className="font-mono text-violet-200">.gendev</span> atau{' '}
+                  <span className="font-mono text-violet-200">.json</span> dari laptop sebelumnya untuk memindahkan semua data secara utuh.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                <label className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-violet-400/35 bg-[#0D0822]/75 px-4 py-6 text-center cursor-pointer hover:border-violet-400/70 hover:bg-violet-500/10 transition-colors">
+                  <Upload className="h-6 w-6 text-violet-300" />
+                  <div className="font-medium text-white">
+                    Pilih File Backup (.gendev / .json)
+                  </div>
+                  <div className="text-[11px] text-violet-200/70">
+                    Isi paket akan diperiksa terlebih dahulu sebelum data diterapkan ke laptop ini
+                  </div>
+                  <input
+                    type="file"
+                    accept=".gendev,.gwbackup,.zip,.json,application/json,application/zip"
+                    onChange={(e) => void handleSelectRestoreFile(e)}
+                    disabled={backupBusy}
+                    className="hidden"
+                  />
+                </label>
+
+                {pendingRestoreFile && pendingRestoreSummary && (
+                  <div className="space-y-3 rounded-xl border border-violet-400/35 bg-[#120B2B]/90 p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">
+                          {pendingRestoreFile.name}
+                        </div>
+                        <div className="text-[11px] text-violet-200/75 mt-0.5 tabular-nums">
+                          {formatBackupBytes(pendingRestoreFile.size)} · Diekspor{' '}
+                          {new Date(pendingRestoreSummary.exportedAt).toLocaleString('id-ID')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingRestoreFile(null);
+                          setPendingRestoreSummary(null);
+                        }}
+                        className="text-[11px] text-violet-300 hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        Batal
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg border border-violet-400/15 bg-[#0D0822]/80 p-2.5">
+                      <div>
+                        <span className="text-violet-200/60">Lagu: </span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {pendingRestoreSummary.songCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-violet-200/60">Tema Kustom: </span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {pendingRestoreSummary.customThemeCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-violet-200/60">Media: </span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {pendingRestoreSummary.mediaCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-violet-200/60">Jadwal: </span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {pendingRestoreSummary.serviceCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-violet-200/60">Playlist: </span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {pendingRestoreSummary.playlistCount}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-violet-200/60">File Aset: </span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {pendingRestoreSummary.assetFileCount} ({formatBackupBytes(pendingRestoreSummary.assetTotalBytes)})
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="font-medium text-white">Mode Pemulihan:</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRestoreMode('replace')}
+                          className={`text-left rounded-xl border p-2.5 transition-colors cursor-pointer ${
+                            restoreMode === 'replace'
+                              ? 'border-violet-400 bg-violet-600/20 text-white'
+                              : 'border-violet-400/20 bg-[#0D0822]/70 text-violet-200/80 hover:border-violet-400/45'
+                          }`}
+                        >
+                          <div className="font-semibold">Timpa Penuh (Pindah Laptop)</div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            Mengganti data laptop ini persis seperti laptop asal.
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRestoreMode('merge')}
+                          className={`text-left rounded-xl border p-2.5 transition-colors cursor-pointer ${
+                            restoreMode === 'merge'
+                              ? 'border-violet-400 bg-violet-600/20 text-white'
+                              : 'border-violet-400/20 bg-[#0D0822]/70 text-violet-200/80 hover:border-violet-400/45'
+                          }`}
+                        >
+                          <div className="font-semibold">Gabungkan (Merge)</div>
+                          <div className="text-[11px] opacity-80 mt-0.5">
+                            Mempertahankan data yang ada &amp; menambah data dari backup.
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {restoreMode === 'replace' && (
+                      <div className="flex items-start gap-2 rounded-lg border border-amber-400/30 bg-amber-950/35 px-3 py-2 text-[11px] text-amber-100">
+                        <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
+                        <span>
+                          Mode Timpa Penuh akan mengganti seluruh daftar lagu, media, jadwal, tema, dan pengaturan pada laptop ini dengan isi paket backup.
+                        </span>
+                      </div>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant="live"
+                      className="w-full"
+                      disabled={backupBusy}
+                      onClick={() => void handleConfirmRestore()}
+                    >
+                      <Upload className="h-4 w-4" />
+                      {backupBusy ? 'Memulihkan Data...' : 'Pulihkan Data Sekarang'}
+                    </Button>
+                  </div>
+                )}
+
+                {restoreCompleteInfo && (
+                  <div className="rounded-xl border border-emerald-400/35 bg-emerald-950/40 p-3.5 space-y-2.5 text-emerald-100">
+                    <div className="flex items-center gap-2 font-semibold text-white">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-300 shrink-0" />
+                      <span>Semua Data Berhasil Dipulihkan</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-emerald-100/85 tabular-nums">
+                      {restoreCompleteInfo.summary.songCount} lagu,{' '}
+                      {restoreCompleteInfo.summary.customThemeCount} tema kustom,{' '}
+                      {restoreCompleteInfo.summary.mediaCount} item media,{' '}
+                      {restoreCompleteInfo.restoredAssets} file aset media, dan{' '}
+                      {restoreCompleteInfo.summary.playlistCount} item playlist telah aktif.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="border-emerald-400/40 text-emerald-100 hover:bg-emerald-500/20"
+                      onClick={() => window.location.reload()}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" /> Muat Ulang Aplikasi Sekarang
+                    </Button>
+                  </div>
+                )}
+
+                {backupProgress && backupBusy && (
+                  <div className="space-y-1.5 rounded-xl border border-violet-400/25 bg-[#0D0822]/85 p-3">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-violet-100 truncate pr-2">{backupProgress.detail}</span>
+                      <span className="font-semibold text-white tabular-nums shrink-0">
+                        {backupProgress.percent}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-violet-950/80 overflow-hidden">
+                      <div
+                        className="h-full bg-violet-500 transition-all duration-200"
+                        style={{ width: `${Math.max(4, Math.min(100, backupProgress.percent))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="text-[11px] text-violet-200/65 pt-1">
+                  Versi Aplikasi: <span className="font-mono text-violet-200">{draft.updates.currentVersion}</span>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
       )}
     </div>
   );

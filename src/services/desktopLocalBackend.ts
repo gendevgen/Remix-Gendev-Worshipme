@@ -3299,12 +3299,33 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
 
   // Backup / Restore
   if (pathname === '/api/backup/export') {
+    const compact = sp.get('compact') === '1' || sp.get('compact') === 'true';
+    const builtinBibleIds = new Set(['tb-id', 'bis-id', 'kjv-en']);
+    const allVerses = getInitialBibleVerses();
+    const exportedVerses = compact
+      ? allVerses.filter((v) => !builtinBibleIds.has(v.versionId))
+      : allVerses;
     return {
+      format: 'gendev_worshipme_backup',
+      schemaVersion: 2,
+      mode: 'desktop',
       exportedAt: new Date().toISOString(),
+      appVersion: '1.0.0',
       settings: getInitialSettings(),
       songs: getInitialSongs(),
+      media: getInitialMedia(),
       services: loadJson<WorshipService[]>('services', []),
       bookmarks: loadJson<BibleBookmark[]>('bible_bookmarks', []),
+      history: loadJson<BibleHistoryItem[]>('bible_history', []),
+      presentation: {
+        liveState: loadJson<LiveState>('live_state', getDefaultLiveState()),
+        stageState: loadJson<StageState>('stage_state', getDefaultStageState()),
+        playlist: loadJson<PlaylistItem[]>('playlist', []),
+      },
+      bible_versions: getInitialBibleVersions(),
+      custom_bible_verses: exportedVerses,
+      ai_providers: loadJson<AIProviderConfig[]>('ai_providers', []),
+      media_assets: [],
     } as T;
   }
   if (pathname === '/api/backup/snapshot') {
@@ -3315,11 +3336,264 @@ export async function handleDesktopLocalRequest<T>(url: string, init?: RequestIn
     } as T;
   }
   if (pathname === '/api/backup/restore' && method === 'POST') {
-    if (body.settings) saveJson('settings', body.settings);
-    if (Array.isArray(body.songs)) saveJson('songs', body.songs);
-    if (Array.isArray(body.services)) saveJson('services', body.services);
-    if (Array.isArray(body.bookmarks)) saveJson('bible_bookmarks', body.bookmarks);
-    return { ok: true, restoredAt: new Date().toISOString() } as T;
+    if (!body || typeof body !== 'object' || !body.exportedAt) {
+      throw new Error('Format file backup tidak valid.');
+    }
+    const restoreMode: 'merge' | 'replace' = body.mode === 'replace' ? 'replace' : 'merge';
+    const now = new Date().toISOString();
+
+    const mergeById = <Item extends { id: string }>(existing: Item[], incoming: Item[]): Item[] => {
+      if (restoreMode === 'replace') return incoming;
+      const map = new Map<string, Item>();
+      for (const it of existing) map.set(it.id, it);
+      for (const it of incoming) map.set(it.id, it);
+      return Array.from(map.values());
+    };
+
+    const parseJsonSafe = <R,>(val: unknown, fallback: R): R => {
+      if (typeof val === 'string') {
+        try {
+          return JSON.parse(val) as R;
+        } catch {
+          return fallback;
+        }
+      }
+      return (val as R) ?? fallback;
+    };
+
+    // 1. Settings (accept Desktop `settings` or Server `app_settings` app_config row)
+    let restoredSettingsObj: AppSettings | null = null;
+    if (body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings)) {
+      restoredSettingsObj = body.settings as AppSettings;
+    } else if (Array.isArray(body.app_settings)) {
+      const cfgRow = (body.app_settings as Array<{ key?: string; value_json?: string }>).find(
+        (r) => r?.key === 'app_config' && typeof r.value_json === 'string'
+      );
+      if (cfgRow?.value_json) {
+        restoredSettingsObj = parseJsonSafe<AppSettings | null>(cfgRow.value_json, null);
+      }
+    }
+    let settingsCount = 0;
+    if (restoredSettingsObj) {
+      const base = restoreMode === 'replace' ? DEFAULT_DESKTOP_SETTINGS : getInitialSettings();
+      const mergedSettings: AppSettings = {
+        ...base,
+        ...restoredSettingsObj,
+        general: { ...base.general, ...(restoredSettingsObj.general || {}) },
+        appearance: { ...base.appearance, ...(restoredSettingsObj.appearance || {}) },
+        display: {
+          ...base.display,
+          ...(restoredSettingsObj.display || {}),
+          outputPosition: {
+            ...(base.display.outputPosition || {
+              useCustomPosition: false,
+              left: 1920,
+              top: 0,
+              width: 1920,
+              height: 1080,
+            }),
+            ...(restoredSettingsObj.display?.outputPosition || {}),
+          },
+        },
+        typography: { ...base.typography, ...(restoredSettingsObj.typography || {}) },
+        bibleTypography: {
+          ...DEFAULT_BIBLE_TYPOGRAPHY,
+          ...(base.bibleTypography || {}),
+          ...(restoredSettingsObj.bibleTypography || {}),
+        },
+        logo: { ...DEFAULT_LOGO_CONFIG, ...(base.logo || {}), ...(restoredSettingsObj.logo || {}) },
+        bible: { ...base.bible, ...(restoredSettingsObj.bible || {}) },
+        voice: { ...base.voice, ...(restoredSettingsObj.voice || {}) },
+        media: { ...base.media, ...(restoredSettingsObj.media || {}) },
+        storage: { ...base.storage, ...(restoredSettingsObj.storage || {}) },
+        network: { ...base.network, ...(restoredSettingsObj.network || {}) },
+        shortcuts: { ...base.shortcuts, ...(restoredSettingsObj.shortcuts || {}) },
+        updates: { ...base.updates, ...(restoredSettingsObj.updates || {}) },
+      };
+      saveJson('settings', mergedSettings);
+      settingsCount = 1;
+    }
+
+    // 2. Songs
+    let songsCount = 0;
+    if (Array.isArray(body.songs)) {
+      const normalizedSongs: Song[] = [];
+      for (const raw of body.songs as Array<Record<string, unknown>>) {
+        if (!raw || typeof raw.id !== 'string' || typeof raw.title !== 'string') continue;
+        const slides = Array.isArray(raw.slides)
+          ? (raw.slides as SlideContent[])
+          : parseJsonSafe<SlideContent[]>(raw.slides_json, []);
+        const cues =
+          raw.cues && typeof raw.cues === 'object'
+            ? (raw.cues as Song['cues'])
+            : parseJsonSafe<Song['cues']>(raw.cues_json, null);
+        normalizedSongs.push({
+          id: raw.id,
+          title: raw.title,
+          artist: String(raw.artist || ''),
+          author: String(raw.author || ''),
+          year: typeof raw.year === 'number' ? raw.year : null,
+          language: String(raw.language || 'Indonesia'),
+          category: String(raw.category || 'Pujian & Penyembahan'),
+          theme: String(raw.theme || ''),
+          notes: String(raw.notes || ''),
+          rawLyrics: String(raw.rawLyrics ?? raw.raw_lyrics ?? ''),
+          slides,
+          cues,
+          createdAt: String(raw.createdAt || raw.created_at || now),
+          updatedAt: String(raw.updatedAt || raw.updated_at || now),
+        });
+      }
+      saveJson('songs', mergeById(getInitialSongs(), normalizedSongs));
+      saveJson('songs_seeded_v1', true);
+      saveJson('depmus_songs_seeded_v1', true);
+      songsCount = normalizedSongs.length;
+    }
+
+    // 3. Media
+    const rawMedia = Array.isArray(body.media)
+      ? (body.media as Array<Record<string, unknown>>)
+      : Array.isArray(body.media_items)
+      ? (body.media_items as Array<Record<string, unknown>>)
+      : [];
+    let mediaCount = 0;
+    if (rawMedia.length > 0 || restoreMode === 'replace') {
+      const normalizedMedia: MediaItem[] = [];
+      for (const m of rawMedia) {
+        if (!m || typeof m.id !== 'string' || typeof m.url !== 'string') continue;
+        normalizedMedia.push({
+          id: m.id,
+          title: String(m.title || 'Media'),
+          category: (m.category as MediaItem['category']) || 'Imported Media',
+          mediaType: ((m.mediaType ?? m.media_type) as MediaItem['mediaType']) || 'image',
+          filePath: String(m.filePath ?? m.file_path ?? m.url),
+          url: m.url,
+          mimeType: String(m.mimeType ?? m.mime_type ?? 'application/octet-stream'),
+          fileSize: Number(m.fileSize ?? m.file_size ?? 0),
+          durationSec: Number(m.durationSec ?? m.duration_sec ?? 0),
+          thumbnailUrl: String(m.thumbnailUrl ?? m.thumbnail_url ?? ''),
+          isFavorite: Boolean(m.isFavorite ?? m.is_favorite),
+          folder: String(m.folder || 'Utama'),
+          metadata:
+            m.metadata && typeof m.metadata === 'object'
+              ? (m.metadata as Record<string, string | number>)
+              : parseJsonSafe<Record<string, string | number>>(m.metadata_json, {}),
+          createdAt: String(m.createdAt || m.created_at || now),
+        });
+      }
+      saveJson('media', mergeById(getInitialMedia(), normalizedMedia));
+      saveJson('christmas_media_seeded_v1', true);
+      mediaCount = normalizedMedia.length;
+    }
+
+    // 4. Worship Services
+    const rawServices = Array.isArray(body.services)
+      ? (body.services as Array<Record<string, unknown>>)
+      : Array.isArray(body.worship_services)
+      ? (body.worship_services as Array<Record<string, unknown>>)
+      : [];
+    let servicesCount = 0;
+    if (rawServices.length > 0 || restoreMode === 'replace') {
+      const normalizedServices: WorshipService[] = [];
+      for (const srv of rawServices) {
+        if (!srv || typeof srv.id !== 'string' || typeof srv.title !== 'string') continue;
+        normalizedServices.push({
+          id: srv.id,
+          title: srv.title,
+          serviceDate: String(srv.serviceDate || srv.service_date || now.slice(0, 10)),
+          theme: String(srv.theme || ''),
+          isTemplate: Boolean(srv.isTemplate ?? srv.is_template),
+          notes: String(srv.notes || ''),
+          items: Array.isArray(srv.items)
+            ? (srv.items as ServiceOrderItem[])
+            : parseJsonSafe<ServiceOrderItem[]>(srv.items_json, []),
+          createdAt: String(srv.createdAt || srv.created_at || now),
+          updatedAt: String(srv.updatedAt || srv.updated_at || now),
+        });
+      }
+      saveJson('services', mergeById(loadJson<WorshipService[]>('services', []), normalizedServices));
+      servicesCount = normalizedServices.length;
+    }
+
+    // 5. Bible Bookmarks & History
+    const rawBookmarks = Array.isArray(body.bookmarks)
+      ? (body.bookmarks as Array<Record<string, unknown>>)
+      : Array.isArray(body.bible_bookmarks)
+      ? (body.bible_bookmarks as Array<Record<string, unknown>>)
+      : [];
+    let bookmarksCount = 0;
+    if (rawBookmarks.length > 0 || restoreMode === 'replace') {
+      const normalizedBm: BibleBookmark[] = [];
+      for (const bm of rawBookmarks) {
+        if (!bm || typeof bm.id !== 'string') continue;
+        const bookName = String(bm.bookName || bm.book_name || '');
+        if (!bookName) continue;
+        normalizedBm.push({
+          id: bm.id,
+          versionId: String(bm.versionId || bm.version_id || 'tb-id'),
+          bookName,
+          chapter: Number(bm.chapter || 1),
+          verse: Number(bm.verse || 1),
+          highlightColor: String(bm.highlightColor || bm.highlight_color || '#7c3aed'),
+          note: String(bm.note || ''),
+          createdAt: String(bm.createdAt || bm.created_at || now),
+        });
+      }
+      saveJson('bible_bookmarks', mergeById(loadJson<BibleBookmark[]>('bible_bookmarks', []), normalizedBm));
+      bookmarksCount = normalizedBm.length;
+    }
+
+    const rawHistory = Array.isArray(body.history)
+      ? (body.history as Array<Record<string, unknown>>)
+      : Array.isArray(body.bible_history)
+      ? (body.bible_history as Array<Record<string, unknown>>)
+      : [];
+    let historyCount = 0;
+    if (rawHistory.length > 0 || restoreMode === 'replace') {
+      const normalizedHist: BibleHistoryItem[] = [];
+      for (const h of rawHistory) {
+        if (!h || typeof h.id !== 'string') continue;
+        normalizedHist.push({
+          id: h.id,
+          versionId: String(h.versionId || h.version_id || 'tb-id'),
+          bookName: String(h.bookName || h.book_name || 'Kejadian'),
+          chapter: Number(h.chapter || 1),
+          verse: Number(h.verse || 1),
+          viewedAt: String(h.viewedAt || h.viewed_at || now),
+          queryText: (h.queryText ?? h.query_text ?? undefined) as string | undefined,
+          historyType: ((h.historyType ?? h.history_type ?? 'read') as 'search' | 'reference' | 'read'),
+          resultCount: typeof (h.resultCount ?? h.result_count) === 'number' ? Number(h.resultCount ?? h.result_count) : undefined,
+        });
+      }
+      saveJson('bible_history', mergeById(loadJson<BibleHistoryItem[]>('bible_history', []), normalizedHist));
+      historyCount = normalizedHist.length;
+    }
+
+    // 6. Presentation State (Active Playlist + Live/Stage)
+    const pres =
+      (body.presentation && typeof body.presentation === 'object' ? body.presentation : null) ||
+      (body.presentation_state && typeof body.presentation_state === 'object' ? body.presentation_state : null);
+    if (pres) {
+      const p = pres as { liveState?: LiveState; stageState?: StageState; playlist?: PlaylistItem[] };
+      if (p.liveState && typeof p.liveState === 'object') saveJson('live_state', p.liveState);
+      if (p.stageState && typeof p.stageState === 'object') saveJson('stage_state', p.stageState);
+      if (Array.isArray(p.playlist)) saveJson('playlist', p.playlist);
+    }
+
+    return {
+      ok: true,
+      mode: restoreMode,
+      restoredBookmarks: bookmarksCount,
+      counts: {
+        songs: songsCount,
+        media: mediaCount,
+        services: servicesCount,
+        bookmarks: bookmarksCount,
+        history: historyCount,
+        settings: settingsCount,
+      },
+      restoredAt: now,
+    } as T;
   }
 
   // YouTube search & direct URL/ID resolve in standalone desktop mode

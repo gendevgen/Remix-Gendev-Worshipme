@@ -1815,30 +1815,175 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
     res.json({ ok: true, updatedAt: now });
   });
 
-  router.get('/backup/export', (_req, res) => {
+  const ALLOWED_BACKUP_ASSET_EXTENSIONS = new Set([...ALLOWED_MEDIA_EXTENSIONS, '.svg']);
+  const BUILTIN_BIBLE_IDS = new Set(['tb-id', 'bis-id', 'kjv-en']);
+
+  const resolveManagedAssetUrl = (
+    rawUrl: unknown,
+    requireAllowedExt = false
+  ): { url: string; area: 'uploads' | 'generated'; filename: string; resolvedPath: string } | null => {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim().split('?')[0].split('#')[0];
+    let area: 'uploads' | 'generated' | null = null;
+    let baseDir = '';
+    let rest = '';
+    if (trimmed.startsWith('/uploads/')) {
+      area = 'uploads';
+      baseDir = mediaUploadDir;
+      rest = trimmed.slice('/uploads/'.length);
+    } else if (trimmed.startsWith('/generated/')) {
+      area = 'generated';
+      baseDir = generatedMediaDir;
+      rest = trimmed.slice('/generated/'.length);
+    } else {
+      return null;
+    }
+
+    let decoded = rest;
+    try {
+      decoded = decodeURIComponent(rest);
+    } catch {
+      return null;
+    }
+    if (!decoded || decoded.includes('/') || decoded.includes('\\') || decoded.includes('..') || decoded === '.') {
+      return null;
+    }
+    const cleanName = path.basename(decoded);
+    if (cleanName !== decoded) return null;
+    if (requireAllowedExt) {
+      const ext = path.extname(cleanName).toLowerCase();
+      if (!ext || !ALLOWED_BACKUP_ASSET_EXTENSIONS.has(ext)) return null;
+    }
+    const resolved = path.resolve(baseDir, cleanName);
+    if (!resolved.startsWith(baseDir + path.sep)) return null;
+    return {
+      url: `/${area}/${cleanName}`,
+      area,
+      filename: cleanName,
+      resolvedPath: resolved,
+    };
+  };
+
+  const listManagedAssetFiles = () => {
+    const assets: Array<{ url: string; area: 'uploads' | 'generated'; filename: string; size: number }> = [];
+    for (const [area, dir] of [
+      ['uploads', mediaUploadDir] as const,
+      ['generated', generatedMediaDir] as const,
+    ]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const full = path.resolve(dir, entry.name);
+        if (!full.startsWith(dir + path.sep)) continue;
+        try {
+          const stat = fs.statSync(full);
+          assets.push({
+            url: `/${area}/${entry.name}`,
+            area,
+            filename: entry.name,
+            size: stat.size,
+          });
+        } catch {
+          // Ignore unreadable file
+        }
+      }
+    }
+    return assets;
+  };
+
+  router.get('/backup/export', (req, res) => {
+    const compact = String(req.query.compact || '') === '1' || String(req.query.compact || '') === 'true';
+    const bibleVersions = db.prepare('SELECT * FROM bible_versions').all() as Array<Record<string, unknown>>;
+    const bibleVerses = compact
+      ? db
+          .prepare("SELECT * FROM bible_verses WHERE version_id NOT IN ('tb-id', 'bis-id', 'kjv-en')")
+          .all()
+      : db.prepare('SELECT * FROM bible_verses').all();
+
     const snapshot = {
+      format: 'gendev_worshipme_backup',
+      schemaVersion: 2,
+      mode: 'server',
       exportedAt: new Date().toISOString(),
       appVersion: '1.0.0',
-      bible_versions: db.prepare('SELECT * FROM bible_versions').all(),
-      bible_verses: db.prepare('SELECT * FROM bible_verses').all(),
+      bible_versions: bibleVersions,
+      bible_verses: bibleVerses,
       bible_bookmarks: db.prepare('SELECT * FROM bible_bookmarks').all(),
+      bible_history: db.prepare('SELECT * FROM bible_history').all(),
       songs: db.prepare('SELECT * FROM songs').all(),
       media_items: db.prepare('SELECT * FROM media_items').all(),
       worship_services: db.prepare('SELECT * FROM worship_services').all(),
+      presentation_state: {
+        liveState: hub.getLiveState(),
+        stageState: hub.getStageState(),
+        playlist: hub.getPlaylist(),
+      },
       app_settings: db.prepare('SELECT * FROM app_settings').all(),
       ai_providers: db.prepare('SELECT * FROM ai_providers').all(),
+      media_assets: listManagedAssetFiles(),
     };
     res.json(snapshot);
   });
+
+  router.get('/backup/asset', (req, res) => {
+    const target = resolveManagedAssetUrl(req.query.url, false);
+    if (!target) {
+      res.status(400).json({ error: 'Path aset media tidak valid.' });
+      return;
+    }
+    if (!fs.existsSync(target.resolvedPath) || !fs.statSync(target.resolvedPath).isFile()) {
+      res.status(404).json({ error: 'File aset media tidak ditemukan.' });
+      return;
+    }
+    res.sendFile(target.resolvedPath);
+  });
+
+  router.post(
+    '/backup/import-asset',
+    express.raw({ type: 'application/octet-stream', limit: '500mb' }),
+    (req, res) => {
+      const target = resolveManagedAssetUrl(req.query.url || req.body?.url, true);
+      if (!target) {
+        res.status(400).json({ error: 'Nama atau lokasi aset media tidak diizinkan.' });
+        return;
+      }
+
+      let buf: Buffer | null = null;
+      if (Buffer.isBuffer(req.body)) {
+        buf = req.body;
+      } else if (req.body && typeof req.body.dataBase64 === 'string') {
+        const cleanB64 = req.body.dataBase64.replace(/^data:[^;]+;base64,/, '');
+        buf = Buffer.from(cleanB64, 'base64');
+      }
+
+      if (!buf || buf.length === 0) {
+        res.status(400).json({ error: 'Data file aset kosong atau tidak valid.' });
+        return;
+      }
+
+      fs.mkdirSync(path.dirname(target.resolvedPath), { recursive: true });
+      fs.writeFileSync(target.resolvedPath, buf);
+      res.status(201).json({ ok: true, url: target.url, size: buf.length });
+    }
+  );
 
   router.post('/backup/snapshot', (_req, res) => {
     const filename = `worshipme_backup_${Date.now()}.json`;
     const target = path.join(backupDir, filename);
     const snapshot = {
+      format: 'gendev_worshipme_backup',
+      schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       songs: db.prepare('SELECT * FROM songs').all(),
+      media_items: db.prepare('SELECT * FROM media_items').all(),
       worship_services: db.prepare('SELECT * FROM worship_services').all(),
       bible_bookmarks: db.prepare('SELECT * FROM bible_bookmarks').all(),
+      bible_history: db.prepare('SELECT * FROM bible_history').all(),
+      presentation_state: {
+        liveState: hub.getLiveState(),
+        stageState: hub.getStageState(),
+        playlist: hub.getPlaylist(),
+      },
       app_settings: db.prepare('SELECT * FROM app_settings').all(),
     };
     fs.writeFileSync(target, JSON.stringify(snapshot, null, 2));
@@ -1852,40 +1997,127 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
       return;
     }
 
+    const restoreMode: 'merge' | 'replace' = data.mode === 'replace' ? 'replace' : 'merge';
     const now = new Date().toISOString();
     let restoredBookmarks = 0;
+    let restoredSongs = 0;
+    let restoredMedia = 0;
+    let restoredServices = 0;
+    let restoredHistory = 0;
+    let restoredSettings = 0;
+
     db.exec('BEGIN');
     try {
-      if (Array.isArray(data.songs)) {
+      if (restoreMode === 'replace') {
+        db.prepare('DELETE FROM songs').run();
+        db.prepare('DELETE FROM media_items').run();
+        db.prepare('DELETE FROM worship_services').run();
+        db.prepare('DELETE FROM bible_bookmarks').run();
+        db.prepare('DELETE FROM bible_history').run();
+        db.prepare('DELETE FROM app_settings').run();
+      }
+
+      const incomingSongs = Array.isArray(data.songs) ? data.songs : [];
+      if (incomingSongs.length > 0) {
         const stmt = db.prepare(
-          `INSERT INTO songs (id, title, artist, author, year, language, category, theme, notes, raw_lyrics, slides_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO songs (id, title, artist, author, year, language, category, theme, notes, raw_lyrics, slides_json, cues_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              title = excluded.title, artist = excluded.artist, author = excluded.author,
              year = excluded.year, language = excluded.language, category = excluded.category,
              theme = excluded.theme, notes = excluded.notes, raw_lyrics = excluded.raw_lyrics,
-             slides_json = excluded.slides_json, updated_at = excluded.updated_at`
+             slides_json = excluded.slides_json, cues_json = excluded.cues_json, updated_at = excluded.updated_at`
         );
-        for (const s of data.songs) {
+        for (const s of incomingSongs) {
           if (!s || typeof s.id !== 'string' || typeof s.title !== 'string') continue;
+          const rawLyrics = String(s.raw_lyrics ?? s.rawLyrics ?? '');
+          const slidesJson =
+            typeof s.slides_json === 'string'
+              ? s.slides_json
+              : Array.isArray(s.slides)
+              ? JSON.stringify(s.slides)
+              : '[]';
+          const cuesJson =
+            typeof s.cues_json === 'string'
+              ? s.cues_json
+              : s.cues && typeof s.cues === 'object'
+              ? JSON.stringify(s.cues)
+              : null;
           stmt.run(
             s.id,
             s.title,
-            s.artist || '',
-            s.author || '',
+            String(s.artist || ''),
+            String(s.author || ''),
             s.year ?? null,
-            s.language || 'Indonesia',
-            s.category || 'Pujian & Penyembahan',
-            s.theme || '',
-            s.notes || '',
-            String(s.raw_lyrics || ''),
-            typeof s.slides_json === 'string' ? s.slides_json : '[]',
-            s.created_at || now,
-            s.updated_at || now
+            String(s.language || 'Indonesia'),
+            String(s.category || 'Pujian & Penyembahan'),
+            String(s.theme || ''),
+            String(s.notes || ''),
+            rawLyrics,
+            slidesJson,
+            cuesJson,
+            String(s.created_at || s.createdAt || now),
+            String(s.updated_at || s.updatedAt || now)
           );
+          restoredSongs += 1;
         }
       }
-      if (Array.isArray(data.worship_services)) {
+
+      const incomingMedia = Array.isArray(data.media_items)
+        ? data.media_items
+        : Array.isArray(data.media)
+        ? data.media
+        : [];
+      if (incomingMedia.length > 0) {
+        const stmt = db.prepare(
+          `INSERT INTO media_items (id, title, category, media_type, file_path, url, mime_type, file_size, duration_sec, thumbnail_url, is_favorite, folder, metadata_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             title = excluded.title, category = excluded.category, media_type = excluded.media_type,
+             file_path = excluded.file_path, url = excluded.url, mime_type = excluded.mime_type,
+             file_size = excluded.file_size, duration_sec = excluded.duration_sec,
+             thumbnail_url = excluded.thumbnail_url, is_favorite = excluded.is_favorite,
+             folder = excluded.folder, metadata_json = excluded.metadata_json`
+        );
+        for (const m of incomingMedia) {
+          if (!m || typeof m.id !== 'string' || typeof m.url !== 'string') continue;
+          const url = String(m.url);
+          const managedTarget = resolveManagedAssetUrl(url, false);
+          const remappedFilePath = managedTarget
+            ? managedTarget.resolvedPath
+            : String(m.file_path ?? m.filePath ?? url);
+          const metadataJson =
+            typeof m.metadata_json === 'string'
+              ? m.metadata_json
+              : m.metadata && typeof m.metadata === 'object'
+              ? JSON.stringify(m.metadata)
+              : '{}';
+          stmt.run(
+            m.id,
+            String(m.title || 'Media'),
+            String(m.category || 'Imported Media'),
+            String(m.media_type ?? m.mediaType ?? 'image'),
+            remappedFilePath,
+            url,
+            String(m.mime_type ?? m.mimeType ?? 'application/octet-stream'),
+            Number(m.file_size ?? m.fileSize ?? 0),
+            Number(m.duration_sec ?? m.durationSec ?? 0),
+            String(m.thumbnail_url ?? m.thumbnailUrl ?? ''),
+            m.is_favorite ?? m.isFavorite ? 1 : 0,
+            String(m.folder || 'Utama'),
+            metadataJson,
+            String(m.created_at || m.createdAt || now)
+          );
+          restoredMedia += 1;
+        }
+      }
+
+      const incomingServices = Array.isArray(data.worship_services)
+        ? data.worship_services
+        : Array.isArray(data.services)
+        ? data.services
+        : [];
+      if (incomingServices.length > 0) {
         const stmt = db.prepare(
           `INSERT INTO worship_services (id, title, service_date, theme, is_template, notes, items_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1894,22 +2126,35 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
              is_template = excluded.is_template, notes = excluded.notes,
              items_json = excluded.items_json, updated_at = excluded.updated_at`
         );
-        for (const srv of data.worship_services) {
+        for (const srv of incomingServices) {
           if (!srv || typeof srv.id !== 'string' || typeof srv.title !== 'string') continue;
+          const itemsJson =
+            typeof srv.items_json === 'string'
+              ? srv.items_json
+              : Array.isArray(srv.items)
+              ? JSON.stringify(srv.items)
+              : '[]';
           stmt.run(
             srv.id,
             srv.title,
-            srv.service_date || now.slice(0, 10),
-            srv.theme || '',
-            srv.is_template ? 1 : 0,
-            srv.notes || '',
-            typeof srv.items_json === 'string' ? srv.items_json : '[]',
-            srv.created_at || now,
-            srv.updated_at || now
+            String(srv.service_date || srv.serviceDate || now.slice(0, 10)),
+            String(srv.theme || ''),
+            srv.is_template ?? srv.isTemplate ? 1 : 0,
+            String(srv.notes || ''),
+            itemsJson,
+            String(srv.created_at || srv.createdAt || now),
+            String(srv.updated_at || srv.updatedAt || now)
           );
+          restoredServices += 1;
         }
       }
-      if (Array.isArray(data.bible_bookmarks)) {
+
+      const incomingBookmarks = Array.isArray(data.bible_bookmarks)
+        ? data.bible_bookmarks
+        : Array.isArray(data.bookmarks)
+        ? data.bookmarks
+        : [];
+      if (incomingBookmarks.length > 0) {
         const stmt = db.prepare(
           `INSERT INTO bible_bookmarks (id, version_id, book_name, chapter, verse, highlight_color, note, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1918,21 +2163,115 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
              chapter = excluded.chapter, verse = excluded.verse,
              highlight_color = excluded.highlight_color, note = excluded.note`
         );
-        for (const bm of data.bible_bookmarks) {
-          if (!bm || typeof bm.id !== 'string' || !bm.book_name) continue;
+        for (const bm of incomingBookmarks) {
+          if (!bm || typeof bm.id !== 'string') continue;
+          const bookName = String(bm.book_name || bm.bookName || '');
+          if (!bookName) continue;
           stmt.run(
             bm.id,
-            String(bm.version_id || 'tb-id'),
-            String(bm.book_name),
+            String(bm.version_id || bm.versionId || 'tb-id'),
+            bookName,
             Number(bm.chapter || 1),
             Number(bm.verse || 1),
-            String(bm.highlight_color || '#7c3aed'),
+            String(bm.highlight_color || bm.highlightColor || '#7c3aed'),
             String(bm.note || ''),
-            bm.created_at || now
+            String(bm.created_at || bm.createdAt || now)
           );
           restoredBookmarks += 1;
         }
       }
+
+      const incomingHistory = Array.isArray(data.bible_history)
+        ? data.bible_history
+        : Array.isArray(data.history)
+        ? data.history
+        : [];
+      if (incomingHistory.length > 0) {
+        const stmt = db.prepare(
+          `INSERT INTO bible_history (id, version_id, book_name, chapter, verse, viewed_at, query_text, history_type, result_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             version_id = excluded.version_id, book_name = excluded.book_name,
+             chapter = excluded.chapter, verse = excluded.verse, viewed_at = excluded.viewed_at,
+             query_text = excluded.query_text, history_type = excluded.history_type,
+             result_count = excluded.result_count`
+        );
+        for (const h of incomingHistory) {
+          if (!h || typeof h.id !== 'string') continue;
+          stmt.run(
+            h.id,
+            String(h.version_id || h.versionId || 'tb-id'),
+            String(h.book_name || h.bookName || 'Kejadian'),
+            Number(h.chapter || 1),
+            Number(h.verse || 1),
+            String(h.viewed_at || h.viewedAt || now),
+            h.query_text ?? h.queryText ?? null,
+            String(h.history_type || h.historyType || 'read'),
+            h.result_count ?? h.resultCount ?? null
+          );
+          restoredHistory += 1;
+        }
+      }
+
+      // Custom imported Bible versions & verses (leave built-in TB/BIS/KJV intact)
+      if (Array.isArray(data.bible_versions)) {
+        const verStmt = db.prepare(
+          `INSERT INTO bible_versions (id, code, name, language, copyright, source_info, is_default, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             code = excluded.code, name = excluded.name, language = excluded.language,
+             copyright = excluded.copyright, source_info = excluded.source_info, is_default = excluded.is_default`
+        );
+        for (const v of data.bible_versions) {
+          if (!v || typeof v.id !== 'string' || typeof v.code !== 'string') continue;
+          verStmt.run(
+            v.id,
+            v.code,
+            String(v.name || v.code),
+            String(v.language || 'Indonesia'),
+            String(v.copyright || ''),
+            String(v.source_info || v.sourceInfo || ''),
+            v.is_default ?? v.isDefault ? 1 : 0,
+            String(v.created_at || v.createdAt || now)
+          );
+        }
+      }
+      const incomingVerses = Array.isArray(data.bible_verses)
+        ? data.bible_verses
+        : Array.isArray(data.custom_bible_verses)
+        ? data.custom_bible_verses
+        : [];
+      const customVerses = incomingVerses.filter(
+        (v: Record<string, unknown>) => v && typeof v.version_id === 'string' && !BUILTIN_BIBLE_IDS.has(v.version_id)
+      );
+      if (customVerses.length > 0) {
+        const customVerIds = Array.from(
+          new Set<string>(
+            (customVerses as Array<Record<string, unknown>>).map((v) => String(v.version_id))
+          )
+        );
+        const delStmt = db.prepare('DELETE FROM bible_verses WHERE version_id = ?');
+        for (const vid of customVerIds) {
+          delStmt.run(vid);
+        }
+        const insVerse = db.prepare(
+          `INSERT INTO bible_verses (version_id, testament, book_number, book_name, chapter, verse, text)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        );
+        for (const v of customVerses) {
+          insVerse.run(
+            String(v.version_id),
+            String(v.testament || 'OT'),
+            Number(v.book_number || v.bookNumber || 1),
+            String(v.book_name || v.bookName || 'Kejadian'),
+            Number(v.chapter || 1),
+            Number(v.verse || 1),
+            String(v.text || '')
+          );
+        }
+      }
+
+      let hasAppConfig = false;
       if (Array.isArray(data.app_settings)) {
         const stmt = db.prepare(
           `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
@@ -1940,11 +2279,69 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
         );
         for (const st of data.app_settings) {
           if (!st || typeof st.key !== 'string' || typeof st.value_json !== 'string') continue;
-          stmt.run(st.key, st.value_json, st.updated_at || now);
+          if (st.key === 'app_config') {
+            hasAppConfig = true;
+            const normalizedCfg = mergeSettingsWithDefaults(safeJsonParse<Partial<AppSettings>>(st.value_json, {}));
+            stmt.run(st.key, JSON.stringify(normalizedCfg), st.updated_at || now);
+          } else {
+            stmt.run(st.key, st.value_json, st.updated_at || now);
+          }
+          restoredSettings += 1;
         }
       }
+      if (!hasAppConfig && data.settings && typeof data.settings === 'object') {
+        const normalizedCfg = mergeSettingsWithDefaults(data.settings as Partial<AppSettings>);
+        db.prepare(
+          `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+        ).run('app_config', JSON.stringify(normalizedCfg), now);
+        restoredSettings += 1;
+      }
+
+      // Ensure seed flags stay marked so deleted starter songs/services don't resurrect after replace restore
+      if (restoreMode === 'replace') {
+        const ensureFlag = db.prepare(
+          `INSERT OR IGNORE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)`
+        );
+        ensureFlag.run('seed_songs_done_v1', JSON.stringify(true), now);
+        ensureFlag.run('seed_depmus_songs_done_v1', JSON.stringify(true), now);
+        ensureFlag.run('seed_services_done_v1', JSON.stringify(true), now);
+        ensureFlag.run('seed_christmas_media_v1', JSON.stringify(true), now);
+      }
+
       db.exec('COMMIT');
-      res.json({ ok: true, restoredBookmarks, restoredAt: new Date().toISOString() });
+
+      // Restore presentation_state (active playlist, live/stage snapshots) outside transaction via hub
+      const pres =
+        (data.presentation_state && typeof data.presentation_state === 'object' ? data.presentation_state : null) ||
+        (data.presentation && typeof data.presentation === 'object' ? data.presentation : null);
+      if (pres) {
+        const p = pres as {
+          liveState?: Record<string, unknown>;
+          stageState?: Record<string, unknown>;
+          playlist?: PlaylistItem[];
+        };
+        hub.replaceState({
+          liveState: p.liveState && typeof p.liveState === 'object' ? (p.liveState as Partial<import('../src/types/index.js').LiveState>) : undefined,
+          stageState: p.stageState && typeof p.stageState === 'object' ? (p.stageState as Partial<import('../src/types/index.js').StageState>) : undefined,
+          playlist: Array.isArray(p.playlist) ? p.playlist : undefined,
+        });
+      }
+
+      res.json({
+        ok: true,
+        mode: restoreMode,
+        restoredBookmarks,
+        counts: {
+          songs: restoredSongs,
+          media: restoredMedia,
+          services: restoredServices,
+          bookmarks: restoredBookmarks,
+          history: restoredHistory,
+          settings: restoredSettings,
+        },
+        restoredAt: new Date().toISOString(),
+      });
     } catch (err) {
       db.exec('ROLLBACK');
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal me-restore backup.' });

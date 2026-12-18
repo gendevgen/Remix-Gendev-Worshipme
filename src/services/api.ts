@@ -668,14 +668,61 @@ export const api = {
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (settings: AppSettings) =>
     request<{ ok: boolean }>('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
-  exportBackup: () => request<Record<string, unknown>>('/api/backup/export'),
+  exportBackup: (options?: { compact?: boolean }) =>
+    request<Record<string, unknown>>(
+      options?.compact ? '/api/backup/export?compact=1' : '/api/backup/export'
+    ),
   createServerSnapshot: () =>
     request<{ filename: string; path: string; exportedAt: string }>('/api/backup/snapshot', { method: 'POST' }),
   restoreBackup: (data: Record<string, unknown>) =>
-    request<{ ok: boolean; restoredAt: string }>('/api/backup/restore', {
+    request<{
+      ok: boolean;
+      mode?: 'merge' | 'replace';
+      restoredBookmarks?: number;
+      counts?: {
+        songs: number;
+        media: number;
+        services: number;
+        bookmarks: number;
+        history: number;
+        settings: number;
+      };
+      restoredAt: string;
+    }>('/api/backup/restore', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  fetchBackupAssetBlob: async (assetUrl: string): Promise<Blob | null> => {
+    if (isStandaloneDesktopOrigin() || Date.now() < desktopFallbackUntil) {
+      return null;
+    }
+    try {
+      const res = await fetch(`/api/backup/asset?url=${encodeURIComponent(assetUrl)}`);
+      if (!res.ok) return null;
+      return await res.blob();
+    } catch {
+      return null;
+    }
+  },
+  uploadBackupAssetBlob: async (
+    assetUrl: string,
+    blob: Blob
+  ): Promise<{ ok: boolean; url: string; size: number } | null> => {
+    if (isStandaloneDesktopOrigin() || Date.now() < desktopFallbackUntil) {
+      return null;
+    }
+    try {
+      const res = await fetch(`/api/backup/import-asset?url=${encodeURIComponent(assetUrl)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: blob,
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as { ok: boolean; url: string; size: number };
+    } catch {
+      return null;
+    }
+  },
 
   // Storage Directory Management (Public Documents & Folder Tools)
   getStorageStatus: () =>

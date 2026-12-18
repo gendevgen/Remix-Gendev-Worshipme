@@ -15,6 +15,11 @@ export interface PresentationHub {
   updateLiveState: (updater: (prev: LiveState) => LiveState) => LiveState;
   updateStageState: (updater: (prev: StageState) => StageState) => StageState;
   setPlaylist: (items: PlaylistItem[]) => PlaylistItem[];
+  replaceState: (next: {
+    liveState?: Partial<LiveState>;
+    stageState?: Partial<StageState>;
+    playlist?: PlaylistItem[];
+  }) => { liveState: LiveState; stageState: StageState; playlist: PlaylistItem[] };
   broadcast: (event: string, payload: unknown) => void;
   verifyRemoteToken: (authHeader?: string) => boolean;
 }
@@ -241,6 +246,20 @@ export function createPresentationHub(httpServer: HttpServer, db: DatabaseSync):
       persistSnapshot();
       broadcast('playlist:update', playlist);
       return playlist;
+    },
+    replaceState: (next) => {
+      if (next.liveState && typeof next.liveState === 'object') {
+        liveState = { ...liveState, ...next.liveState, updatedAt: new Date().toISOString() };
+      }
+      if (next.stageState && typeof next.stageState === 'object') {
+        stageState = { ...stageState, ...next.stageState };
+      }
+      if (Array.isArray(next.playlist)) {
+        playlist = next.playlist;
+      }
+      persistSnapshot();
+      broadcast('state:init', { liveState, stageState, playlist });
+      return { liveState, stageState, playlist };
     },
     broadcast,
     verifyRemoteToken,

@@ -3544,10 +3544,23 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       if (remoteSettings && remoteSettings.general) {
         const localSaved = loadInitialSettingsClient();
         const merged = deepMergeSettings(deepMergeSettings(DEFAULT_SETTINGS_CLIENT, remoteSettings), localSaved);
+        persistFullSettingsLocally(merged);
         setSettings(merged);
+        channelRef.current?.postMessage({ type: 'settings:update', payload: merged });
+      }
+      if (pres?.liveState && typeof pres.liveState === 'object') {
+        setLiveState((prev) => ({ ...prev, ...pres.liveState }));
+        liveStateRef.current = { ...liveStateRef.current, ...pres.liveState };
+        channelRef.current?.postMessage({ type: 'live:update', payload: pres.liveState });
+      }
+      if (pres?.stageState && typeof pres.stageState === 'object') {
+        setStageState((prev) => ({ ...prev, ...pres.stageState }));
+        channelRef.current?.postMessage({ type: 'stage:update', payload: pres.stageState });
       }
       if (pres?.playlist && Array.isArray(pres.playlist)) {
+        playlistRef.current = pres.playlist;
         setPlaylist(pres.playlist);
+        channelRef.current?.postMessage({ type: 'playlist:update', payload: pres.playlist });
       }
       setRefreshNonce((n) => n + 1);
       notify('Data lagu, media, tema, dan pengaturan disegarkan.');
