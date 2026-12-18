@@ -178,6 +178,7 @@ export function SettingsPage() {
   const [includeMediaInBackup, setIncludeMediaInBackup] = useState(true);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupProgress, setBackupProgress] = useState<BackupProgressInfo | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [currentLaptopStats, setCurrentLaptopStats] = useState<{
     songs: number;
     media: number;
@@ -350,26 +351,37 @@ export function SettingsPage() {
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.rel = 'noopener';
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
-  const handleExportPortableArchive = async () => {
+  const handleExportPortableArchive = async (includeMediaOverride?: boolean) => {
+    const includeMedia =
+      typeof includeMediaOverride === 'boolean' ? includeMediaOverride : includeMediaInBackup;
     setBackupBusy(true);
+    setBackupError(null);
     setBackupProgress({ phase: 'collecting', percent: 5, detail: 'Menyiapkan paket migrasi...' });
     try {
       const { blob, filename, manifest } = await createPortableBackupArchive({
-        includeMediaAssets: includeMediaInBackup,
+        includeMediaAssets: includeMedia,
         onProgress: (info) => setBackupProgress(info),
       });
       triggerBlobDownload(blob, filename);
+      const skippedNote =
+        manifest.summary.skippedAssetCount && manifest.summary.skippedAssetCount > 0
+          ? ` (${manifest.summary.skippedAssetCount} file lokal dilewati karena tidak terbaca)`
+          : '';
       notify(
-        `Paket migrasi (${manifest.summary.songCount} lagu, ${manifest.summary.customThemeCount} tema kustom, ${manifest.summary.assetFileCount} file media) berhasil diunduh.`
+        `Paket migrasi (${manifest.summary.songCount} lagu, ${manifest.summary.customThemeCount} tema kustom, ${manifest.summary.assetFileCount} file media) berhasil diunduh.${skippedNote}`
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal membuat paket backup migrasi.');
+      const msg = err instanceof Error ? err.message : 'Gagal membuat paket backup migrasi.';
+      setBackupError(msg);
+      notify(msg);
     } finally {
       setBackupBusy(false);
     }
@@ -377,13 +389,16 @@ export function SettingsPage() {
 
   const handleExportBackupJson = async () => {
     setBackupBusy(true);
+    setBackupError(null);
     try {
       const data = await api.exportBackup({ compact: true });
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       triggerBlobDownload(blob, `gendev-worshipme-backup-${new Date().toISOString().slice(0, 10)}.json`);
       notify('Backup ringkas (.json) berhasil diunduh.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mengekspor backup JSON.');
+      const msg = err instanceof Error ? err.message : 'Gagal mengekspor backup JSON.';
+      setBackupError(msg);
+      notify(msg);
     } finally {
       setBackupBusy(false);
     }
@@ -394,6 +409,7 @@ export function SettingsPage() {
     e.currentTarget.value = '';
     if (!file) return;
     setRestoreCompleteInfo(null);
+    setBackupError(null);
     setBackupBusy(true);
     try {
       const summary = await inspectPortableBackupFile(file);
@@ -402,7 +418,9 @@ export function SettingsPage() {
     } catch (err) {
       setPendingRestoreFile(null);
       setPendingRestoreSummary(null);
-      notify(err instanceof Error ? err.message : 'File backup tidak valid atau rusak.');
+      const msg = err instanceof Error ? err.message : 'File backup tidak valid atau rusak.';
+      setBackupError(msg);
+      notify(msg);
     } finally {
       setBackupBusy(false);
     }
@@ -411,6 +429,7 @@ export function SettingsPage() {
   const handleConfirmRestore = async () => {
     if (!pendingRestoreFile) return;
     setBackupBusy(true);
+    setBackupError(null);
     setBackupProgress({ phase: 'unpacking', percent: 5, detail: 'Memulai pemulihan data...' });
     try {
       const result = await restorePortableBackupFile(pendingRestoreFile, {
@@ -425,7 +444,9 @@ export function SettingsPage() {
         `Restore selesai (${result.summary.songCount} lagu, ${result.summary.customThemeCount} tema, ${result.restoredAssets} file media dipulihkan).`
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memulihkan data backup.');
+      const msg = err instanceof Error ? err.message : 'Gagal memulihkan data backup.';
+      setBackupError(msg);
+      notify(msg);
     } finally {
       setBackupBusy(false);
     }
@@ -2914,13 +2935,64 @@ export function SettingsPage() {
                     variant="secondary"
                     disabled={backupBusy}
                     onClick={async () => {
-                      const snap = await api.createServerSnapshot();
-                      notify(`Snapshot tersimpan di server: ${snap.filename}`);
+                      setBackupBusy(true);
+                      setBackupError(null);
+                      try {
+                        const snap = await api.createServerSnapshot();
+                        notify(`Snapshot tersimpan di server: ${snap.filename}`);
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : 'Gagal menyimpan snapshot lokal.';
+                        setBackupError(msg);
+                        notify(msg);
+                      } finally {
+                        setBackupBusy(false);
+                      }
                     }}
                   >
                     Simpan Snapshot Lokal
                   </Button>
                 </div>
+
+                {backupProgress &&
+                  backupBusy &&
+                  (backupProgress.phase === 'collecting' ||
+                    backupProgress.phase === 'assets' ||
+                    backupProgress.phase === 'packaging') && (
+                    <div className="space-y-1.5 rounded-xl border border-violet-400/25 bg-[#0D0822]/85 p-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-violet-100 truncate pr-2">{backupProgress.detail}</span>
+                        <span className="font-semibold text-white tabular-nums shrink-0">
+                          {backupProgress.percent}%
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-violet-950/80 overflow-hidden">
+                        <div
+                          className="h-full bg-violet-500 transition-all duration-200"
+                          style={{ width: `${Math.max(4, Math.min(100, backupProgress.percent))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                {backupError && (
+                  <div className="rounded-xl border border-rose-400/35 bg-rose-950/40 p-3 space-y-2 text-[11px] text-rose-100">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-rose-300 shrink-0 mt-0.5" />
+                      <span className="leading-relaxed">{backupError}</span>
+                    </div>
+                    {includeMediaInBackup && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={backupBusy}
+                        onClick={() => void handleExportPortableArchive(false)}
+                      >
+                        Unduh Backup .gendev Tanpa File Media
+                      </Button>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -3098,22 +3170,27 @@ export function SettingsPage() {
                   </div>
                 )}
 
-                {backupProgress && backupBusy && (
-                  <div className="space-y-1.5 rounded-xl border border-violet-400/25 bg-[#0D0822]/85 p-3">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-violet-100 truncate pr-2">{backupProgress.detail}</span>
-                      <span className="font-semibold text-white tabular-nums shrink-0">
-                        {backupProgress.percent}%
-                      </span>
+                {backupProgress &&
+                  backupBusy &&
+                  (backupProgress.phase === 'unpacking' ||
+                    backupProgress.phase === 'restoring_assets' ||
+                    backupProgress.phase === 'restoring_db' ||
+                    backupProgress.phase === 'finalizing') && (
+                    <div className="space-y-1.5 rounded-xl border border-violet-400/25 bg-[#0D0822]/85 p-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-violet-100 truncate pr-2">{backupProgress.detail}</span>
+                        <span className="font-semibold text-white tabular-nums shrink-0">
+                          {backupProgress.percent}%
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-violet-950/80 overflow-hidden">
+                        <div
+                          className="h-full bg-violet-500 transition-all duration-200"
+                          style={{ width: `${Math.max(4, Math.min(100, backupProgress.percent))}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-violet-950/80 overflow-hidden">
-                      <div
-                        className="h-full bg-violet-500 transition-all duration-200"
-                        style={{ width: `${Math.max(4, Math.min(100, backupProgress.percent))}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
+                  )}
 
                 <div className="text-[11px] text-violet-200/65 pt-1">
                   Versi Aplikasi: <span className="font-mono text-violet-200">{draft.updates.currentVersion}</span>

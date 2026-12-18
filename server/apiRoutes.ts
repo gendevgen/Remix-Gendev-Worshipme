@@ -1892,37 +1892,43 @@ export function createApiRouter(db: DatabaseSync, hub: PresentationHub): express
   };
 
   router.get('/backup/export', (req, res) => {
-    const compact = String(req.query.compact || '') === '1' || String(req.query.compact || '') === 'true';
-    const bibleVersions = db.prepare('SELECT * FROM bible_versions').all() as Array<Record<string, unknown>>;
-    const bibleVerses = compact
-      ? db
-          .prepare("SELECT * FROM bible_verses WHERE version_id NOT IN ('tb-id', 'bis-id', 'kjv-en')")
-          .all()
-      : db.prepare('SELECT * FROM bible_verses').all();
+    try {
+      const compact = String(req.query.compact || '') === '1' || String(req.query.compact || '') === 'true';
+      const bibleVersions = db.prepare('SELECT * FROM bible_versions').all() as Array<Record<string, unknown>>;
+      const bibleVerses = compact
+        ? db
+            .prepare("SELECT * FROM bible_verses WHERE version_id NOT IN ('tb-id', 'bis-id', 'kjv-en')")
+            .all()
+        : db.prepare('SELECT * FROM bible_verses').all();
 
-    const snapshot = {
-      format: 'gendev_worshipme_backup',
-      schemaVersion: 2,
-      mode: 'server',
-      exportedAt: new Date().toISOString(),
-      appVersion: '1.0.0',
-      bible_versions: bibleVersions,
-      bible_verses: bibleVerses,
-      bible_bookmarks: db.prepare('SELECT * FROM bible_bookmarks').all(),
-      bible_history: db.prepare('SELECT * FROM bible_history').all(),
-      songs: db.prepare('SELECT * FROM songs').all(),
-      media_items: db.prepare('SELECT * FROM media_items').all(),
-      worship_services: db.prepare('SELECT * FROM worship_services').all(),
-      presentation_state: {
-        liveState: hub.getLiveState(),
-        stageState: hub.getStageState(),
-        playlist: hub.getPlaylist(),
-      },
-      app_settings: db.prepare('SELECT * FROM app_settings').all(),
-      ai_providers: db.prepare('SELECT * FROM ai_providers').all(),
-      media_assets: listManagedAssetFiles(),
-    };
-    res.json(snapshot);
+      const snapshot = {
+        format: 'gendev_worshipme_backup',
+        schemaVersion: 2,
+        mode: 'server',
+        exportedAt: new Date().toISOString(),
+        appVersion: '1.0.0',
+        bible_versions: bibleVersions,
+        bible_verses: bibleVerses,
+        bible_bookmarks: db.prepare('SELECT * FROM bible_bookmarks').all(),
+        bible_history: db.prepare('SELECT * FROM bible_history').all(),
+        songs: db.prepare('SELECT * FROM songs').all(),
+        media_items: db.prepare('SELECT * FROM media_items').all(),
+        worship_services: db.prepare('SELECT * FROM worship_services').all(),
+        presentation_state: {
+          liveState: hub.getLiveState(),
+          stageState: hub.getStageState(),
+          playlist: hub.getPlaylist(),
+        },
+        app_settings: db.prepare('SELECT * FROM app_settings').all(),
+        ai_providers: db.prepare('SELECT * FROM ai_providers').all(),
+        media_assets: listManagedAssetFiles(),
+      };
+      res.json(snapshot);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal mengekspor database backup.',
+      });
+    }
   });
 
   router.get('/backup/asset', (req, res) => {

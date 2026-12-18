@@ -224,30 +224,53 @@ export interface PersistentMediaRecordExport {
   createdAt: string;
 }
 
+function isBlobLike(value: unknown): value is Blob {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return true;
+  const candidate = value as { size?: unknown; slice?: unknown; arrayBuffer?: unknown };
+  return typeof candidate.size === 'number' && typeof candidate.slice === 'function';
+}
+
 export async function listAllPersistentMediaRecords(): Promise<PersistentMediaRecordExport[]> {
   try {
     const db = await openMediaDb();
     return await new Promise<PersistentMediaRecordExport[]>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.getAll();
-      req.onsuccess = () => {
-        const rows = Array.isArray(req.result) ? (req.result as StoredBlobRecord[]) : [];
-        resolve(
-          rows
-            .filter((r) => r && typeof r.id === 'string' && r.blob instanceof Blob)
-            .map((r) => ({
+      const results: PersistentMediaRecordExport[] = [];
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve(results);
+      };
+      try {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) {
+            done();
+            return;
+          }
+          const r = cursor.value as StoredBlobRecord | undefined;
+          if (r && typeof r.id === 'string' && isBlobLike(r.blob)) {
+            results.push({
               id: r.id,
               ref: makePersistentMediaRef(r.id),
               blob: r.blob,
               mimeType: r.mimeType || r.blob.type || 'application/octet-stream',
               name: r.name || r.id,
-              size: r.size || r.blob.size,
+              size: Number(r.size || r.blob.size) || 0,
               createdAt: r.createdAt || new Date().toISOString(),
-            }))
-        );
-      };
-      req.onerror = () => resolve([]);
+            });
+          }
+          cursor.continue();
+        };
+        req.onerror = () => done();
+        tx.onerror = () => done();
+      } catch {
+        done();
+      }
     });
   } catch {
     return [];

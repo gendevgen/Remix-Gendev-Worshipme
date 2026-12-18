@@ -23,6 +23,7 @@ export const PORTABLE_CLIENT_STORAGE_KEYS = [
   'gendev_preview_mode_v1',
   'gendev_hero_collapsed_v1',
   'gendev_quick_tips_hidden_v1',
+  'gendev_persisted_folder_media_v1',
   'gendev_youtube_karaoke_queue_v1',
   'gendev_audio_sink_id_v1',
   'gw_stage_theme_mode',
@@ -55,6 +56,7 @@ export interface PortableBackupSummary {
   historyCount: number;
   assetFileCount: number;
   assetTotalBytes: number;
+  skippedAssetCount?: number;
   hasLogoConfig: boolean;
   hasScheduleTypography: boolean;
   hasMediaLyricsBindings: boolean;
@@ -68,6 +70,7 @@ export interface PortableBackupManifest {
   sourceMode: 'server' | 'desktop' | 'unknown';
   summary: PortableBackupSummary;
   assets: PortableAssetEntry[];
+  skippedAssets?: Array<{ name: string; reason: string }>;
 }
 
 export interface BackupProgressInfo {
@@ -265,6 +268,243 @@ function rewriteAssetUrlsDeep(value: unknown, rewriteMap: Map<string, string>): 
   return value;
 }
 
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let j = 0; j < 8; j += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32Update(crc: number, bytes: Uint8Array): number {
+  let c = crc ^ 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+async function computeBlobCrc32(blob: Blob): Promise<number> {
+  const CHUNK_SIZE = 4 * 1024 * 1024;
+  let crc = 0;
+  for (let offset = 0; offset < blob.size; offset += CHUNK_SIZE) {
+    const slice = blob.slice(offset, Math.min(blob.size, offset + CHUNK_SIZE));
+    const buf = await slice.arrayBuffer();
+    crc = crc32Update(crc, new Uint8Array(buf));
+  }
+  return crc >>> 0;
+}
+
+async function deflateRawBytes(rawBytes: Uint8Array): Promise<{ method: 0 | 8; payload: ArrayBuffer }> {
+  if (typeof CompressionStream !== 'undefined' && rawBytes.byteLength > 256) {
+    try {
+      const cs = new CompressionStream('deflate-raw');
+      const writer = cs.writable.getWriter();
+      const copyBuf = new ArrayBuffer(rawBytes.byteLength);
+      new Uint8Array(copyBuf).set(rawBytes);
+      const writePromise = writer.write(new Uint8Array(copyBuf)).then(() => writer.close());
+      const reader = cs.readable.getReader();
+      const chunks: Uint8Array[] = [];
+      let totalLen = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(value);
+          totalLen += value.byteLength;
+        }
+      }
+      await writePromise;
+      if (totalLen > 0 && totalLen < rawBytes.byteLength) {
+        const outBuf = new ArrayBuffer(totalLen);
+        const outView = new Uint8Array(outBuf);
+        let pos = 0;
+        for (const ch of chunks) {
+          outView.set(ch, pos);
+          pos += ch.byteLength;
+        }
+        return { method: 8, payload: outBuf };
+      }
+    } catch {
+      // Fallback cleanly to uncompressed STORE when CompressionStream is unsupported
+    }
+  }
+  const storeBuf = new ArrayBuffer(rawBytes.byteLength);
+  new Uint8Array(storeBuf).set(rawBytes);
+  return { method: 0, payload: storeBuf };
+}
+
+interface ZipWriterRecord {
+  nameBytes: Uint8Array;
+  method: 0 | 8;
+  dosTime: number;
+  dosDate: number;
+  crc32: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  localHeaderOffset: number;
+}
+
+const MAX_ZIP32_BYTES = 4_100_000_000;
+
+function getDosTimestamp(date = new Date()): { dosTime: number; dosDate: number } {
+  const year = Math.max(1980, date.getFullYear());
+  const dosTime =
+    ((date.getHours() & 0x1f) << 11) |
+    ((date.getMinutes() & 0x3f) << 5) |
+    ((date.getSeconds() >> 1) & 0x1f);
+  const dosDate =
+    (((year - 1980) & 0x7f) << 9) |
+    (((date.getMonth() + 1) & 0x0f) << 5) |
+    (date.getDate() & 0x1f);
+  return { dosTime, dosDate };
+}
+
+export class StreamingZipBlobBuilder {
+  private readonly encoder = new TextEncoder();
+  private readonly parts: BlobPart[] = [];
+  private readonly records: ZipWriterRecord[] = [];
+  private readonly usedPaths = new Set<string>();
+  private readonly dosStamp = getDosTimestamp();
+  private currentOffset = 0;
+
+  makeUniquePath(candidate: string): string {
+    if (!this.usedPaths.has(candidate)) {
+      this.usedPaths.add(candidate);
+      return candidate;
+    }
+    const dot = candidate.lastIndexOf('.');
+    const base = dot > 0 ? candidate.slice(0, dot) : candidate;
+    const ext = dot > 0 ? candidate.slice(dot) : '';
+    let counter = 2;
+    while (this.usedPaths.has(`${base}_${counter}${ext}`)) {
+      counter += 1;
+    }
+    const next = `${base}_${counter}${ext}`;
+    this.usedPaths.add(next);
+    return next;
+  }
+
+  getEstimatedSize(): number {
+    return this.currentOffset;
+  }
+
+  private pushEntryHeaderAndData(
+    zipPath: string,
+    method: 0 | 8,
+    crc32: number,
+    compressedSize: number,
+    uncompressedSize: number,
+    dataPart: BlobPart
+  ): void {
+    const nameBytes = this.encoder.encode(zipPath);
+    const localHeaderLen = 30 + nameBytes.byteLength;
+    const projectedEnd = this.currentOffset + localHeaderLen + compressedSize;
+    if (projectedEnd > MAX_ZIP32_BYTES) {
+      throw new Error(
+        'Ukuran total paket backup melebihi batas arsip 4 GB. Nonaktifkan opsi "Sertakan file media asli" untuk membuat backup ringkas.'
+      );
+    }
+
+    const headerBuf = new ArrayBuffer(localHeaderLen);
+    const dv = new DataView(headerBuf);
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(4, 20, true);
+    dv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+    dv.setUint16(8, method, true);
+    dv.setUint16(10, this.dosStamp.dosTime, true);
+    dv.setUint16(12, this.dosStamp.dosDate, true);
+    dv.setUint32(14, crc32 >>> 0, true);
+    dv.setUint32(18, compressedSize >>> 0, true);
+    dv.setUint32(22, uncompressedSize >>> 0, true);
+    dv.setUint16(26, nameBytes.byteLength, true);
+    dv.setUint16(28, 0, true);
+    new Uint8Array(headerBuf, 30).set(nameBytes);
+
+    this.records.push({
+      nameBytes,
+      method,
+      dosTime: this.dosStamp.dosTime,
+      dosDate: this.dosStamp.dosDate,
+      crc32: crc32 >>> 0,
+      compressedSize: compressedSize >>> 0,
+      uncompressedSize: uncompressedSize >>> 0,
+      localHeaderOffset: this.currentOffset >>> 0,
+    });
+
+    this.parts.push(headerBuf, dataPart);
+    this.currentOffset = projectedEnd;
+  }
+
+  async addTextDeflated(zipPath: string, text: string): Promise<void> {
+    const rawBytes = this.encoder.encode(text);
+    const crc = crc32Update(0, rawBytes);
+    const { method, payload } = await deflateRawBytes(rawBytes);
+    this.pushEntryHeaderAndData(
+      zipPath,
+      method,
+      crc,
+      payload.byteLength,
+      rawBytes.byteLength,
+      payload
+    );
+  }
+
+  async addBlobStored(zipPath: string, blob: Blob): Promise<void> {
+    const crc = await computeBlobCrc32(blob);
+    this.pushEntryHeaderAndData(zipPath, 0, crc, blob.size, blob.size, blob);
+  }
+
+  finalize(): Blob {
+    const centralDirOffset = this.currentOffset >>> 0;
+    let centralDirSize = 0;
+
+    for (const rec of this.records) {
+      const cdLen = 46 + rec.nameBytes.byteLength;
+      const cdBuf = new ArrayBuffer(cdLen);
+      const dv = new DataView(cdBuf);
+      dv.setUint32(0, 0x02014b50, true);
+      dv.setUint16(4, 20, true);
+      dv.setUint16(6, 20, true);
+      dv.setUint16(8, 0x0800, true);
+      dv.setUint16(10, rec.method, true);
+      dv.setUint16(12, rec.dosTime, true);
+      dv.setUint16(14, rec.dosDate, true);
+      dv.setUint32(16, rec.crc32, true);
+      dv.setUint32(20, rec.compressedSize, true);
+      dv.setUint32(24, rec.uncompressedSize, true);
+      dv.setUint16(28, rec.nameBytes.byteLength, true);
+      dv.setUint16(30, 0, true);
+      dv.setUint16(32, 0, true);
+      dv.setUint16(34, 0, true);
+      dv.setUint16(36, 0, true);
+      dv.setUint32(38, 0, true);
+      dv.setUint32(42, rec.localHeaderOffset, true);
+      new Uint8Array(cdBuf, 46).set(rec.nameBytes);
+      this.parts.push(cdBuf);
+      centralDirSize += cdLen;
+    }
+
+    const eocdBuf = new ArrayBuffer(22);
+    const eocdDv = new DataView(eocdBuf);
+    eocdDv.setUint32(0, 0x06054b50, true);
+    eocdDv.setUint16(4, 0, true);
+    eocdDv.setUint16(6, 0, true);
+    eocdDv.setUint16(8, this.records.length, true);
+    eocdDv.setUint16(10, this.records.length, true);
+    eocdDv.setUint32(12, centralDirSize >>> 0, true);
+    eocdDv.setUint32(16, centralDirOffset >>> 0, true);
+    eocdDv.setUint16(20, 0, true);
+    this.parts.push(eocdBuf);
+
+    return new Blob(this.parts, { type: 'application/zip' });
+  }
+}
+
 export async function createPortableBackupArchive(options?: {
   includeMediaAssets?: boolean;
   onProgress?: (info: BackupProgressInfo) => void;
@@ -281,8 +521,9 @@ export async function createPortableBackupArchive(options?: {
   const database = await api.exportBackup({ compact: true });
   const clientState = collectClientStorageState();
 
-  const zip = new JSZip();
+  const zipWriter = new StreamingZipBlobBuilder();
   const assets: PortableAssetEntry[] = [];
+  const skippedAssets: Array<{ name: string; reason: string }> = [];
 
   if (includeMediaAssets) {
     report?.({
@@ -299,17 +540,26 @@ export async function createPortableBackupArchive(options?: {
     for (let i = 0; i < idbRecords.length; i += 1) {
       const rec = idbRecords[i];
       const safeName = sanitizeZipSegment(rec.name, rec.id);
-      const zipPath = `assets/idb/${sanitizeZipSegment(rec.id)}__${safeName}`;
-      zip.file(zipPath, rec.blob, { compression: 'STORE' });
-      assets.push({
-        kind: 'idb',
-        id: rec.id,
-        originalUrl: rec.ref,
-        zipPath,
-        name: rec.name,
-        mimeType: rec.mimeType,
-        size: rec.size,
-      });
+      const zipPath = zipWriter.makeUniquePath(
+        `assets/idb/${sanitizeZipSegment(rec.id)}__${safeName}`
+      );
+      try {
+        await zipWriter.addBlobStored(zipPath, rec.blob);
+        assets.push({
+          kind: 'idb',
+          id: rec.id,
+          originalUrl: rec.ref,
+          zipPath,
+          name: rec.name,
+          mimeType: rec.mimeType,
+          size: rec.size,
+        });
+      } catch (err) {
+        skippedAssets.push({
+          name: rec.name || rec.id,
+          reason: err instanceof Error ? err.message : 'File lokal tidak dapat dibaca',
+        });
+      }
       processed += 1;
       if (totalAssets > 0) {
         report?.({
@@ -321,20 +571,29 @@ export async function createPortableBackupArchive(options?: {
     }
 
     for (const url of serverUrls) {
-      const blob = await api.fetchBackupAssetBlob(url);
-      if (blob && blob.size > 0) {
-        const isGenerated = url.startsWith('/generated/');
-        const rawFilename = url.split('/').pop() || `asset-${assets.length + 1}`;
-        const safeFile = sanitizeZipSegment(rawFilename, `asset-${assets.length + 1}`);
-        const zipPath = `assets/server/${isGenerated ? 'generated' : 'uploads'}/${safeFile}`;
-        zip.file(zipPath, blob, { compression: 'STORE' });
-        assets.push({
-          kind: 'server',
-          originalUrl: url,
-          zipPath,
-          name: rawFilename,
-          mimeType: blob.type || 'application/octet-stream',
-          size: blob.size,
+      try {
+        const blob = await api.fetchBackupAssetBlob(url);
+        if (blob && blob.size > 0) {
+          const isGenerated = url.startsWith('/generated/');
+          const rawFilename = url.split('/').pop() || `asset-${assets.length + 1}`;
+          const safeFile = sanitizeZipSegment(rawFilename, `asset-${assets.length + 1}`);
+          const zipPath = zipWriter.makeUniquePath(
+            `assets/server/${isGenerated ? 'generated' : 'uploads'}/${safeFile}`
+          );
+          await zipWriter.addBlobStored(zipPath, blob);
+          assets.push({
+            kind: 'server',
+            originalUrl: url,
+            zipPath,
+            name: rawFilename,
+            mimeType: blob.type || 'application/octet-stream',
+            size: blob.size,
+          });
+        }
+      } catch (err) {
+        skippedAssets.push({
+          name: url,
+          reason: err instanceof Error ? err.message : 'Gagal menyalin file server',
         });
       }
       processed += 1;
@@ -348,7 +607,16 @@ export async function createPortableBackupArchive(options?: {
     }
   }
 
-  const summary = buildBackupSummary(database, clientState, assets, 'gendev-v2');
+  report?.({
+    phase: 'packaging',
+    percent: 72,
+    detail: 'Membuat paket arsip migrasi (.gendev)...',
+  });
+
+  const summary: PortableBackupSummary = {
+    ...buildBackupSummary(database, clientState, assets, 'gendev-v2'),
+    skippedAssetCount: skippedAssets.length,
+  };
   const manifest: PortableBackupManifest = {
     format: PORTABLE_BACKUP_FORMAT,
     version: PORTABLE_BACKUP_VERSION,
@@ -357,32 +625,20 @@ export async function createPortableBackupArchive(options?: {
     sourceMode: summary.sourceMode,
     summary,
     assets,
+    ...(skippedAssets.length > 0 ? { skippedAssets } : {}),
   };
 
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2), { compression: 'DEFLATE' });
-  zip.file('database.json', JSON.stringify(database), { compression: 'DEFLATE' });
-  zip.file('client-state.json', JSON.stringify(clientState, null, 2), { compression: 'DEFLATE' });
+  await zipWriter.addTextDeflated('manifest.json', JSON.stringify(manifest, null, 2));
+  await zipWriter.addTextDeflated('database.json', JSON.stringify(database));
+  await zipWriter.addTextDeflated('client-state.json', JSON.stringify(clientState, null, 2));
 
   report?.({
     phase: 'packaging',
-    percent: 70,
-    detail: 'Membuat paket arsip migrasi (.gendev)...',
+    percent: 94,
+    detail: 'Menyelesaikan pengemasan file .gendev...',
   });
 
-  const blob = await zip.generateAsync(
-    {
-      type: 'blob',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
-    },
-    (meta) => {
-      report?.({
-        phase: 'packaging',
-        percent: 70 + Math.round((meta.percent / 100) * 28),
-        detail: `Mengemas arsip migrasi (${Math.round(meta.percent)}%)...`,
-      });
-    }
-  );
+  const blob = zipWriter.finalize();
 
   const dateTag = new Date().toISOString().slice(0, 10);
   const filename = `gendev-worshipme-migrasi-${dateTag}.gendev`;

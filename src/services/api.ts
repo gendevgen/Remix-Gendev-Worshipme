@@ -63,7 +63,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     desktopFallbackUntil = 0;
     return data as T;
   } catch (err) {
-    if (err instanceof TypeError) {
+    if (
+      err instanceof TypeError ||
+      err instanceof SyntaxError ||
+      (err instanceof Error && err.name === 'AbortError')
+    ) {
       desktopFallbackUntil = Date.now() + 8000;
       return handleDesktopLocalRequest<T>(url, init);
     }

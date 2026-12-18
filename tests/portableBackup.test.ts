@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { createAppServer } from '../server';
-import { buildBackupSummary } from '../src/utils/portableBackup';
+import { buildBackupSummary, StreamingZipBlobBuilder } from '../src/utils/portableBackup';
 
 interface TestServer {
   baseUrl: string;
@@ -381,5 +381,34 @@ describe('Portable Cross-Laptop Backup (.gendev) & Server Restore', () => {
     expect(summary.hasScheduleTypography).toBe(true);
     expect(summary.hasMediaLyricsBindings).toBe(true);
     expect(summary.hasLogoConfig).toBe(true);
+  });
+
+  it('StreamingZipBlobBuilder produces valid ZIP archives readable by JSZip with deflated JSON and stored binary blobs', async () => {
+    const builder = new StreamingZipBlobBuilder();
+    const manifestJson = JSON.stringify({
+      format: 'gendev_worshipme_portable_archive',
+      title: 'Gereja袋 — UTF8 ✓',
+    });
+    const binaryBytes = new Uint8Array([1, 2, 3, 4, 255, 128, 64, 0, 99]);
+    const mediaBlob = new Blob([binaryBytes], { type: 'video/mp4' });
+
+    await builder.addTextDeflated('manifest.json', manifestJson);
+    const uniqueA = builder.makeUniquePath('assets/idb/video-gereja.mp4');
+    const uniqueB = builder.makeUniquePath('assets/idb/video-gereja.mp4');
+    expect(uniqueB).toBe('assets/idb/video-gereja_2.mp4');
+
+    await builder.addBlobStored(uniqueA, mediaBlob);
+    await builder.addBlobStored(uniqueB, mediaBlob);
+
+    const zipBlob = builder.finalize();
+    const loaded = await JSZip.loadAsync(await zipBlob.arrayBuffer());
+
+    const readManifest = await loaded.file('manifest.json')?.async('string');
+    expect(readManifest).toBe(manifestJson);
+
+    const readMediaA = await loaded.file(uniqueA)?.async('uint8array');
+    expect(Array.from(readMediaA || [])).toEqual(Array.from(binaryBytes));
+    const readMediaB = await loaded.file(uniqueB)?.async('uint8array');
+    expect(Array.from(readMediaB || [])).toEqual(Array.from(binaryBytes));
   });
 });
