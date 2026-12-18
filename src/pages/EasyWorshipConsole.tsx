@@ -686,6 +686,23 @@ const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
   );
 });
 
+const VisualSlideInlineThumb = React.memo(function VisualSlideInlineThumb({
+  url,
+  title,
+}: {
+  url: string;
+  title: string;
+}) {
+  const resolved = useResolvedMediaUrl(url);
+  const src = isPersistentMediaRef(url) ? resolved : resolved || url;
+  if (!src) return null;
+  return (
+    <div className="mt-2 w-full max-w-[260px] aspect-video rounded-lg overflow-hidden border border-violet-300/25 bg-black/80">
+      <img src={src} alt={title} loading="lazy" decoding="async" className="w-full h-full object-contain" />
+    </div>
+  );
+});
+
 export function EasyWorshipConsole() {
   const {
     editorState,
@@ -3975,14 +3992,14 @@ export function EasyWorshipConsole() {
               handleDropColumn('playlist');
             }
           }}
-          className={`md:col-span-3 gw-glass-panel rounded-2xl flex flex-col min-h-[380px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] overflow-hidden transition-all ${
+          className={`md:col-span-4 gw-glass-panel rounded-2xl flex flex-col min-h-[380px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] overflow-hidden transition-all ${
             isDropTarget ? 'ring-2 ring-violet-400' : ''
           }`}
         >
           {/* Playlist Header */}
-          <div className="px-3.5 pt-3 pb-2.5 border-b border-violet-400/15 space-y-2.5 shrink-0">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-              <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+          <div className="px-3 pt-2.5 pb-2 border-b border-violet-400/15 space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
                   draggable
@@ -3999,23 +4016,23 @@ export function EasyWorshipConsole() {
                 >
                   <GripVertical className="h-3.5 w-3.5" />
                 </button>
-                <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-violet-500/35 to-indigo-600/35 border border-violet-400/35 flex items-center justify-center shrink-0">
+                <div className="h-6.5 w-6.5 rounded-lg bg-gradient-to-br from-violet-500/35 to-indigo-600/35 border border-violet-400/35 flex items-center justify-center shrink-0">
                   <LayoutGrid className="h-3.5 w-3.5 text-violet-200" />
                 </div>
-                <span className="font-display font-bold text-sm text-white whitespace-nowrap">
+                <span className="font-display font-bold text-[13px] text-white whitespace-nowrap">
                   Playlist
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#1C153A] border border-violet-400/25 text-[11px] font-mono font-semibold text-violet-200 tabular-nums shrink-0">
+                <span className="px-1.5 py-0.5 rounded-full bg-[#1C153A] border border-violet-400/25 text-[10.5px] font-mono font-semibold text-violet-200 tabular-nums shrink-0">
                   {playlist.length > 0 ? `${activePlaylistIdx + 1}/${playlist.length}` : '0/0'}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0 ml-auto">
+              <div className="flex items-center gap-1 shrink-0">
                 {playlist.length > 0 && (
                   <button
                     type="button"
                     onClick={() => handleOpenPlaylistThemeStudio()}
-                    className="h-7 px-2 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/30 hover:text-white inline-flex items-center gap-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                    className="h-7 px-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-100 hover:bg-amber-500/30 hover:text-white inline-flex items-center gap-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap shrink-0"
                     title="Atur tema berbeda untuk setiap lagu di Playlist tanpa drag jauh dan tanpa mengubah Tema Default"
                   >
                     <Palette className="h-3 w-3 shrink-0 text-amber-300" />
@@ -4192,7 +4209,7 @@ export function EasyWorshipConsole() {
             </div>
 
             {playlist.length > 0 && (
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+              <div className="flex flex-wrap items-center gap-1">
                 {PLAYLIST_CATEGORY_OPTIONS.filter(
                   (opt) => opt.id === 'all' || playlistCategoryCounts[opt.id] > 0 || playlistCategoryFilter === opt.id
                 ).map((opt) => {
@@ -4203,7 +4220,7 @@ export function EasyWorshipConsole() {
                       key={opt.id}
                       type="button"
                       onClick={() => setPlaylistCategoryFilter(opt.id)}
-                      className={`px-2 py-1 rounded-md text-[10.5px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium whitespace-nowrap transition-colors ${
                         active
                           ? 'bg-violet-600 text-white'
                           : 'bg-[#171033] text-violet-200/75 hover:text-white border border-violet-400/20'
@@ -4289,7 +4306,7 @@ export function EasyWorshipConsole() {
                     setDragOverPlaylistIdx(null);
                   }}
                   onClick={() => sendPlaylistItemToPreview(item, 0)}
-                  className={`gw-row-cv group rounded-2xl p-2 cursor-pointer transition-colors border flex items-center gap-2.5 ${
+                  className={`gw-row-cv group rounded-2xl p-2.5 cursor-pointer transition-colors border flex flex-col gap-1.5 ${
                     isThemeDropTarget
                       ? 'border-amber-300 ring-2 ring-amber-400/80 bg-amber-500/20'
                       : isItemDragTarget
@@ -4303,203 +4320,231 @@ export function EasyWorshipConsole() {
                       : 'bg-[#140E2D]/70 border-violet-400/15 hover:border-violet-400/40 hover:bg-[#1A133A]/85'
                   }`}
                 >
-                  <span
-                    className={`h-6 w-6 rounded-full text-[11px] font-bold font-mono tabular-nums inline-flex items-center justify-center shrink-0 ${
-                      isLive
-                        ? 'bg-emerald-500 text-white'
-                        : isPreview
-                        ? 'bg-violet-500 text-white'
-                        : 'bg-[#211847] text-violet-200/80 border border-violet-400/20'
-                    }`}
-                  >
-                    {idx + 1}
-                  </span>
+                  {/* Baris 1: Nomor + Thumbnail + Judul Penuh Tanpa Tertimpa Tombol */}
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span
+                      className={`h-6 w-6 mt-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums inline-flex items-center justify-center shrink-0 ${
+                        isLive
+                          ? 'bg-emerald-500 text-white'
+                          : isPreview
+                          ? 'bg-violet-500 text-white'
+                          : 'bg-[#211847] text-violet-200/80 border border-violet-400/20'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
 
-                  <div className="h-10 w-14 rounded-lg overflow-hidden border border-violet-300/20 bg-[#0B081A] shrink-0 relative">
-                    <PlaylistThumbImg
-                      item={item}
-                      fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                    <div className="h-10 w-12 rounded-lg overflow-hidden border border-violet-300/20 bg-[#0B081A] shrink-0 relative">
+                      <PlaylistThumbImg
+                        item={item}
+                        fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-xs font-semibold text-white leading-snug line-clamp-2 break-words"
+                        title={item.title}
+                      >
+                        {item.title}
+                      </p>
+                      <div className="text-[10.5px] text-violet-200/75 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <span>
+                          {getScheduleKindBadge(item.type)} · {item.slides.length} slide
+                        </span>
+                        {isLive ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 border border-emerald-400/50 px-1.5 py-0 text-[9.5px] font-bold text-emerald-200">
+                            Live
+                          </span>
+                        ) : isPreview ? (
+                          <span className="inline-flex items-center rounded-full bg-violet-500/30 border border-violet-300/45 px-1.5 py-0 text-[9.5px] font-semibold text-violet-100">
+                            Preview
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                    <p className="text-[11px] text-violet-200/70 truncate tabular-nums mt-0.5">
-                      {getScheduleKindBadge(item.type)} · {item.slides.length} slide
-                      {isLive ? ' · Live' : isPreview ? ' · Preview' : ''}
-                    </p>
-                    {isPlayableMediaPlaylistItem(item) && (
-                      <div className="mt-1 flex items-center gap-1 min-w-0">
-                        {item.companionSongId ? (
-                          <>
+                  {/* Baris 2: Badge Tema/Lirik + Tombol Aksi (Terpisah dari Judul agar Tidak Pernah Memotong Judul) */}
+                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-violet-400/10 min-w-0">
+                    <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1">
+                      {isPlayableMediaPlaylistItem(item) && (
+                        <>
+                          {item.companionSongId ? (
+                            <div className="inline-flex items-center gap-0.5 min-w-0 max-w-full">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleEditPlaylistItem(item, { mediaFocus: 'lyrics' });
+                                }}
+                                title="Ubah lirik pendamping opsional video ini"
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 min-w-0 max-w-full"
+                              >
+                                <Music2 className="h-2.5 w-2.5 shrink-0" />
+                                <span className="truncate">{item.companionSongTitle || 'Lirik Terpasang'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const url = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+                                  const ytId = extractYouTubeVideoId(url || item.sourceId || '');
+                                  const key = ytId
+                                    ? buildMediaSyncKey('youtube', ytId)
+                                    : url
+                                    ? buildMediaSyncKey(item.operatorNotes === 'audio' ? 'audio' : 'video', url)
+                                    : '';
+                                  if (key) saveMediaSongBinding(key, null);
+                                  handleSyncPlaylistCompanion(item.id, { companionSongId: null });
+                                  notify(`Lirik pada video "${item.title}" dilepas (kembali putar video saja).`);
+                                }}
+                                title="Lepas lirik dari video ini (kembali video biasa)"
+                                aria-label={`Lepas lirik ${item.title}`}
+                                className="p-0.5 rounded text-emerald-200/75 hover:text-white hover:bg-rose-500/30 shrink-0"
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleEditPlaylistItem(item, { mediaFocus: 'lyrics' });
                               }}
-                              title="Ubah lirik pendamping opsional video ini"
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 truncate max-w-[155px]"
+                              title="Opsional: pasang lirik lagu langsung di item video ini sebelum atau saat diputar"
+                              className="inline-flex items-center gap-1 rounded-md border border-violet-400/25 bg-[#1B133B] px-1.5 py-0.5 text-[10px] font-medium text-violet-200/85 hover:text-white hover:border-violet-400/55 whitespace-nowrap"
                             >
-                              <Music2 className="h-2.5 w-2.5 shrink-0" />
-                              <span className="truncate">{item.companionSongTitle || 'Lirik Terpasang'}</span>
+                              <Music2 className="h-2.5 w-2.5 shrink-0" /> + Lirik Video
                             </button>
+                          )}
+                        </>
+                      )}
+                      {isThemeDropTarget ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/30 border border-amber-300/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100">
+                          <Palette className="h-2.5 w-2.5" /> Lepas untuk terapkan tema
+                        </span>
+                      ) : (
+                        item.playlistThemeOverride && (
+                          <div className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                            <span
+                              className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-400/35 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200 min-w-0 max-w-full"
+                              title={`Tema khusus Playlist: ${customThemeObj?.name || 'Kustom'}`}
+                            >
+                              <Palette className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                              <span className="truncate">{customThemeObj?.name || 'Tema Khusus'}</span>
+                            </span>
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const url = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
-                                const ytId = extractYouTubeVideoId(url || item.sourceId || '');
-                                const key = ytId
-                                  ? buildMediaSyncKey('youtube', ytId)
-                                  : url
-                                  ? buildMediaSyncKey(item.operatorNotes === 'audio' ? 'audio' : 'video', url)
-                                  : '';
-                                if (key) saveMediaSongBinding(key, null);
-                                handleSyncPlaylistCompanion(item.id, { companionSongId: null });
-                                notify(`Lirik pada video "${item.title}" dilepas (kembali putar video saja).`);
+                                void resetPlaylistItemThemeToDefault(item.id);
                               }}
-                              title="Lepas lirik dari video ini (kembali video biasa)"
-                              aria-label={`Lepas lirik ${item.title}`}
-                              className="p-0.5 rounded text-emerald-200/75 hover:text-white hover:bg-rose-500/30 shrink-0"
+                              title="Kembalikan item ini ke Tema Default"
+                              aria-label={`Kembalikan ${item.title} ke Tema Default`}
+                              className="p-0.5 rounded text-amber-200/75 hover:text-white hover:bg-amber-500/30 shrink-0"
                             >
-                              <X className="h-2.5 w-2.5" />
+                              <RotateCcw className="h-2.5 w-2.5" />
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEditPlaylistItem(item, { mediaFocus: 'lyrics' });
-                            }}
-                            title="Opsional: pasang lirik lagu langsung di item video ini sebelum atau saat diputar"
-                            className="inline-flex items-center gap-1 rounded-md border border-violet-400/25 bg-[#1B133B] px-1.5 py-0.5 text-[10px] font-medium text-violet-200/85 hover:text-white hover:border-violet-400/55 whitespace-nowrap"
-                          >
-                            <Music2 className="h-2.5 w-2.5 shrink-0" /> + Lirik Video
-                          </button>
-                        )}
+                          </div>
+                        )
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenPlaylistThemeStudio(item.id);
+                        }}
+                        title={`Pilih tema khusus Playlist untuk "${item.title}" (1 klik tanpa drag)`}
+                        aria-label={`Atur tema khusus ${item.title}`}
+                        className={`h-6 w-6 rounded-full inline-flex items-center justify-center transition-colors border ${
+                          item.playlistThemeOverride
+                            ? 'bg-amber-500/25 border-amber-400/65 text-amber-200 hover:bg-amber-500/40 hover:text-white'
+                            : 'bg-[#211847] border-violet-400/25 text-violet-200/85 hover:bg-amber-500/25 hover:border-amber-400/55 hover:text-amber-100'
+                        }`}
+                      >
+                        <Palette className="h-3 w-3" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          sendPlaylistItemToPreview(item, 0);
+                        }}
+                        title="Kirim ke Preview"
+                        className={`h-6 w-6 rounded-full inline-flex items-center justify-center transition-all ${
+                          isPreview || isLive
+                            ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white'
+                            : 'bg-[#211847] text-violet-200 hover:bg-violet-600 hover:text-white border border-violet-400/25'
+                        }`}
+                      >
+                        <Play className="h-2.5 w-2.5 ml-0.5" />
+                      </button>
+
+                      <div
+                        className={`flex items-center gap-0.5 transition-opacity ${
+                          isPreview || isLive ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleEditPlaylistItem(item);
+                          }}
+                          className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
+                          title={
+                            item.type === 'song'
+                              ? 'Buka Editor Lagu'
+                              : item.type === 'media'
+                              ? 'Buka Editor Media'
+                              : item.type === 'bible'
+                              ? 'Buka Pengaturan Alkitab'
+                              : 'Buka Editor Item Schedule'
+                          }
+                        >
+                          <Edit3 className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            movePlaylistItem(idx, -1);
+                          }}
+                          className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
+                          title="Naikkan urutan"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            movePlaylistItem(idx, 1);
+                          }}
+                          className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
+                          title="Turunkan urutan"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removePlaylistItem(idx);
+                          }}
+                          className="p-1 rounded-md text-violet-200/75 hover:text-rose-300 hover:bg-rose-500/20"
+                          title="Hapus dari Playlist"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       </div>
-                    )}
-                    {isThemeDropTarget ? (
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-500/30 border border-amber-300/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100">
-                        <Palette className="h-2.5 w-2.5" /> Lepas untuk terapkan tema di sini
-                      </span>
-                    ) : (
-                      item.playlistThemeOverride && (
-                        <div className="mt-1 flex items-center gap-1 min-w-0">
-                          <span
-                            className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-400/35 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200 truncate max-w-[140px]"
-                            title={`Tema khusus Playlist: ${customThemeObj?.name || 'Kustom'}`}
-                          >
-                            <Palette className="h-2.5 w-2.5 shrink-0 text-amber-300" />
-                            <span className="truncate">{customThemeObj?.name || 'Tema Khusus'}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void resetPlaylistItemThemeToDefault(item.id);
-                            }}
-                            title="Kembalikan item ini ke Tema Default"
-                            aria-label={`Kembalikan ${item.title} ke Tema Default`}
-                            className="p-0.5 rounded text-amber-200/75 hover:text-white hover:bg-amber-500/30 shrink-0"
-                          >
-                            <RotateCcw className="h-2.5 w-2.5" />
-                          </button>
-                        </div>
-                      )
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenPlaylistThemeStudio(item.id);
-                      }}
-                      title={`Pilih tema khusus Playlist untuk "${item.title}" (1 klik tanpa drag)`}
-                      aria-label={`Atur tema khusus ${item.title}`}
-                      className={`h-7 w-7 rounded-full inline-flex items-center justify-center transition-colors border ${
-                        item.playlistThemeOverride
-                          ? 'bg-amber-500/25 border-amber-400/65 text-amber-200 hover:bg-amber-500/40 hover:text-white'
-                          : 'bg-[#211847] border-violet-400/25 text-violet-200/85 hover:bg-amber-500/25 hover:border-amber-400/55 hover:text-amber-100'
-                      }`}
-                    >
-                      <Palette className="h-3 w-3" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        sendPlaylistItemToPreview(item, 0);
-                      }}
-                      title="Kirim ke Preview"
-                      className={`h-7 w-7 rounded-full inline-flex items-center justify-center transition-all ${
-                        isPreview || isLive
-                          ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white'
-                          : 'bg-[#211847] text-violet-200 hover:bg-violet-600 hover:text-white border border-violet-400/25'
-                      }`}
-                    >
-                      <Play className="h-3 w-3 ml-0.5" />
-                    </button>
-
-                    <div className={`${isPreview || isLive ? 'flex' : 'hidden group-hover:flex'} items-center gap-0.5`}>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleEditPlaylistItem(item);
-                        }}
-                        className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
-                        title={
-                          item.type === 'song'
-                            ? 'Buka Editor Lagu'
-                            : item.type === 'media'
-                            ? 'Buka Editor Media'
-                            : item.type === 'bible'
-                            ? 'Buka Pengaturan Alkitab'
-                            : 'Buka Editor Item Schedule'
-                        }
-                      >
-                        <Edit3 className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          movePlaylistItem(idx, -1);
-                        }}
-                        className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
-                        title="Naikkan urutan"
-                      >
-                        <ArrowUp className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          movePlaylistItem(idx, 1);
-                        }}
-                        className="p-1 rounded-md text-violet-200/75 hover:text-white hover:bg-violet-500/25"
-                        title="Turunkan urutan"
-                      >
-                        <ArrowDown className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removePlaylistItem(idx);
-                        }}
-                        className="p-1 rounded-md text-violet-200/75 hover:text-rose-300 hover:bg-rose-500/20"
-                        title="Hapus dari Playlist"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -4623,7 +4668,7 @@ export function EasyWorshipConsole() {
               handleDropColumn('preview');
             }
           }}
-          className={`md:col-span-5 gw-glass-panel rounded-2xl flex flex-col min-h-[420px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] overflow-hidden transition-all ${
+          className={`md:col-span-4 gw-glass-panel rounded-2xl flex flex-col min-h-[420px] md:min-h-[540px] md:h-[clamp(520px,64vh,640px)] overflow-hidden transition-all ${
             isDropTarget ? 'ring-2 ring-violet-400' : ''
           }`}
         >
@@ -5155,6 +5200,12 @@ export function EasyWorshipConsole() {
                           <p className="text-xs font-medium text-white leading-snug whitespace-pre-line break-words">
                             {renderedText}
                           </p>
+                          {sl.isVisualSlide && (sl.backgroundUrl || previewState.item?.backgroundUrl) && (
+                            <VisualSlideInlineThumb
+                              url={sl.backgroundUrl || previewState.item?.backgroundUrl || ''}
+                              title={sl.label || renderedText}
+                            />
+                          )}
                           {(previewState.typography.displayMode === 'progressive' ||
                             previewState.typography.displayMode === 'two_words_progressive') &&
                             sl.nextLinePreview && (

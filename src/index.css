@@ -520,8 +520,7 @@
 }
 
 .gw-row-cv {
-  content-visibility: auto;
-  contain-intrinsic-size: 58px;
+  contain: layout style;
 }
 
 .gw-low-spec .ew-motion-rays,
