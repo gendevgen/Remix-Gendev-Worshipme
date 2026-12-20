@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlignCenter,
@@ -88,7 +88,22 @@ import {
   toggleOutputWindow,
 } from '@/src/services/outputWindowManager';
 import { useWorshipStore } from '@/src/stores/useWorshipStore';
-import { SlideCanvas } from '@/src/components/SlideCanvas';
+import {
+  MOTION_PALETTES,
+  SlideCanvas,
+  renderTemaProceduralArt,
+} from '@/src/components/SlideCanvas';
+import {
+  MotionCanvasRenderer,
+  isMotionEngine2Preset,
+} from '@/src/components/MotionCanvasRenderer';
+import {
+  buildMediaThumbnailMap,
+  getCachedVideoThumbnail,
+  resolvePlaylistThumbDescriptor,
+  subscribeVideoThumbnail,
+  type PlaylistThemeSwatch,
+} from '@/src/utils/playlistThumb';
 import { ScheduleItemEditorModal } from '@/src/components/ScheduleItemEditorModal';
 import {
   MediaItemEditorModal,
@@ -217,6 +232,8 @@ import type {
   SongCueMarkers,
   TextEffectStyle,
   TextEntranceAnimation,
+  MotionBackdropPreset,
+  MotionPalette,
   TypographyConfig,
   WorshipService,
   WorshipTheme,
@@ -622,68 +639,283 @@ const ThemeGalleryCard = React.memo(function ThemeGalleryCard({
   );
 });
 
+const ThemeSwatchCornerBadge = React.memo(function ThemeSwatchCornerBadge({
+  swatch,
+}: {
+  swatch: PlaylistThemeSwatch;
+}) {
+  const resolvedUrl = useResolvedMediaUrl(swatch.backgroundUrl);
+  const src = swatch.backgroundUrl
+    ? isPersistentMediaRef(swatch.backgroundUrl)
+      ? resolvedUrl
+      : resolvedUrl || swatch.backgroundUrl
+    : undefined;
+  const pal =
+    swatch.customMotionPalette ||
+    (swatch.motionPreset && swatch.motionPreset !== 'none'
+      ? MOTION_PALETTES[swatch.motionPreset]
+      : undefined);
+
+  return (
+    <span
+      title={`Tema diterapkan: ${swatch.themeName}`}
+      aria-hidden="true"
+      className="absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-[4px] border border-white/80 overflow-hidden shadow-sm bg-[#140D32]"
+      style={{
+        background:
+          !src && pal
+            ? pal.glow1 || pal.base
+            : !src
+            ? swatch.backgroundColor || '#6d28d9'
+            : undefined,
+      }}
+    >
+      {src ? (
+        <img src={src} alt="" className="w-full h-full object-cover" />
+      ) : null}
+    </span>
+  );
+});
+
+const PlaylistVideoFrameThumb = React.memo(function PlaylistVideoFrameThumb({
+  videoUrl,
+  savedThumbUrl,
+  backgroundColor,
+  fallback,
+  showFallbackIcon = true,
+}: {
+  videoUrl?: string;
+  savedThumbUrl?: string;
+  backgroundColor?: string;
+  fallback: string;
+  showFallbackIcon?: boolean;
+}) {
+  const resolvedSaved = useResolvedMediaUrl(savedThumbUrl);
+  const safeSaved = savedThumbUrl
+    ? isPersistentMediaRef(savedThumbUrl)
+      ? resolvedSaved
+      : resolvedSaved || savedThumbUrl
+    : undefined;
+
+  const [capturedFrame, setCapturedFrame] = useState<string>(() =>
+    !safeSaved && videoUrl ? getCachedVideoThumbnail(videoUrl) || '' : ''
+  );
+
+  useEffect(() => {
+    if (safeSaved || !videoUrl) return;
+    const cached = getCachedVideoThumbnail(videoUrl);
+    if (cached !== undefined) {
+      setCapturedFrame(cached);
+      return;
+    }
+    let active = true;
+    const unsub = subscribeVideoThumbnail(videoUrl, (thumb) => {
+      if (active) setCapturedFrame(thumb);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [safeSaved, videoUrl]);
+
+  const finalImg = safeSaved || capturedFrame;
+  if (finalImg) {
+    return (
+      <img
+        src={finalImg}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover"
+      />
+    );
+  }
+
+  return (
+    <div
+      className="w-full h-full flex items-center justify-center relative overflow-hidden"
+      style={{
+        background: backgroundColor
+          ? `linear-gradient(135deg, ${backgroundColor} 0%, #09061a 100%)`
+          : 'linear-gradient(135deg, #140D32 0%, #261854 100%)',
+      }}
+    >
+      {fallback && !showFallbackIcon ? (
+        <img src={fallback} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover opacity-50" />
+      ) : (
+        <Film className="h-4 w-4 text-violet-300/90" />
+      )}
+    </div>
+  );
+});
+
 const PlaylistThumbImg = React.memo(function PlaylistThumbImg({
   item,
   fallback,
+  themes,
+  defaultTheme,
+  songThemeMap,
+  mediaThumbnailMap,
 }: {
   item: PlaylistItem;
   fallback: string;
+  themes?: WorshipTheme[];
+  defaultTheme?: WorshipTheme;
+  songThemeMap?: Record<string, string>;
+  mediaThumbnailMap?: Map<string, string>;
 }) {
-  const motionBaseUrl =
-    item.backgroundType === 'motion' && item.motionConfig?.baseMediaUrl
-      ? item.motionConfig.baseMediaUrl
-      : '';
-  const rawCandidate = item.backgroundUrl || motionBaseUrl || item.slides?.[0]?.backgroundUrl || '';
-  const ytId = extractYouTubeVideoId(rawCandidate || item.sourceId || '');
-  const ytThumb = ytId ? getYouTubeThumbnailUrl(ytId) : '';
-  const isVideoFile =
-    !ytId &&
-    (item.backgroundType === 'video' ||
-      item.slides?.[0]?.backgroundType === 'video' ||
-      item.operatorNotes === 'video' ||
-      (item.backgroundType === 'motion' && item.motionConfig?.baseMediaType === 'video') ||
-      /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(rawCandidate));
-  const isAudioFile = !ytId && !isVideoFile && item.operatorNotes === 'audio';
-  // Never resolve multi-hundred-MB video blobs from IndexedDB or mount live <video> decoders
-  // for tiny 56x40px playlist thumbnails — only resolve image thumbnails!
-  const shouldResolveImg =
-    !ytThumb &&
-    !isVideoFile &&
-    !isAudioFile &&
-    (item.backgroundType === 'image' ||
-      Boolean(motionBaseUrl) ||
-      Boolean(item.slides?.[0]?.isVisualSlide));
-  const resolved = useResolvedMediaUrl(shouldResolveImg ? rawCandidate : undefined);
-  const safeResolved = shouldResolveImg
-    ? isPersistentMediaRef(rawCandidate)
-      ? resolved
-      : resolved || rawCandidate
+  const svgUid = useId().replace(/:/g, '');
+  const desc = useMemo(
+    () =>
+      resolvePlaylistThumbDescriptor(item, {
+        themes,
+        defaultTheme,
+        songThemeMap,
+        mediaThumbnailMap,
+      }),
+    [item, themes, defaultTheme, songThemeMap, mediaThumbnailMap]
+  );
+
+  const imgCandidate =
+    desc.kind === 'image' || desc.backdropKind === 'image'
+      ? desc.imageUrl
+      : undefined;
+  const resolvedImg = useResolvedMediaUrl(imgCandidate);
+  const safeImg = imgCandidate
+    ? isPersistentMediaRef(imgCandidate)
+      ? resolvedImg
+      : resolvedImg || imgCandidate
     : undefined;
-  if (ytThumb) {
-    return <img src={ytThumb} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />;
-  }
-  if (isVideoFile) {
+
+  const tooltip = desc.themeName
+    ? `Tema: ${desc.themeName}${desc.hasCustomTheme ? ' (Khusus)' : ''}`
+    : item.title;
+
+  const renderMotionPalette = (
+    preset?: MotionBackdropPreset,
+    customPalette?: MotionPalette,
+    bgColor?: string
+  ) => {
+    const pal =
+      customPalette ||
+      (preset && preset !== 'none' ? MOTION_PALETTES[preset] : undefined) ||
+      MOTION_PALETTES.fire_rays;
+    if (!pal) {
+      return <div className="w-full h-full" style={{ backgroundColor: bgColor || '#0D0824' }} />;
+    }
     return (
-      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#140D32] to-[#261854] text-violet-300">
-        <Film className="h-4 w-4" />
+      <div className="w-full h-full relative overflow-hidden" style={{ background: pal.base }}>
+        <div className="absolute -inset-[16%]" style={{ background: pal.glow1 }} />
+        <div className="absolute -inset-[18%]" style={{ background: pal.ray }} />
+        {!customPalette && preset && preset !== 'none'
+          ? renderTemaProceduralArt(preset, `pl-${svgUid}`)
+          : null}
       </div>
     );
-  }
-  if (isAudioFile) {
-    return (
-      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#0D0A26] to-sky-950/80 text-sky-300">
-        <Music2 className="h-4 w-4" />
+  };
+
+  let content: React.ReactNode = null;
+
+  if (desc.kind === 'youtube' && desc.youtubeThumbUrl) {
+    content = (
+      <img
+        src={desc.youtubeThumbUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover"
+      />
+    );
+  } else if (desc.kind === 'audio') {
+    let audioBackdrop: React.ReactNode = (
+      <div className="w-full h-full bg-gradient-to-br from-[#0D0A26] to-sky-950/80" />
+    );
+    if (desc.backdropKind === 'image' && safeImg) {
+      audioBackdrop = (
+        <img src={safeImg} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+      );
+    } else if (desc.backdropKind === 'video') {
+      audioBackdrop = (
+        <PlaylistVideoFrameThumb
+          videoUrl={desc.videoUrl}
+          savedThumbUrl={desc.mediaThumbnailUrl}
+          backgroundColor={desc.backgroundColor}
+          fallback={fallback}
+          showFallbackIcon={false}
+        />
+      );
+    } else if (desc.backdropKind === 'motion_engine2' && isMotionEngine2Preset(desc.motionPreset)) {
+      audioBackdrop = (
+        <div className="absolute inset-0 pointer-events-none">
+          <MotionCanvasRenderer
+            preset={desc.motionPreset}
+            config={desc.motionConfig}
+            paused={true}
+            thumbnailMode={true}
+            lowSpecMode={true}
+          />
+        </div>
+      );
+    } else if (desc.backdropKind === 'motion_palette') {
+      audioBackdrop = renderMotionPalette(desc.motionPreset, desc.customMotionPalette, desc.backgroundColor);
+    } else if (desc.backdropKind === 'color') {
+      audioBackdrop = <div className="w-full h-full" style={{ backgroundColor: desc.backgroundColor || '#0D0A26' }} />;
+    }
+    content = (
+      <div className="w-full h-full relative overflow-hidden">
+        {audioBackdrop}
+        <div className="absolute inset-0 bg-black/30 flex items-center justify-center text-sky-200">
+          <Music2 className="h-3.5 w-3.5 drop-shadow" />
+        </div>
       </div>
     );
+  } else if (desc.kind === 'video') {
+    content = (
+      <PlaylistVideoFrameThumb
+        videoUrl={desc.videoUrl}
+        savedThumbUrl={desc.mediaThumbnailUrl}
+        backgroundColor={desc.backgroundColor}
+        fallback={fallback}
+      />
+    );
+  } else if (desc.kind === 'motion_engine2' && isMotionEngine2Preset(desc.motionPreset)) {
+    content = (
+      <div className="w-full h-full relative overflow-hidden pointer-events-none">
+        <MotionCanvasRenderer
+          preset={desc.motionPreset}
+          config={desc.motionConfig}
+          paused={true}
+          thumbnailMode={true}
+          lowSpecMode={true}
+        />
+      </div>
+    );
+  } else if (desc.kind === 'motion_palette') {
+    content = renderMotionPalette(desc.motionPreset, desc.customMotionPalette, desc.backgroundColor);
+  } else if (desc.kind === 'color') {
+    content = (
+      <div
+        className="w-full h-full"
+        style={{ backgroundColor: desc.backgroundColor || '#120C2B' }}
+      />
+    );
+  } else {
+    content = (
+      <img
+        src={safeImg || fallback}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover"
+      />
+    );
   }
+
   return (
-    <img
-      src={safeResolved || fallback}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      className="w-full h-full object-cover"
-    />
+    <div className="w-full h-full relative overflow-hidden" title={tooltip}>
+      {content}
+      {desc.themeSwatch ? <ThemeSwatchCornerBadge swatch={desc.themeSwatch} /> : null}
+    </div>
   );
 });
 
@@ -926,6 +1158,10 @@ export function EasyWorshipConsole() {
 
   // Media Library & Main UI YouTube Quick Search State (playback + controls live in Preview column)
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+  const mediaThumbnailMap = useMemo(
+    () => buildMediaThumbnailMap(mediaItems, folderMediaEntries),
+    [mediaItems, folderMediaEntries]
+  );
   const [mediaCat, setMediaCat] = useState<'Semua' | MediaCategory>('Semua');
   const [selectedMediaFolderId, setSelectedMediaFolderId] = useState<string | null>(null);
   const pendingAutoSelectFolderRef = useRef(false);
@@ -4224,12 +4460,16 @@ export function EasyWorshipConsole() {
                       {idx + 1}
                     </span>
 
-                    <div className="h-10 w-12 rounded-lg overflow-hidden border border-violet-300/20 bg-[#0B081A] shrink-0 relative">
+                    <div className="h-10 w-14 rounded-lg overflow-hidden border border-violet-300/20 bg-[#0B081A] shrink-0 relative">
                       <PlaylistThumbImg
                         item={item}
                         fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                        themes={themes}
+                        defaultTheme={defaultTheme}
+                        songThemeMap={settings.songThemeMap}
+                        mediaThumbnailMap={mediaThumbnailMap}
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none" />
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -10124,6 +10364,10 @@ export function EasyWorshipConsole() {
                               <PlaylistThumbImg
                                 item={it}
                                 fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                                themes={themes}
+                                defaultTheme={defaultTheme}
+                                songThemeMap={settings.songThemeMap}
+                                mediaThumbnailMap={mediaThumbnailMap}
                               />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -10364,6 +10608,10 @@ export function EasyWorshipConsole() {
                             <PlaylistThumbImg
                               item={it}
                               fallback="/src/assets/images/bg_worship_light_rays_1795844114752.jpg"
+                              themes={themes}
+                              defaultTheme={defaultTheme}
+                              songThemeMap={settings.songThemeMap}
+                              mediaThumbnailMap={mediaThumbnailMap}
                             />
                           </div>
                           <div className="min-w-0 flex-1">

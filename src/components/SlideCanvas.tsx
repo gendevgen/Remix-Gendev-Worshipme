@@ -148,7 +148,7 @@ const VideoMirrorCanvas = React.memo(function VideoMirrorCanvas({
   );
 });
 
-const MOTION_PALETTES: Partial<Record<
+export const MOTION_PALETTES: Partial<Record<
   Exclude<MotionBackdropPreset, 'none'>,
   { base: string; glow1: string; glow2: string; ray: string; accent: string }
 >> = {
@@ -453,7 +453,7 @@ function isHexDarkColor(hex?: string): boolean {
 
 
 
-function renderTemaProceduralArt(preset: MotionBackdropPreset, uid: string) {
+export function renderTemaProceduralArt(preset: MotionBackdropPreset, uid: string) {
   if (preset === 'swiss_grid_slate') {
     return (
       <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
