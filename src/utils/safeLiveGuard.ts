@@ -152,6 +152,13 @@ const MEANINGFUL_LIVE_KEYS: Array<keyof LiveState> = [
   'youtubeVideoId',
 ];
 
+const SLIDE_STEP_ONLY_KEYS = new Set(['slideIndex', 'progressiveStep', 'isBlackScreen', 'isClearScreen', 'isLogoScreen']);
+
+function isLightSlideStepPatch(patch: Partial<LiveState>): boolean {
+  const keys = Object.keys(patch);
+  return keys.length > 0 && keys.every((k) => SLIDE_STEP_ONLY_KEYS.has(k));
+}
+
 function safeStableEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
@@ -170,7 +177,7 @@ export function isMeaningfulLiveChange(
 ): boolean {
   for (const key of MEANINGFUL_LIVE_KEYS) {
     if (key in patch) {
-      if (!safeStableEqual(prev[key], patch[key])) {
+      if (prev[key] !== patch[key] && !safeStableEqual(prev[key], patch[key])) {
         return true;
       }
     }
@@ -222,7 +229,14 @@ export function pushLiveUndoSnapshot(
   if (!isMeaningfulLiveChange(prev, patch)) {
     return stack;
   }
-  const snapshot = cloneLiveStateSnapshot(prev);
+  // Lightweight snapshot for rapid slideIndex arrow steps: clones typography (cheap) while keeping slides ref intact
+  const snapshot = isLightSlideStepPatch(patch)
+    ? {
+        ...prev,
+        typography: { ...prev.typography },
+        bibleTypography: prev.bibleTypography ? { ...prev.bibleTypography } : undefined,
+      }
+    : cloneLiveStateSnapshot(prev);
   const next = [...stack, snapshot];
   if (next.length > maxHistory) {
     return next.slice(next.length - maxHistory);

@@ -26,7 +26,147 @@ export const DEFAULT_SCHEDULE_TYPOGRAPHY: TypographyConfig = {
   textShadow: true,
   textOutline: true,
   backgroundOverlayOpacity: 0.38,
+  titleFontSize: null,
+  subtitleFontSize: null,
 };
+
+export interface IndependentScheduleFontSizes {
+  titlePx: number;
+  subtitlePx: number;
+  bodyPx: number;
+  rawTitle: number;
+  rawSubtitle: number;
+  rawBody: number;
+}
+
+/**
+ * Computes completely independent display pixel sizes for Schedule slides
+ * (Judul, Sub Judul, Isi / Baris Petugas) so enlarging one element NEVER
+ * shrinks the other elements through a shared clamp factor.
+ */
+export function computeIndependentScheduleFontSizes(params: {
+  typography: TypographyConfig;
+  designWidth: number;
+  designHeight: number;
+  safePadPct: number;
+  bottomPadPct: number;
+  textScale: number;
+  titleText: string;
+  subtitleText: string;
+  bodyLongestChars: number;
+  isRoster?: boolean;
+  isHeroTitleOnly?: boolean;
+  rowOrLineCount: number;
+  useTwoCols?: boolean;
+}): IndependentScheduleFontSizes {
+  const {
+    typography,
+    designWidth,
+    designHeight,
+    safePadPct,
+    bottomPadPct,
+    textScale,
+    titleText,
+    subtitleText,
+    bodyLongestChars,
+    isRoster = false,
+    isHeroTitleOnly = false,
+    rowOrLineCount,
+    useTwoCols = false,
+  } = params;
+
+  const resolvedWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? (isRoster ? 94 : 92)));
+  const availDesignW = designWidth * Math.max(0.5, 1 - (safePadPct * 2) / 100) * (resolvedWidthPct / 100);
+  const availDesignH = designHeight * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
+
+  // Fixed, body-independent auto baselines so changing Isi never shifts Auto Judul or Auto Sub Judul
+  const autoBaseTitle = isRoster
+    ? rowOrLineCount <= 5
+      ? 88
+      : rowOrLineCount <= 8
+      ? 78
+      : rowOrLineCount <= 11
+      ? 68
+      : 60
+    : isHeroTitleOnly
+    ? 112
+    : rowOrLineCount <= 4
+    ? 84
+    : rowOrLineCount <= 7
+    ? 74
+    : 64;
+
+  const autoBaseSubtitle = isRoster ? 36 : isHeroTitleOnly ? 44 : 38;
+
+  const baseBody = isRoster
+    ? rowOrLineCount <= 5
+      ? 68
+      : rowOrLineCount <= 8
+      ? 58
+      : rowOrLineCount <= 11
+      ? 50
+      : 44
+    : rowOrLineCount <= 4
+    ? 64
+    : rowOrLineCount <= 6
+    ? 54
+    : rowOrLineCount <= 8
+    ? 46
+    : 40;
+
+  const userTarget = typography.manualFontSize || typography.maxFontSize || 84;
+  const bodyBoost = Math.max(0.42, Math.min(2.6, userTarget / 84));
+
+  const rawTitle =
+    typeof typography.titleFontSize === 'number' && typography.titleFontSize > 0
+      ? Math.min(240, Math.max(24, typography.titleFontSize))
+      : autoBaseTitle;
+
+  const rawSubtitle =
+    typeof typography.subtitleFontSize === 'number' && typography.subtitleFontSize > 0
+      ? Math.min(140, Math.max(18, typography.subtitleFontSize))
+      : autoBaseSubtitle;
+
+  const rawBody = Math.min(220, Math.max(24, Math.round(baseBody * bodyBoost)));
+
+  // Per-element width safety clamp ONLY when a single element's own longest unbreakable word
+  // exceeds container width — never couples title, subtitle, and body together!
+  const longestTitleWord = titleText
+    ? titleText.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0)
+    : 0;
+  const titleWordClamp =
+    longestTitleWord > 0 ? Math.min(1, availDesignW / Math.max(1, longestTitleWord * rawTitle * 0.62)) : 1;
+
+  const longestSubtitleWord = subtitleText
+    ? subtitleText.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0)
+    : 0;
+  const subtitleWordClamp =
+    longestSubtitleWord > 0
+      ? Math.min(1, availDesignW / Math.max(1, longestSubtitleWord * rawSubtitle * 0.56))
+      : 1;
+
+  const colWidthLimit = useTwoCols ? availDesignW * 0.47 : availDesignW;
+  const bodyWidthClamp =
+    bodyLongestChars > 0
+      ? Math.min(1, colWidthLimit / Math.max(1, bodyLongestChars * rawBody * (isRoster ? 0.58 : 0.62)))
+      : 1;
+
+  // Height safety per element uses generous own-box allowance so enlarging one element never shrinks the others
+  const ownMaxH = availDesignH * 0.85;
+  const finalTitleDesign = rawTitle * Math.min(titleWordClamp, Math.min(1, ownMaxH / Math.max(1, rawTitle * 1.15)));
+  const finalSubtitleDesign =
+    rawSubtitle * Math.min(subtitleWordClamp, Math.min(1, ownMaxH / Math.max(1, rawSubtitle * 1.25)));
+  const finalBodyDesign = rawBody * bodyWidthClamp;
+
+  return {
+    rawTitle,
+    rawSubtitle,
+    rawBody,
+    titlePx: Math.max(8, Math.round(finalTitleDesign * textScale)),
+    subtitlePx: Math.max(6, Math.round(finalSubtitleDesign * textScale)),
+    bodyPx: Math.max(6, Math.round(finalBodyDesign * textScale)),
+  };
+}
 
 export function isIndependentScheduleType(
   type?: PlaylistItem['type'] | null

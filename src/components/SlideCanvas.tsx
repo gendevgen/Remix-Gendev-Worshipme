@@ -33,7 +33,12 @@ import {
   DEFAULT_BIBLE_TYPOGRAPHY,
   DEFAULT_LOGO_CONFIG,
 } from '@/src/utils/worshipThemes';
-import { isStructuredScheduleSlide, looksLikeRosterSlide, parseRosterContent } from '@/src/utils/scheduleSlides';
+import {
+  computeIndependentScheduleFontSizes,
+  isStructuredScheduleSlide,
+  looksLikeRosterSlide,
+  parseRosterContent,
+} from '@/src/utils/scheduleSlides';
 import {
   applyAudioSinkSafe,
   getSavedAudioSinkId,
@@ -2211,6 +2216,8 @@ export const SlideCanvas = React.memo(function SlideCanvas({
       isClearScreen ||
       isLogoScreen ||
       isEmergencyScreen ||
+      isRosterSlide ||
+      isPrayerOrStructuredSlide ||
       !slide
     ) {
       return;
@@ -2619,44 +2626,29 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
               const resolvedWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? 94));
               const bottomPadPct = alertVisible && alertMessage.trim() ? Math.max(safePadPct, 15) : safePadPct;
-              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * (resolvedWidthPct / 100);
-              const availDesignH = designDims.height * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
-              const userTarget = typography.manualFontSize || typography.maxFontSize || 124;
-              const fontBoost = Math.max(0.55, Math.min(2.35, userTarget / 112));
-              const baseTitle = rowCount <= 5 ? 88 : rowCount <= 8 ? 78 : rowCount <= 11 ? 68 : 60;
-              const baseRow = rowCount <= 5 ? 68 : rowCount <= 8 ? 58 : rowCount <= 11 ? 50 : 44;
-              const rawTitle = typography.titleFontSize
-                ? Math.min(240, Math.max(32, typography.titleFontSize))
-                : baseTitle * fontBoost;
-              const rawSubtitle = typography.subtitleFontSize
-                ? Math.min(140, Math.max(20, typography.subtitleFontSize))
-                : Math.round(rawTitle * 0.46);
-              const rawRow = baseRow * fontBoost;
-              const estHeightAtBoost =
-                (rosterTitle ? rawTitle * 1.24 + 42 : 0) +
-                (rosterSubtitle ? rawSubtitle * 1.3 + 22 : 0) +
-                visibleRowSlots * rawRow * 1.28 +
-                Math.max(0, visibleRowSlots - 1) * 14 +
-                parsedRoster.extraLines.length * rawRow * 1.15;
-              const colWidthLimit = useTwoCols ? availDesignW * 0.47 : availDesignW;
-              const estWidthAtBoost = longestRowChars * rawRow * 0.62;
-              const estTitleWidth = rosterTitle ? rosterTitle.length * rawTitle * 0.64 : 0;
-              const estSubtitleWidth = rosterSubtitle ? rosterSubtitle.length * rawSubtitle * 0.56 : 0;
-              const clampFactor = Math.min(
-                1,
-                availDesignH / Math.max(1, estHeightAtBoost),
-                colWidthLimit / Math.max(1, estWidthAtBoost),
-                availDesignW / Math.max(1, estTitleWidth, estSubtitleWidth)
-              );
-
-              const titlePx = Math.max(8, Math.round(rawTitle * clampFactor * textScale));
-              const subtitlePx = Math.max(6, Math.round(rawSubtitle * clampFactor * textScale));
-              const rowPx = Math.max(6, Math.round(rawRow * clampFactor * textScale));
+              const indep = computeIndependentScheduleFontSizes({
+                typography,
+                designWidth: designDims.width,
+                designHeight: designDims.height,
+                safePadPct,
+                bottomPadPct,
+                textScale,
+                titleText: rosterTitle || '',
+                subtitleText: rosterSubtitle,
+                bodyLongestChars: longestRowChars,
+                isRoster: true,
+                rowOrLineCount: rowCount,
+                useTwoCols,
+              });
+              const titlePx = indep.titlePx;
+              const subtitlePx = indep.subtitlePx;
+              const rowPx = indep.bodyPx;
+              const clampFactor = 1;
               const rowGapPx = Math.max(
                 2,
-                Math.round((rowCount <= 5 ? 20 : rowCount <= 8 ? 16 : rowCount <= 11 ? 12 : 9) * clampFactor * textScale)
+                Math.round((rowCount <= 5 ? 20 : rowCount <= 8 ? 16 : rowCount <= 11 ? 12 : 9) * textScale)
               );
-              const colGapPx = Math.max(4, Math.round(24 * clampFactor * textScale));
+              const colGapPx = Math.max(4, Math.round(24 * textScale));
               const resolvedTitleColor =
                 typography.titleColor ||
                 (typography.textColor && typography.textColor.toUpperCase() !== '#FFFFFF'
@@ -2852,55 +2844,28 @@ export const SlideCanvas = React.memo(function SlideCanvas({
 
               const resolvedWidthPct = Math.min(100, Math.max(50, typography.maxWidthPct ?? 92));
               const bottomPadPct = alertVisible && alertMessage.trim() ? Math.max(safePadPct, 15) : safePadPct;
-              const availDesignW = designDims.width * Math.max(0.5, 1 - (safePadPct * 2) / 100) * (resolvedWidthPct / 100);
-              const availDesignH = designDims.height * Math.max(0.45, 1 - (safePadPct + bottomPadPct) / 100) * 0.94;
-              const userTarget = typography.manualFontSize || typography.maxFontSize || 100;
-              const fontBoost = Math.max(0.5, Math.min(2.4, userTarget / 100));
-
-              const defaultTitleDesign = isHeroTitleOnly
-                ? Math.min(220, Math.max(44, userTarget * 1.18))
-                : (lineCount <= 4 ? 84 : lineCount <= 7 ? 74 : 64) * fontBoost;
-              const rawHeading = typography.titleFontSize
-                ? Math.min(240, Math.max(32, typography.titleFontSize))
-                : defaultTitleDesign;
-              const rawSubtitle = typography.subtitleFontSize
-                ? Math.min(140, Math.max(20, typography.subtitleFontSize))
-                : Math.round(rawHeading * (isHeroTitleOnly ? 0.44 : 0.5));
-              const baseBody = lineCount <= 4 ? 64 : lineCount <= 6 ? 54 : lineCount <= 8 ? 46 : 40;
-              const rawBody = baseBody * fontBoost;
-
-              const estHeadingWrappedLines = heading
-                ? Math.max(1, Math.ceil((heading.length * rawHeading * 0.56) / Math.max(240, availDesignW)))
-                : 0;
-              const estSubtitleWrappedLines = explicitSubtitle
-                ? Math.max(1, Math.ceil((explicitSubtitle.length * rawSubtitle * 0.52) / Math.max(240, availDesignW)))
-                : 0;
-              const estTotalWrappedLines = bodyLines.reduce(
-                (acc, ln) => acc + Math.max(1, Math.ceil((ln.length * rawBody * 0.58) / Math.max(200, availDesignW))),
-                0
-              );
-              const estHeight =
-                (heading ? estHeadingWrappedLines * rawHeading * 1.15 + 16 : 0) +
-                (explicitSubtitle ? estSubtitleWrappedLines * rawSubtitle * 1.28 + 18 : 0) +
-                (bodyLines.length > 0 ? estTotalWrappedLines * rawBody * (typography.lineHeight || 1.28) + Math.max(0, lineCount - 1) * 16 + 24 : 0);
-
-              const longestBodyWordWidth = bodyLines.reduce((maxW, ln) => {
+              const longestBodyWordChars = bodyLines.reduce((maxLen, ln) => {
                 const maxWord = ln.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
-                return Math.max(maxW, maxWord * rawBody * 0.62);
+                return Math.max(maxLen, maxWord);
               }, 0);
-              const longestHeadingWordWidth = heading
-                ? heading.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0) * rawHeading * 0.64
-                : 0;
-
-              const clampFactor = Math.min(
-                1,
-                availDesignH / Math.max(1, estHeight),
-                availDesignW / Math.max(1, longestBodyWordWidth, longestHeadingWordWidth)
-              );
-
-              const headingPx = Math.max(8, Math.round(rawHeading * clampFactor * textScale));
-              const subtitlePx = Math.max(6, Math.round(rawSubtitle * clampFactor * textScale));
-              const bodyPx = Math.max(6, Math.round(rawBody * clampFactor * textScale));
+              const indep = computeIndependentScheduleFontSizes({
+                typography,
+                designWidth: designDims.width,
+                designHeight: designDims.height,
+                safePadPct,
+                bottomPadPct,
+                textScale,
+                titleText: heading,
+                subtitleText: explicitSubtitle || '',
+                bodyLongestChars: longestBodyWordChars,
+                isRoster: false,
+                isHeroTitleOnly,
+                rowOrLineCount: lineCount,
+              });
+              const headingPx = indep.titlePx;
+              const subtitlePx = indep.subtitlePx;
+              const bodyPx = indep.bodyPx;
+              const clampFactor = 1;
 
               const resolvedTitleColor =
                 typography.titleColor ||

@@ -440,7 +440,10 @@ interface WorshipContextValue {
   sendItemDirectlyToLive: (item: PlaylistItem, slideIndex?: number) => Promise<void>;
   nextScheduleItemToLive: () => Promise<void>;
   prevScheduleItemToLive: () => Promise<void>;
-  updateLive: (patch: Partial<LiveState>, options?: { skipHistory?: boolean }) => Promise<void>;
+  updateLive: (
+    patch: Partial<LiveState>,
+    options?: { skipHistory?: boolean; isSlideStep?: boolean }
+  ) => Promise<void>;
   nextLiveSlide: () => Promise<void>;
   prevLiveSlide: () => Promise<void>;
   safeLiveMode: boolean;
@@ -1440,6 +1443,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const liveSyncStorageTimerRef = useRef<number | null>(null);
+  const slideStepPersistTimerRef = useRef<number | null>(null);
+  const pendingSlideStepPatchRef = useRef<Partial<LiveState> | null>(null);
   const liveStateRef = useRef(liveState);
   liveStateRef.current = liveState;
 
@@ -1455,11 +1460,19 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Ignore storage quota errors
       }
-    }, 0);
+    }, 250);
+  }, []);
+
+  const postSettingsToDisplays = useCallback((payload: AppSettings) => {
+    if (safeLiveGuardActiveRef.current) return;
+    channelRef.current?.postMessage({ type: 'settings:update', payload });
   }, []);
 
   const updateLive = useCallback(
-    async (patch: Partial<LiveState>, options?: { skipHistory?: boolean }) => {
+    async (
+      patch: Partial<LiveState>,
+      options?: { skipHistory?: boolean; isSlideStep?: boolean }
+    ) => {
       const prevSnapshot = liveStateRef.current;
       const isUnlockOnly =
         prevSnapshot.isLiveLocked &&
@@ -1496,7 +1509,40 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       channelRef.current?.postMessage({ type: 'live:update', payload: optimistic });
       void syncTauriLiveState(optimistic);
 
+      // Fast path for rapid arrow lyric navigation: persist in background with debounce
+      // and avoid redundant second setLiveState/postMessage that causes stutter.
+      if (options?.isSlideStep) {
+        pendingSlideStepPatchRef.current = {
+          ...(pendingSlideStepPatchRef.current || {}),
+          ...patch,
+        };
+        if (typeof window !== 'undefined') {
+          if (slideStepPersistTimerRef.current !== null) {
+            window.clearTimeout(slideStepPersistTimerRef.current);
+          }
+          slideStepPersistTimerRef.current = window.setTimeout(() => {
+            slideStepPersistTimerRef.current = null;
+            const queued = pendingSlideStepPatchRef.current;
+            pendingSlideStepPatchRef.current = null;
+            if (!queued) return;
+            void api
+              .updateLiveState(queued)
+              .then((updated) => {
+                scheduleLiveStorageSync(updated);
+              })
+              .catch(() => {});
+          }, 120);
+        }
+        return;
+      }
+
       try {
+        // Flush any pending slide step so server order stays exact
+        if (slideStepPersistTimerRef.current !== null && typeof window !== 'undefined') {
+          window.clearTimeout(slideStepPersistTimerRef.current);
+          slideStepPersistTimerRef.current = null;
+          pendingSlideStepPatchRef.current = null;
+        }
         const updated = await api.updateLiveState(patch);
         // Ignore stale out-of-order HTTP responses when a newer Live transition has already fired
         if (reqSeq !== liveRequestSeqRef.current) return;
@@ -1538,6 +1584,18 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     if (pendingTypoPersistRef.current.livePatch) {
       delete pendingTypoPersistRef.current.livePatch;
     }
+    // Freeze Bible typography immediately on auto-enable too
+    const frozenBible = settingsRef.current.bibleTypography
+      ? { ...settingsRef.current.bibleTypography }
+      : { ...DEFAULT_BIBLE_TYPOGRAPHY };
+    const frozenLive: LiveState = {
+      ...liveStateRef.current,
+      bibleTypography: frozenBible,
+    };
+    liveStateRef.current = frozenLive;
+    setLiveState(frozenLive);
+    channelRef.current?.postMessage({ type: 'live:update', payload: frozenLive });
+    void syncTauriLiveState(frozenLive);
     return true;
   }, []);
 
@@ -1575,6 +1633,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       } else {
         setHasPendingSafeLiveChanges(false);
         setPendingSafeLiveSummary(null);
+        // Re-sync latest settings to Projector displays once Mode Aman is turned OFF
+        channelRef.current?.postMessage({ type: 'settings:update', payload: settingsRef.current });
         notify('Mode Aman Ibadah dimatikan — Perubahan gaya & pengaturan kembali sinkron normal.');
       }
     },
@@ -1626,6 +1686,8 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       settingsRef.current
     );
     await updateLive(patch);
+    // Explicitly push latest settings to Projector displays when operator clicks "Kirim Gaya ke Live"
+    channelRef.current?.postMessage({ type: 'settings:update', payload: settingsRef.current });
     setHasPendingSafeLiveChanges(false);
     setPendingSafeLiveSummary(null);
     notify('Gaya & tampilan Preview berhasil dikirim ke Live Proyektor.');
@@ -1670,9 +1732,24 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     notify('Undo Live berhasil — Layar Proyektor kembali ke tampilan sebelumnya.');
   }, [notify, updateLive]);
 
+  const isPlayableMediaItem = (item: PlaylistItem | null | undefined): boolean => {
+    if (!item || item.type !== 'media') return false;
+    const candidateUrl = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
+    if (extractYouTubeVideoId(candidateUrl || item.sourceId || '')) return true;
+    const isAudioTrack =
+      item.operatorNotes === 'audio' ||
+      /\.(mp3|wav|flac|aac|m4a|ogg|opus|wma)$/i.test(candidateUrl);
+    return Boolean(
+      candidateUrl &&
+        (item.backgroundType === 'video' ||
+          item.slides?.[0]?.backgroundType === 'video' ||
+          isAudioTrack)
+    );
+  };
+
   const buildMediaLivePatch = (
     item: PlaylistItem,
-    opts?: { syncFromPreviewSnapshot?: boolean }
+    opts?: { syncFromPreviewSnapshot?: boolean; manualReadyOnly?: boolean }
   ): Partial<LiveState> => {
     if (item.type === 'media') {
       const candidateUrl = item.backgroundUrl || item.slides?.[0]?.backgroundUrl || '';
@@ -1681,7 +1758,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
         const snap = opts?.syncFromPreviewSnapshot
           ? getPreviewMediaSnapshot(buildMediaSyncKey('youtube', ytId))
           : null;
-        const resumeSec = snap && snap.currentTime > 0.2 ? Number(snap.currentTime.toFixed(2)) : 0;
+        const shouldPlayNow = opts?.manualReadyOnly ? false : Boolean(snap?.isPlaying);
+        const resumeSec =
+          !opts?.manualReadyOnly && snap && snap.currentTime > 0.2
+            ? Number(snap.currentTime.toFixed(2))
+            : 0;
         return {
           activeMediaUrl: candidateUrl || `https://www.youtube.com/watch?v=${ytId}`,
           activeMediaType: 'youtube',
@@ -1691,15 +1772,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           activeMediaSeekNonce: Date.now(),
           activeMediaRate: snap?.playbackRate ?? item.mediaRate ?? 1,
           activeMediaLoop: snap?.loop ?? item.mediaLoop ?? false,
-          mediaIsPlaying: true,
+          mediaIsPlaying: shouldPlayNow,
           mediaVolume:
             snap && snap.volume > 0.05
               ? snap.volume
               : typeof item.mediaVolume === 'number'
               ? item.mediaVolume
               : 0.9,
-          isBlackScreen: false,
-          isClearScreen: true,
+          isBlackScreen: !shouldPlayNow,
+          isClearScreen: shouldPlayNow,
           isLogoScreen: false,
           isEmergencyScreen: false,
         };
@@ -1713,7 +1794,11 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
           const snap = opts?.syncFromPreviewSnapshot
             ? getPreviewMediaSnapshot(buildMediaSyncKey(mediaKind, candidateUrl))
             : null;
-          const resumeSec = snap && snap.currentTime > 0.2 ? Number(snap.currentTime.toFixed(2)) : 0;
+          const shouldPlayNow = opts?.manualReadyOnly ? false : Boolean(snap?.isPlaying);
+          const resumeSec =
+            !opts?.manualReadyOnly && snap && snap.currentTime > 0.2
+              ? Number(snap.currentTime.toFixed(2))
+              : 0;
           return {
             activeMediaUrl: candidateUrl,
             activeMediaType: mediaKind,
@@ -1723,15 +1808,15 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
             activeMediaSeekNonce: Date.now(),
             activeMediaRate: snap?.playbackRate ?? item.mediaRate ?? 1,
             activeMediaLoop: snap?.loop ?? item.mediaLoop ?? false,
-            mediaIsPlaying: true,
+            mediaIsPlaying: shouldPlayNow,
             mediaVolume:
               snap && snap.volume > 0.05
                 ? snap.volume
                 : typeof item.mediaVolume === 'number'
                 ? item.mediaVolume
                 : 0.9,
-            isBlackScreen: false,
-            isClearScreen: !isAudioTrack,
+            isBlackScreen: !shouldPlayNow,
+            isClearScreen: shouldPlayNow && !isAudioTrack,
             isLogoScreen: false,
             isEmergencyScreen: false,
           };
@@ -1925,8 +2010,28 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     const targetItem = list[nextIdx];
     if (!targetItem) return;
     lastKnownPlaylistIndexRef.current = nextIdx;
+    if (isPlayableMediaItem(targetItem)) {
+      const effectiveTyp = normalizeStableTypography({ ...settings.typography });
+      setPreviewState((prev) => ({
+        ...prev,
+        item: targetItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+      }));
+      await updateLive({
+        item: targetItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+        ...buildMediaLivePatch(targetItem, { manualReadyOnly: true }),
+      });
+      setFocusedDeck('preview');
+      notify(`Media siap diputar: ${targetItem.title} — Layar Live Black Screen sampai Anda menekan Play.`);
+      return;
+    }
     await sendItemDirectlyToLive(targetItem, 0);
-  }, [notify, resolveCurrentScheduleIndex, sendItemDirectlyToLive]);
+  }, [notify, resolveCurrentScheduleIndex, sendItemDirectlyToLive, settings.typography, updateLive]);
 
   const prevScheduleItemToLive = useCallback(async () => {
     if (liveStateRef.current.isLiveLocked) {
@@ -1943,45 +2048,79 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     const targetItem = list[prevIdx];
     if (!targetItem) return;
     lastKnownPlaylistIndexRef.current = prevIdx;
+    if (isPlayableMediaItem(targetItem)) {
+      const effectiveTyp = normalizeStableTypography({ ...settings.typography });
+      setPreviewState((prev) => ({
+        ...prev,
+        item: targetItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+      }));
+      await updateLive({
+        item: targetItem,
+        slideIndex: 0,
+        progressiveStep: 0,
+        typography: effectiveTyp,
+        ...buildMediaLivePatch(targetItem, { manualReadyOnly: true }),
+      });
+      setFocusedDeck('preview');
+      notify(`Media siap diputar: ${targetItem.title} — Layar Live Black Screen sampai Anda menekan Play.`);
+      return;
+    }
     await sendItemDirectlyToLive(targetItem, 0);
-  }, [notify, resolveCurrentScheduleIndex, sendItemDirectlyToLive]);
+  }, [notify, resolveCurrentScheduleIndex, sendItemDirectlyToLive, settings.typography, updateLive]);
 
   const nextLiveSlide = useCallback(async () => {
-    if (liveStateRef.current.isLiveLocked) {
+    const curLive = liveStateRef.current;
+    if (curLive.isLiveLocked) {
       notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
       return;
     }
-    const slides = liveState.item?.slides ?? [];
+    const slides = curLive.item?.slides ?? [];
     if (slides.length === 0) return;
-    const nextIdx = Math.min(slides.length - 1, liveState.slideIndex + 1);
-    if (previewState.item?.id === liveState.item?.id) {
-      setPreviewState((prev) => ({ ...prev, slideIndex: nextIdx }));
+    const nextIdx = Math.min(slides.length - 1, curLive.slideIndex + 1);
+    if (nextIdx === curLive.slideIndex && !curLive.isBlackScreen && !curLive.isClearScreen && !curLive.isLogoScreen) {
+      return;
     }
-    await updateLive({
-      slideIndex: nextIdx,
-      isBlackScreen: false,
-      isClearScreen: false,
-      isLogoScreen: false,
-    });
-  }, [liveState.item, liveState.slideIndex, notify, previewState.item?.id, updateLive]);
+    if (previewStateRef.current.item?.id === curLive.item?.id) {
+      setPreviewState((prev) => (prev.slideIndex === nextIdx ? prev : { ...prev, slideIndex: nextIdx }));
+    }
+    await updateLive(
+      {
+        slideIndex: nextIdx,
+        isBlackScreen: false,
+        isClearScreen: false,
+        isLogoScreen: false,
+      },
+      { isSlideStep: true }
+    );
+  }, [notify, updateLive]);
 
   const prevLiveSlide = useCallback(async () => {
-    if (liveStateRef.current.isLiveLocked) {
+    const curLive = liveStateRef.current;
+    if (curLive.isLiveLocked) {
       notify('Live Output sedang terkunci (Locked). Buka kunci dengan tombol Locked atau tekan L.');
       return;
     }
-    if (!liveState.item) return;
-    const prevIdx = Math.max(0, liveState.slideIndex - 1);
-    if (previewState.item?.id === liveState.item?.id) {
-      setPreviewState((prev) => ({ ...prev, slideIndex: prevIdx }));
+    if (!curLive.item) return;
+    const prevIdx = Math.max(0, curLive.slideIndex - 1);
+    if (prevIdx === curLive.slideIndex && !curLive.isBlackScreen && !curLive.isClearScreen && !curLive.isLogoScreen) {
+      return;
     }
-    await updateLive({
-      slideIndex: prevIdx,
-      isBlackScreen: false,
-      isClearScreen: false,
-      isLogoScreen: false,
-    });
-  }, [liveState.item, liveState.slideIndex, notify, previewState.item?.id, updateLive]);
+    if (previewStateRef.current.item?.id === curLive.item?.id) {
+      setPreviewState((prev) => (prev.slideIndex === prevIdx ? prev : { ...prev, slideIndex: prevIdx }));
+    }
+    await updateLive(
+      {
+        slideIndex: prevIdx,
+        isBlackScreen: false,
+        isClearScreen: false,
+        isLogoScreen: false,
+      },
+      { isSlideStep: true }
+    );
+  }, [notify, updateLive]);
 
   const updateStage = useCallback(async (patch: Partial<StageState>) => {
     const updated = await api.updateStageState(patch);
@@ -2017,7 +2156,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       persistFullSettingsLocally(normalized);
       setLastSavedAt(new Date().toISOString());
       await api.saveSettings(normalized);
-      channelRef.current?.postMessage({ type: 'settings:update', payload: normalized });
+      postSettingsToDisplays(normalized);
 
       const nextTyp = normalized.typography;
       const reflowSongItem = (it: PlaylistItem): PlaylistItem => {
@@ -2540,7 +2679,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       settingsRef.current = nextSettings;
       setSettings(nextSettings);
       setLastSavedAt(new Date().toISOString());
-      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+      postSettingsToDisplays(nextSettings);
       pendingTypoPersistRef.current.settings = nextSettings;
 
       const reflowWithPatch = (it: PlaylistItem, applyPatchIfCustom: boolean): PlaylistItem => {
@@ -2786,6 +2925,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       const now = new Date().toISOString();
       const updatedTheme: WorshipTheme = {
         ...theme,
+        createdAt: theme.createdAt || now,
         typography: normalizeStableTypography(theme.typography),
         updatedAt: now,
       };
@@ -2819,7 +2959,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       persistFullSettingsLocally(nextSettings);
       setLastSavedAt(now);
       await api.saveSettings(nextSettings);
-      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+      postSettingsToDisplays(nextSettings);
 
       const songOverrides = nextSettings.songThemeMap || {};
       const shouldRefreshItem = (it: PlaylistItem | null | undefined) => {
@@ -2924,7 +3064,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       persistFullSettingsLocally(nextSettings);
       setLastSavedAt(now);
       await api.saveSettings(nextSettings);
-      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+      postSettingsToDisplays(nextSettings);
       notify(
         normalized.length === 1
           ? `Tema "${normalized[0].name}" berhasil diimpor & disimpan.`
@@ -2961,7 +3101,7 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
       persistFullSettingsLocally(nextSettings);
       setLastSavedAt(new Date().toISOString());
       await api.saveSettings(nextSettings);
-      channelRef.current?.postMessage({ type: 'settings:update', payload: nextSettings });
+      postSettingsToDisplays(nextSettings);
 
       const applyDefault = (it: PlaylistItem) =>
         applyThemeToPlaylistItem(it, theme, { inheritGlobalTypography: true });

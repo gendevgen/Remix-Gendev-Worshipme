@@ -841,8 +841,16 @@ export function PreviewMediaStageControls({
       mediaIsPlaying: nextPlaying,
       activeMediaSeekSec: exactNow,
       activeMediaSeekNonce: Date.now(),
+      ...(nextPlaying
+        ? {
+            isBlackScreen: false,
+            isLogoScreen: false,
+            isEmergencyScreen: false,
+            isClearScreen: media.kind !== 'audio' && !attachedSongId,
+          }
+        : {}),
     });
-  }, [broadcastSyncToLive, cancelFade, getAuthoritativeTime, isPlaying, media.kind, pushLiveMediaPatch, ytDirectStreamUrl]);
+  }, [attachedSongId, broadcastSyncToLive, cancelFade, getAuthoritativeTime, isPlaying, media.kind, pushLiveMediaPatch, ytDirectStreamUrl]);
 
   const handleStop = useCallback(() => {
     cancelFade();
@@ -1891,7 +1899,10 @@ export function PreviewMediaStageControls({
                   }
                 }}
                 onEnded={() => {
-                  if (!loop) setIsPlaying(false);
+                  if (!loop) {
+                    setIsPlaying(false);
+                    pushLiveMediaPatch({ mediaIsPlaying: false, isBlackScreen: true });
+                  }
                 }}
                 className="w-full h-full object-contain bg-black cursor-pointer"
               />
@@ -2031,7 +2042,7 @@ export function PreviewMediaStageControls({
                         setIsPlaying(false);
                         setCurrentTime(durationRef.current);
                         broadcastSyncToLive({ currentTime: durationRef.current, isPlaying: false });
-                        pushLiveMediaPatch({ mediaIsPlaying: false });
+                        pushLiveMediaPatch({ mediaIsPlaying: false, isBlackScreen: true });
                       }
                     }}
                     onError={(e) => {

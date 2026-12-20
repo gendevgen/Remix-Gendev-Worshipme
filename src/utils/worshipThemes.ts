@@ -3282,6 +3282,44 @@ export function getThemeById(themes: WorshipTheme[], themeId?: string | null): W
 }
 
 /**
+ * Sorts worship themes for gallery & picker displays:
+ * 1) Active default theme (defaultThemeId) always at index 0
+ * 2) User-created / newly added custom themes (!isBuiltIn), newest first
+ * 3) Remaining built-in themes in their curated order
+ */
+export function sortWorshipThemesForGallery(
+  themes: WorshipTheme[],
+  defaultThemeId?: string | null
+): WorshipTheme[] {
+  const getTimestampMs = (t: WorshipTheme): number => {
+    const u = Date.parse(t.updatedAt || '');
+    const c = Date.parse(t.createdAt || '');
+    const maxTs = Math.max(Number.isFinite(u) ? u : 0, Number.isFinite(c) ? c : 0);
+    return maxTs;
+  };
+
+  return themes
+    .map((theme, originalIndex) => ({ theme, originalIndex }))
+    .sort((a, b) => {
+      const aIsDefault = Boolean(defaultThemeId && a.theme.id === defaultThemeId);
+      const bIsDefault = Boolean(defaultThemeId && b.theme.id === defaultThemeId);
+      if (aIsDefault !== bIsDefault) return aIsDefault ? -1 : 1;
+
+      const aIsCustom = !a.theme.isBuiltIn;
+      const bIsCustom = !b.theme.isBuiltIn;
+      if (aIsCustom !== bIsCustom) return aIsCustom ? -1 : 1;
+
+      if (aIsCustom && bIsCustom) {
+        const diff = getTimestampMs(b.theme) - getTimestampMs(a.theme);
+        if (diff !== 0) return diff;
+      }
+
+      return a.originalIndex - b.originalIndex;
+    })
+    .map((entry) => entry.theme);
+}
+
+/**
  * Splits a single lyric line or multi-line block into distinct kinetic visual tiers
  * so every MotionLyricLayout produces a visibly unique typographic hierarchy.
  */

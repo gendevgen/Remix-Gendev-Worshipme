@@ -127,6 +127,7 @@ import {
   TEXT_ANIMATION_OPTIONS,
   TEXT_EFFECT_OPTIONS,
   WORSHIP_FONT_OPTIONS,
+  sortWorshipThemesForGallery,
 } from '@/src/utils/worshipThemes';
 import {
   downloadThemeJsonFile,
@@ -1541,32 +1542,6 @@ export function EasyWorshipConsole() {
       );
     };
 
-    const findIndexInPlaylist = (candidate: PlaylistItem | null | undefined): number => {
-      if (!candidate || playlist.length === 0) return -1;
-      const byId = playlist.findIndex((pl) => pl.id === candidate.id);
-      if (byId >= 0) return byId;
-      const cUrl = candidate.backgroundUrl || candidate.slides?.[0]?.backgroundUrl || '';
-      const cYt = extractYouTubeVideoId(cUrl || candidate.sourceId || '');
-      if (cYt) {
-        const byYt = playlist.findIndex((pl) => {
-          const pUrl = pl.backgroundUrl || pl.slides?.[0]?.backgroundUrl || pl.sourceId || '';
-          return extractYouTubeVideoId(pUrl) === cYt;
-        });
-        if (byYt >= 0) return byYt;
-      }
-      if (cUrl) {
-        const byUrl = playlist.findIndex(
-          (pl) => pl.backgroundUrl === cUrl || pl.slides?.[0]?.backgroundUrl === cUrl
-        );
-        if (byUrl >= 0) return byUrl;
-      }
-      if (candidate.sourceId) {
-        const bySrc = playlist.findIndex((pl) => pl.sourceId && pl.sourceId === candidate.sourceId);
-        if (bySrc >= 0) return bySrc;
-      }
-      return -1;
-    };
-
     const currentPreview = previewState.item;
     const isCurrentPreviewMedia = isVideoOrAudioItem(currentPreview);
 
@@ -1586,7 +1561,11 @@ export function EasyWorshipConsole() {
         slideIndex: targetSlideIndex,
         progressiveStep: 0,
         typography: effectiveTyp,
-        bibleTypography: settings.bibleTypography ? { ...settings.bibleTypography } : undefined,
+        bibleTypography: safeLiveGuardActive
+          ? liveState.bibleTypography
+          : settings.bibleTypography
+          ? { ...settings.bibleTypography }
+          : undefined,
         activeMediaUrl: null,
         activeMediaType: null,
         activeMediaTitle: null,
@@ -1604,101 +1583,7 @@ export function EasyWorshipConsole() {
       return;
     }
 
-    // Locate the media item being closed inside the current Playlist
-    let currentIdx = findIndexInPlaylist(currentPreview);
-    if (currentIdx < 0) {
-      currentIdx = findIndexInPlaylist(liveState.item);
-    }
-    if (currentIdx < 0 && (liveState.youtubeVideoId || liveState.activeMediaUrl)) {
-      currentIdx = playlist.findIndex((pl) => {
-        const pUrl = pl.backgroundUrl || pl.slides?.[0]?.backgroundUrl || pl.sourceId || '';
-        if (liveState.youtubeVideoId) {
-          return extractYouTubeVideoId(pUrl) === liveState.youtubeVideoId;
-        }
-        return (
-          Boolean(liveState.activeMediaUrl) &&
-          (pl.backgroundUrl === liveState.activeMediaUrl ||
-            pl.slides?.[0]?.backgroundUrl === liveState.activeMediaUrl)
-        );
-      });
-    }
-
-    const nextItem =
-      currentIdx >= 0 && currentIdx + 1 < playlist.length ? playlist[currentIdx + 1] : null;
-
-    // Case A: Next playlist item exists and is a regular slide/song/scripture/image -> show in BOTH Preview & Live
-    if (nextItem && !isVideoOrAudioItem(nextItem)) {
-      const effectiveTyp = nextItem.customTypography
-        ? { ...settings.typography, ...nextItem.customTypography }
-        : { ...settings.typography };
-
-      setPreviewState((prev) => ({
-        ...prev,
-        item: nextItem,
-        slideIndex: 0,
-        progressiveStep: 0,
-        typography: effectiveTyp,
-      }));
-
-      await updateLive({
-        item: nextItem,
-        slideIndex: 0,
-        progressiveStep: 0,
-        typography: effectiveTyp,
-        bibleTypography: settings.bibleTypography ? { ...settings.bibleTypography } : undefined,
-        activeMediaUrl: null,
-        activeMediaType: null,
-        activeMediaTitle: null,
-        youtubeVideoId: null,
-        activeMediaSeekSec: 0,
-        activeMediaSeekNonce: Date.now(),
-        mediaIsPlaying: false,
-        isClearScreen: false,
-        isBlackScreen: false,
-        isLogoScreen: false,
-        isEmergencyScreen: false,
-      });
-
-      notify(`Media ditutup — Lanjut ke playlist berikutnya: ${nextItem.title}`);
-      return;
-    }
-
-    // Case B: Next playlist item exists and is another video/audio/YouTube media -> load paused in Preview, Black Screen on Live
-    if (nextItem && isVideoOrAudioItem(nextItem)) {
-      const effectiveTyp = nextItem.customTypography
-        ? { ...settings.typography, ...nextItem.customTypography }
-        : { ...settings.typography };
-
-      setPreviewState((prev) => ({
-        ...prev,
-        item: nextItem,
-        slideIndex: 0,
-        progressiveStep: 0,
-        typography: effectiveTyp,
-      }));
-
-      await updateLive({
-        item: null,
-        slideIndex: 0,
-        progressiveStep: 0,
-        activeMediaUrl: null,
-        activeMediaType: null,
-        activeMediaTitle: null,
-        youtubeVideoId: null,
-        activeMediaSeekSec: 0,
-        activeMediaSeekNonce: Date.now(),
-        mediaIsPlaying: false,
-        isClearScreen: false,
-        isBlackScreen: true,
-        isLogoScreen: false,
-        isEmergencyScreen: false,
-      });
-
-      notify(`Media ditutup — Playlist berikutnya (${nextItem.title}) siap di Preview, Live Black Screen.`);
-      return;
-    }
-
-    // Case C: No next item in Playlist (last item or standalone media) -> display Black Screen
+    // Never auto-advance to the next playlist item when media closes/ends — show pure Black Screen only
     setPreviewState((prev) => ({
       ...prev,
       item: null,
@@ -1723,15 +1608,13 @@ export function EasyWorshipConsole() {
       isEmergencyScreen: false,
     });
 
-    notify('Media ditutup — Tidak ada playlist berikutnya, menampilkan Black Screen.');
+    notify('Media ditutup — Menampilkan Black Screen (tanpa lanjut otomatis).');
   }, [
-    liveState.activeMediaUrl,
-    liveState.item,
-    liveState.youtubeVideoId,
+    liveState.bibleTypography,
     notify,
-    playlist,
     previewState.item,
     previewState.slideIndex,
+    safeLiveGuardActive,
     setPreviewState,
     settings.bibleTypography,
     settings.typography,
@@ -2486,7 +2369,14 @@ export function EasyWorshipConsole() {
       if (previewState.item?.id === item.id) {
         sendPlaylistItemToPreview(item, 0);
       }
-      if (liveState.item?.id === item.id || options.sendLive) {
+      if (options.sendLive) {
+        await sendItemDirectlyToLive(item, 0);
+      } else if (liveState.item?.id === item.id) {
+        if (safeLiveGuardActive) {
+          markSafeLivePendingChange(`Edit Schedule "${item.title}"`);
+          notify(`Mode Aman Ibadah: "${item.title}" tersimpan di Preview & Schedule tanpa mengganggu Live.`);
+          return;
+        }
         await sendItemDirectlyToLive(item, 0);
       }
       notify(`Item Schedule "${item.title}" diperbarui.`);
@@ -8601,24 +8491,27 @@ export function EasyWorshipConsole() {
                 >
                   {(() => {
                     const q = themeSearchQuery.trim().toLowerCase();
-                    const visibleThemes = themes.filter((t) => {
-                      if (themeFilter === 'motion' && t.backgroundType !== 'motion') return false;
-                      if (themeFilter === 'image' && t.backgroundType !== 'image') return false;
-                      if (themeFilter === 'video' && t.backgroundType !== 'video') return false;
-                      if (themeFilter === 'custom' && t.isBuiltIn && !t.createdByEmail) return false;
-                      if (!q) return true;
-                      const haystack = [
-                        t.name,
-                        t.description,
-                        t.typography.fontFamily,
-                        t.typography.textAnimation || '',
-                        t.motionPreset || '',
-                        t.createdByEmail || '',
-                      ]
-                        .join(' ')
-                        .toLowerCase();
-                      return haystack.includes(q);
-                    });
+                    const visibleThemes = sortWorshipThemesForGallery(
+                      themes.filter((t) => {
+                        if (themeFilter === 'motion' && t.backgroundType !== 'motion') return false;
+                        if (themeFilter === 'image' && t.backgroundType !== 'image') return false;
+                        if (themeFilter === 'video' && t.backgroundType !== 'video') return false;
+                        if (themeFilter === 'custom' && t.isBuiltIn && !t.createdByEmail) return false;
+                        if (!q) return true;
+                        const haystack = [
+                          t.name,
+                          t.description,
+                          t.typography.fontFamily,
+                          t.typography.textAnimation || '',
+                          t.motionPreset || '',
+                          t.createdByEmail || '',
+                        ]
+                          .join(' ')
+                          .toLowerCase();
+                        return haystack.includes(q);
+                      }),
+                      settings.defaultThemeId
+                    );
 
                     if (visibleThemes.length === 0) {
                       return (

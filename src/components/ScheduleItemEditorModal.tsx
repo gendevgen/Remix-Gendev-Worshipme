@@ -480,8 +480,10 @@ export function ScheduleItemEditorModal({
   };
 
   const activeBodyPx = Math.min(220, Math.max(36, draftTypography.manualFontSize || draftTypography.maxFontSize || 84));
-  const activeTitlePx = draftTypography.titleFontSize ?? Math.min(240, Math.round(activeBodyPx * 1.15));
-  const activeSubtitlePx = draftTypography.subtitleFontSize ?? Math.min(120, Math.round(activeTitlePx * 0.45));
+  const autoDefaultTitlePx = kind === 'roster' ? 78 : 84;
+  const autoDefaultSubtitlePx = kind === 'roster' ? 36 : 38;
+  const activeTitlePx = draftTypography.titleFontSize ?? autoDefaultTitlePx;
+  const activeSubtitlePx = draftTypography.subtitleFontSize ?? autoDefaultSubtitlePx;
   const activeWidthPct = Math.min(100, Math.max(55, draftTypography.maxWidthPct ?? 92));
   const activeOverlayPct = Math.round((draftTypography.backgroundOverlayOpacity ?? 0.38) * 100);
 
@@ -1317,7 +1319,7 @@ export function ScheduleItemEditorModal({
           </div>
 
           {/* RIGHT: REAL-TIME 16:9 PROJECTOR PREVIEW */}
-          <div className={`${isExpanded ? 'lg:col-span-6' : 'lg:col-span-5'} flex flex-col justify-between space-y-3`}>
+          <div className={`${isExpanded ? 'lg:col-span-6' : 'lg:col-span-5'} flex flex-col justify-between space-y-3 lg:sticky lg:top-0 lg:self-start`}>
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white">Preview Layar Proyektor (16:9)</span>
