@@ -153,9 +153,8 @@ function finalizeCleanCandidate(
   },
   db: DatabaseSync
 ): LyricsSourceCandidate | null {
-  const withoutChords = stripChordsFromLyrics(base.rawLyrics, { deduplicate: true });
-  const dedup = deduplicateSongLyrics(withoutChords || base.rawLyrics);
-  let working = dedup.cleanedLyrics || withoutChords || base.rawLyrics;
+  const withoutChords = stripChordsFromLyrics(base.rawLyrics, { deduplicate: false });
+  let working = withoutChords || base.rawLyrics;
   const lineCount = working.split('\n').filter((l) => l.trim().length > 0).length;
   if (lineCount <= 2 && working.length > 90) {
     const enterClean = formatLyricsEnterPerBaris(working, {
@@ -165,14 +164,14 @@ function finalizeCleanCandidate(
     });
     if (enterClean.cleanedLyrics) working = enterClean.cleanedLyrics;
   }
-  const perLine = formatLyricsPerLineClean(working);
+  const perLine = formatLyricsPerLineClean(working, { deduplicate: false });
   const finalRaw = perLine.cleanedLyrics.trim();
   if (!finalRaw || finalRaw.length < 15) return null;
 
   return {
     ...base,
     rawLyrics: finalRaw,
-    removedDuplicates: dedup.removedSections + dedup.removedLines + perLine.removedDuplicates,
+    removedDuplicates: 0,
     existingSongId: findExistingSongId(db, base.title),
   };
 }

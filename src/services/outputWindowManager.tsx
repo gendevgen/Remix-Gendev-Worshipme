@@ -265,14 +265,27 @@ export function subscribeOutputWindowStatus(
   };
 }
 
+let cachedCustomThemesRef: AppSettings['customThemes'] | undefined = undefined;
+let cachedMergedThemes: WorshipTheme[] | null = null;
+let cachedDefaultThemeId: string | undefined = undefined;
+let cachedResolvedDefaultTheme: WorshipTheme | undefined = undefined;
+
 export function syncPopupOutputState(
   liveState: LiveState,
   stageState: StageState,
   settings: AppSettings,
   playlist?: PlaylistItem[]
 ): void {
-  const mergedThemes = mergeWithBuiltInThemes(settings.customThemes);
-  const resolvedDefault = getThemeById(mergedThemes, settings.defaultThemeId) || mergedThemes[0];
+  if (!cachedMergedThemes || cachedCustomThemesRef !== settings.customThemes) {
+    cachedCustomThemesRef = settings.customThemes;
+    cachedMergedThemes = mergeWithBuiltInThemes(settings.customThemes);
+    cachedDefaultThemeId = undefined;
+  }
+  if (!cachedResolvedDefaultTheme || cachedDefaultThemeId !== settings.defaultThemeId) {
+    cachedDefaultThemeId = settings.defaultThemeId;
+    cachedResolvedDefaultTheme =
+      getThemeById(cachedMergedThemes, settings.defaultThemeId) || cachedMergedThemes[0];
+  }
   latestSnapshot = {
     liveState,
     stageState,
@@ -280,12 +293,14 @@ export function syncPopupOutputState(
     churchName: settings.logo?.title || settings.general.churchName || 'Gereja Kristen Modern',
     logoConfig: settings.logo,
     bibleTypography: liveState.bibleTypography ?? settings.bibleTypography,
-    fallbackTheme: resolvedDefault,
+    fallbackTheme: cachedResolvedDefaultTheme,
     projectorMonitorId: settings.display.projectorMonitorId || 'display-2',
     stageMonitorId: settings.display.stageMonitorId || 'display-3',
     projectorResolution: settings.display.projectorResolution || '1920x1080',
   };
-  emitStateSnapshot();
+  if (stateSubscribers.size > 0) {
+    emitStateSnapshot();
+  }
 }
 
 function PopupOutputHost({

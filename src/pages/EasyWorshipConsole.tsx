@@ -2953,10 +2953,7 @@ export function EasyWorshipConsole() {
       itemType === 'sermon' ||
       itemType === 'countdown';
 
-    const dedup = isCustomScheduleType ? null : deduplicateSongLyrics(editorState.rawLyrics);
-    const cleanRaw = isCustomScheduleType
-      ? editorState.rawLyrics
-      : dedup?.cleanedLyrics || editorState.rawLyrics;
+    const cleanRaw = editorState.rawLyrics;
 
     const slides = isCustomScheduleType
       ? buildCustomScheduleSlides(
@@ -3129,8 +3126,7 @@ export function EasyWorshipConsole() {
 
   const handleSaveOnlineLyrics = async (andPreview = false) => {
     if (!onlineLyricsResult) return;
-    const dedup = deduplicateSongLyrics(onlineLyricsResult.rawLyrics);
-    const cleanRaw = dedup.cleanedLyrics || onlineLyricsResult.rawLyrics;
+    const cleanRaw = onlineLyricsResult.rawLyrics;
     const slides = generateSlidesFromLyrics(cleanRaw, previewState.typography.displayMode);
     const cues = mergeSongCuesOnSave(onlineLyricsResult.rawLyrics, slides, null);
     const created = await api.createSong({
@@ -3138,7 +3134,7 @@ export function EasyWorshipConsole() {
       artist: onlineLyricsResult.artist,
       category: onlineLyricsResult.category || 'Pujian & Penyembahan',
       theme: onlineLyricsResult.theme,
-      notes: 'Diambil via AI Pencari Lirik Online (tanpa pengulangan)',
+      notes: 'Diambil via AI Pencari Lirik Online',
       rawLyrics: cleanRaw,
       slides,
       cues,
@@ -3573,8 +3569,7 @@ export function EasyWorshipConsole() {
     setSavingInlineSong(true);
     try {
       const rawInput = inlineSongDraft.rawLyrics;
-      const dedup = deduplicateSongLyrics(rawInput);
-      const cleanRaw = dedup.cleanedLyrics || rawInput;
+      const cleanRaw = rawInput;
       const updatedSlides = generateSlidesFromLyrics(
         cleanRaw,
         previewState.typography.displayMode,
@@ -4095,6 +4090,19 @@ export function EasyWorshipConsole() {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   };
+
+  const pauseMonitorAnimations =
+    themeEditorOpen ||
+    aiThemeStudioOpen ||
+    logoModalOpen ||
+    lyricsToolsOpen ||
+    docImportOpen ||
+    quickItemModalOpen ||
+    mediaEditorOpen ||
+    songModalOpen ||
+    bibleImportOpen ||
+    playlistThemeStudioOpen ||
+    projectorSetupOpen;
 
   const renderMainColumn = (colId: ConsoleColumnId) => {
     const isDropTarget = dragOverCol === colId && draggingCol !== colId;
@@ -5094,18 +5102,47 @@ export function EasyWorshipConsole() {
                 className="flex-1 font-mono text-xs resize-none min-h-[210px]"
                 placeholder="Ketik lirik bersih atau gunakan penanda [Awal] / [Reff] / [Ending]..."
               />
-              <div className="flex items-center justify-end gap-1.5">
-                <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setInlineEditMode(false)}>
-                  Batal
-                </Button>
-                <Button size="sm" variant="secondary" className="h-8 text-xs" onClick={() => void handleApplyInlineEditToPreview(false)}>
-                  Terapkan Preview
-                </Button>
-                {editorState.songId && (
-                  <Button size="sm" className="h-8 text-xs" onClick={() => void handleApplyInlineEditToPreview(true)}>
-                    <Save className="h-3 w-3" /> Simpan Lagu
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                {previewState.item?.type !== 'roster' &&
+                  previewState.item?.type !== 'prayer' &&
+                  previewState.item?.type !== 'announcement' &&
+                  previewState.item?.type !== 'sermon' &&
+                  previewState.item?.type !== 'countdown' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-xs"
+                      onClick={() => {
+                        const dedup = deduplicateSongLyrics(editorState.rawLyrics);
+                        const removed = dedup.removedSections + dedup.removedLines;
+                        setEditorState((p) => ({
+                          ...p,
+                          rawLyrics: dedup.cleanedLyrics || p.rawLyrics,
+                        }));
+                        notify(
+                          removed > 0
+                            ? `${dedup.removedSections} seksi & ${dedup.removedLines} baris berulang dihapus.`
+                            : 'Lirik sudah bersih tanpa pengulangan.'
+                        );
+                      }}
+                    >
+                      Hapus Pengulangan
+                    </Button>
+                  )}
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setInlineEditMode(false)}>
+                    Batal
                   </Button>
-                )}
+                  <Button size="sm" variant="secondary" className="h-8 text-xs" onClick={() => void handleApplyInlineEditToPreview(false)}>
+                    Terapkan Preview
+                  </Button>
+                  {editorState.songId && (
+                    <Button size="sm" className="h-8 text-xs" onClick={() => void handleApplyInlineEditToPreview(true)}>
+                      <Save className="h-3 w-3" /> Simpan Lagu
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           ) : activePreviewMedia ? (
@@ -5139,6 +5176,7 @@ export function EasyWorshipConsole() {
                       logoConfig={settings.logo}
                       churchName={settings.general.churchName}
                       animationNonce={previewAnimNonce}
+                      animateBackdrop={!pauseMonitorAnimations && !settings.general?.lowSpecMode}
                       scale={0.28}
                       designResolution={settings.display.projectorResolution}
                     />
@@ -5564,6 +5602,7 @@ export function EasyWorshipConsole() {
                       mediaVolume={0}
                       consoleMonitorMode={true}
                       animationNonce={liveAnimNonce}
+                      animateBackdrop={!pauseMonitorAnimations && !settings.general?.lowSpecMode}
                       scale={0.24}
                       designResolution={settings.display.projectorResolution}
                     />
@@ -7544,10 +7583,14 @@ export function EasyWorshipConsole() {
                                   ? { ...(prev.cues || {}), ...extracted }
                                   : prev.cues,
                             }));
-                            notify('Duplikat & chord dibersihkan dari lirik.');
+                            notify(
+                              dedup.removedSections + dedup.removedLines > 0
+                                ? `${dedup.removedSections} seksi & ${dedup.removedLines} baris berulang dihapus.`
+                                : 'Lirik sudah bersih tanpa pengulangan.'
+                            );
                           }}
                         >
-                          Bersihkan Duplikat
+                          Hapus Pengulangan
                         </Button>
                         <Button
                           type="button"
@@ -9330,8 +9373,7 @@ export function EasyWorshipConsole() {
             onSubmit={async (e) => {
               e.preventDefault();
               const rawInput = songForm.rawLyrics;
-              const dedup = deduplicateSongLyrics(rawInput);
-              const cleanRaw = dedup.cleanedLyrics || rawInput;
+              const cleanRaw = rawInput;
               const slides = generateSlidesFromLyrics(
                 cleanRaw,
                 previewState.typography.displayMode,
@@ -10693,7 +10735,7 @@ export function EasyWorshipConsole() {
                           key={t.id}
                           type="button"
                           onClick={() => void handleApplyStudioTheme(t.id)}
-                          className={`text-left rounded-xl border overflow-hidden flex flex-col bg-[#0D081F] transition-colors cursor-pointer ${
+                          className={`gw-card-cv text-left rounded-xl border overflow-hidden flex flex-col bg-[#0D081F] transition-colors cursor-pointer ${
                             isAssignedToSelection
                               ? 'border-amber-400 ring-2 ring-amber-400/60'
                               : 'border-violet-400/20 hover:border-amber-300/75 hover:bg-[#171036]'

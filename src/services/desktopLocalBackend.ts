@@ -1387,14 +1387,14 @@ async function searchLrclibDesktop(query: string, artist = ''): Promise<{
   const makeCandidate = (
     input: Omit<LyricsSourceCandidate, 'removedDuplicates' | 'existingSongId'>
   ): LyricsSourceCandidate | null => {
-    const noChords = stripChordsFromLyrics(input.rawLyrics, { deduplicate: true });
-    const clean = formatLyricsPerLineClean(noChords || input.rawLyrics);
+    const noChords = stripChordsFromLyrics(input.rawLyrics, { deduplicate: false });
+    const clean = formatLyricsPerLineClean(noChords || input.rawLyrics, { deduplicate: false });
     const finalRaw = clean.cleanedLyrics.trim();
     if (!finalRaw || finalRaw.length < 15) return null;
     return {
       ...input,
       rawLyrics: finalRaw,
-      removedDuplicates: clean.removedDuplicates,
+      removedDuplicates: 0,
       existingSongId: findSavedId(input.title),
     };
   };

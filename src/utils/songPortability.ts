@@ -118,9 +118,8 @@ function cleanImportedLyricsText(rawInput: string): {
   extractedCues: SongCueMarkers | null;
 } {
   const extracted = extractManualCuesFromRawLyrics(rawInput);
-  const noChords = stripChordsFromLyrics(rawInput, { deduplicate: true });
-  const dedup = deduplicateSongLyrics(noChords || rawInput);
-  const cleanedLyrics = (dedup.cleanedLyrics || noChords || rawInput).trim();
+  const noChords = stripChordsFromLyrics(rawInput, { deduplicate: false });
+  const cleanedLyrics = (noChords || rawInput).trim();
   const hasCues = Boolean(extracted.startText || extracted.reffText || extracted.endingText);
   return {
     cleanedLyrics,

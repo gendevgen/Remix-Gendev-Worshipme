@@ -174,7 +174,7 @@ export function stripChordsFromLyrics(
   raw: string,
   options?: { deduplicate?: boolean; preserveStanzas?: boolean }
 ): string {
-  const deduplicate = options?.deduplicate ?? true;
+  const deduplicate = options?.deduplicate ?? false;
   const preserveStanzas = options?.preserveStanzas ?? true;
   const decoded = decodeHtmlEntities(raw || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
@@ -311,7 +311,7 @@ export function parseDepmusCatalogHtml(html: string): ParsedDepmusEntry[] {
         .replace(/<br\s*\/?>/gi, '\n')
         .replace(/<[^>]+>/g, '')
     );
-    const cleanedLyrics = stripChordsFromLyrics(rawTdLyrics, { deduplicate: true });
+    const cleanedLyrics = stripChordsFromLyrics(rawTdLyrics, { deduplicate: false });
     if (!title || !cleanedLyrics || cleanedLyrics.length < 10) continue;
     if (sourceUrl && seenUrls.has(sourceUrl)) continue;
     if (sourceUrl) seenUrls.add(sourceUrl);
@@ -367,7 +367,7 @@ export function parseKidungWpJsonPosts(posts: unknown[]): ParsedOnlineSongPage[]
       .replace(/<p>\s*<em>\s*Words\s*(?:&amp;|&)\s*Music[\s\S]*?<\/p>/gi, '');
 
     const rawText = stripTagsToText(contentHtml);
-    const cleaned = stripChordsFromLyrics(rawText, { deduplicate: true });
+    const cleaned = stripChordsFromLyrics(rawText, { deduplicate: false });
     if (!title || !cleaned || cleaned.length < 15) continue;
 
     parsed.push({
@@ -405,7 +405,7 @@ export function parseKidungSongHtml(html: string, sourceUrl: string): ParsedOnli
     .replace(/<p>\s*<a[^>]*chord[^>]*>[\s\S]*?<\/p>/gi, '')
     .replace(/<p>\s*<em>\s*Words\s*(?:&amp;|&)\s*Music[\s\S]*?<\/p>/gi, '');
 
-  const cleaned = stripChordsFromLyrics(stripTagsToText(bodyHtml), { deduplicate: true });
+  const cleaned = stripChordsFromLyrics(stripTagsToText(bodyHtml), { deduplicate: false });
   if (!cleaned || cleaned.length < 15) return null;
 
   return {
@@ -481,7 +481,7 @@ export function parseAlkitabAppSongHtml(html: string, sourceUrl: string): Parsed
     .filter(Boolean);
 
   if (rawLines.length === 0) return null;
-  const cleaned = stripChordsFromLyrics(rawLines.join('\n'), { deduplicate: true });
+  const cleaned = stripChordsFromLyrics(rawLines.join('\n'), { deduplicate: false });
   if (!cleaned) return null;
 
   const fullTitle = code && titleRaw ? `${code} ${titleRaw}` : titleRaw || code || 'Kidung Alkitab.app';
@@ -548,7 +548,7 @@ export function parseUnlimitedWorshipSongHtml(html: string, sourceUrl: string): 
       .replace(/,\s*/g, '\n');
   }
 
-  const cleaned = stripChordsFromLyrics(rawText, { deduplicate: true });
+  const cleaned = stripChordsFromLyrics(rawText, { deduplicate: false });
   if (!cleaned || cleaned.length < 15) return null;
 
   return {

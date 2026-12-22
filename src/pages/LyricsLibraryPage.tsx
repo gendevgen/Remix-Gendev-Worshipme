@@ -204,8 +204,7 @@ export function LyricsLibraryPage() {
     e.preventDefault();
     try {
       const rawInput = form.rawLyrics;
-      const cleaned = deduplicateSongLyrics(rawInput);
-      const rawLyrics = cleaned.cleanedLyrics || rawInput;
+      const rawLyrics = rawInput;
       const slides = generateSlidesFromLyrics(
         rawLyrics,
         settings.typography.displayMode,
@@ -334,8 +333,7 @@ export function LyricsLibraryPage() {
   const handleSaveOnlineSong = async (openPreview: boolean) => {
     if (!onlineResult) return;
     try {
-      const cleaned = deduplicateSongLyrics(onlineResult.rawLyrics);
-      const rawLyrics = cleaned.cleanedLyrics || onlineResult.rawLyrics;
+      const rawLyrics = onlineResult.rawLyrics;
       const slides = generateSlidesFromLyrics(
         rawLyrics,
         settings.typography.displayMode,
@@ -913,7 +911,7 @@ export function LyricsLibraryPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-violet-200/75">
-                  Lirik (otomatis dibersihkan dari pengulangan &amp; kunci gitar saat disimpan)
+                  Lirik (pengulangan dipertahankan — gunakan tombol Hapus Pengulangan jika perlu)
                 </span>
                 <Button
                   type="button"

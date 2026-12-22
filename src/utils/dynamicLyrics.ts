@@ -295,15 +295,21 @@ export function stripLyricStructuralMarkers(rawLine: string): string {
 
 /**
  * Formats song lyrics strictly one lyric line per row (no paragraph blocks,
- * zero Chorus/Bait/Verse/Reff/Bridge markers, zero chords, zero repeated sections).
+ * zero Chorus/Bait/Verse/Reff/Bridge markers, zero chords).
+ * Set options.deduplicate = false to preserve repeated lyrics/stanzas.
  */
-export function formatLyricsPerLineClean(rawLyrics: string): {
+export function formatLyricsPerLineClean(
+  rawLyrics: string,
+  options?: { deduplicate?: boolean }
+): {
   cleanedLyrics: string;
   lines: string[];
   removedDuplicates: number;
 } {
-  const dedup = deduplicateSongLyrics(rawLyrics);
-  const rawLines = (dedup.cleanedLyrics || rawLyrics)
+  const shouldDedup = options?.deduplicate ?? true;
+  const dedup = shouldDedup ? deduplicateSongLyrics(rawLyrics) : null;
+  const source = dedup ? dedup.cleanedLyrics || rawLyrics : rawLyrics;
+  const rawLines = source
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((ln) => stripLyricStructuralMarkers(ln))
@@ -321,7 +327,7 @@ export function formatLyricsPerLineClean(rawLyrics: string): {
   return {
     cleanedLyrics: perLine.join('\n'),
     lines: perLine,
-    removedDuplicates: dedup.removedSections + dedup.removedLines,
+    removedDuplicates: dedup ? dedup.removedSections + dedup.removedLines : 0,
   };
 }
 

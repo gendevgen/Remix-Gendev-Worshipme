@@ -1127,14 +1127,14 @@ export const MotionCanvasRenderer = React.memo(function MotionCanvasRenderer({
         ? 1000
         : monitorMode
         ? lowSpecMode
-          ? 1000 / 15
-          : 1000 / 24
+          ? 1000 / 8
+          : 1000 / 12
         : effectiveQuality === 'low'
         ? 1000 / 24
         : 1000 / 60;
 
-    let width = thumbnailMode ? 240 : 640;
-    let height = thumbnailMode ? 135 : 360;
+    let width = thumbnailMode ? 160 : 640;
+    let height = thumbnailMode ? 90 : 360;
     let elapsedSec = 2.4;
 
     const applyMediaTransform = (sec: number) => {

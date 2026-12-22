@@ -262,12 +262,17 @@ function deepMergeSettings(base: AppSettings, patch?: Partial<AppSettings> | nul
   };
 }
 
+let lastPersistedSettingsRef: AppSettings | null = null;
+
 function persistFullSettingsLocally(next: AppSettings): void {
+  if (next === lastPersistedSettingsRef) return;
   try {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(SAVED_FULL_SETTINGS_KEY, JSON.stringify(next));
-      window.localStorage.setItem('gendev_settings_sync', JSON.stringify(next));
+      const serialized = JSON.stringify(next);
+      window.localStorage.setItem(SAVED_FULL_SETTINGS_KEY, serialized);
+      window.localStorage.setItem('gendev_settings_sync', serialized);
       window.localStorage.setItem(SAVED_TYPOGRAPHY_KEY, JSON.stringify(next.typography));
+      lastPersistedSettingsRef = next;
     }
   } catch {
     // Ignore storage quota errors
@@ -879,15 +884,28 @@ export function WorshipProvider({ children }: { children: React.ReactNode }) {
     }
   }, [youtubeQueue]);
 
-  // Keep zero-redirect browser HDMI popups & embedded Tauri HTTP Stage server synced instantaneously
+  // Keep zero-redirect browser HDMI popups & embedded Tauri HTTP Stage server synced independently
   useEffect(() => {
     syncPopupOutputState(liveState, stageState, settings, playlist);
+  }, [liveState, stageState, settings, playlist]);
+
+  useEffect(() => {
     if (isTauriDesktop() && getCurrentViewMode() === 'operator') {
       void syncTauriLiveState(liveState);
+    }
+  }, [liveState]);
+
+  useEffect(() => {
+    if (isTauriDesktop() && getCurrentViewMode() === 'operator') {
       void syncTauriStageState(stageState);
+    }
+  }, [stageState]);
+
+  useEffect(() => {
+    if (isTauriDesktop() && getCurrentViewMode() === 'operator') {
       void syncTauriPlaylistState(playlist);
     }
-  }, [liveState, stageState, settings, playlist]);
+  }, [playlist]);
 
   // Tick stage countdown & service timer in Tauri desktop mode (where Node realtime hub is not running)
   useEffect(() => {
